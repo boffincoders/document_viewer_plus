@@ -42,3 +42,4 @@ build/
 
 # Bundled JavaScript assets are source, not output
 !assets/**/*.js
+!website/**/*.js
