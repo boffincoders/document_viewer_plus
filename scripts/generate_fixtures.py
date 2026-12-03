@@ -5,8 +5,10 @@ Writes to test/fixtures/ and example/assets/documents/:
   sample.pdf     three pages of different sizes with large page labels
   rotated.pdf    one page with /Rotate 90
   corrupt.pdf    a PDF header followed by garbage
+  article.pdf    three pages of wrapped prose, for text search and summaries
   encrypted.pdf  sample.pdf encrypted with the user password "secret"
-                 (needs qpdf; skipped with a warning when it is missing)
+                 (needs qpdf; kept when it exists, since qpdf output varies;
+                 delete it to regenerate)
 
 Usage: python3 scripts/generate_fixtures.py
 """
@@ -40,6 +42,86 @@ def page_stream(label, size, color):
     ).encode("latin-1")
 
 
+ARTICLE = [
+    "Rainwater Harvesting in Small Towns",
+    "Rainwater harvesting collects the water that falls on roofs and stores it "
+    "for later use. Small towns adopt it because it lowers demand on the public "
+    "supply during dry months. A typical household system has gutters, a first "
+    "flush filter, a storage tank and a simple pump.",
+    "The size of the storage tank decides how useful a system is. A tank that is "
+    "too small overflows after the first heavy storm, while a tank that is too "
+    "large is expensive and rarely fills. Most towns size the tank from roof "
+    "area and the average monthly rainfall.",
+    "Water quality is the main concern for residents. Roof water is safe for "
+    "gardens, toilets and washing machines without treatment. Drinking water "
+    "needs filtration and disinfection, and the tank must be cleaned every year.",
+    "Costs and Savings",
+    "A household system costs about the same as a new washing machine. The "
+    "savings depend on rainfall, tank size and local water prices. In the pilot "
+    "town, families with a storage tank used thirty percent less water from the "
+    "public supply.",
+    "Town councils can encourage rainwater harvesting with small grants. The "
+    "pilot town paid half the cost of each storage tank and offered free "
+    "installation advice. Within two years, one in five homes had a system.",
+    "Maintenance and Long Term Results",
+    "Maintenance is simple but easy to forget. Gutters must be cleared of leaves, "
+    "the first flush filter must be emptied after storms, and the pump needs a "
+    "check before summer. Councils that send seasonal reminders see fewer "
+    "failed systems.",
+    "After five years, the pilot town reported lower peak demand, fewer water "
+    "restrictions and strong support from residents. Rainwater harvesting did "
+    "not replace the public supply, but it made the town more resilient during "
+    "droughts.",
+]
+
+
+def wrap(text, width):
+    words, lines, line = text.split(), [], ""
+    for word in words:
+        candidate = f"{line} {word}".strip()
+        if len(candidate) > width and line:
+            lines.append(line)
+            line = word
+        else:
+            line = candidate
+    if line:
+        lines.append(line)
+    return lines
+
+
+def article_pages():
+    """Splits ARTICLE into pages of wrapped lines: list of (lines, heading_flags)."""
+    pages, current = [], []
+    per_page = 15
+    for index, block in enumerate(ARTICLE):
+        heading = index == 0 or len(block.split()) <= 6
+        block_lines = [(block, True)] if heading else [(l, False) for l in wrap(block, 80)]
+        if len(current) + len(block_lines) + 1 > per_page:
+            pages.append(current)
+            current = []
+        current.extend(block_lines)
+        current.append(("", False))
+    if current:
+        pages.append(current)
+    return pages
+
+
+def text_stream(lines, size):
+    width, height = size
+    out = [f"BT 72 {height - 72} Td 16 TL"]
+    for text, heading in lines:
+        escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        font = "/F1 15 Tf" if heading else "/F1 11 Tf"
+        out.append(f"{font} ({escaped}) Tj T*")
+    out.append("ET")
+    return ("\n".join(out) + "\n").encode("latin-1")
+
+
+def build_text_pdf(pages, size=LETTER):
+    pdf_pages = [(None, size, None, 0, text_stream(lines, size)) for lines in pages]
+    return build_pdf(pdf_pages)
+
+
 def build_pdf(pages):
     """pages: list of (label, (w, h), color, rotate)."""
     objects = []
@@ -51,8 +133,9 @@ def build_pdf(pages):
     font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     pages_id = len(objects) + 2 * len(pages) + 1  # written after the pages
     kids = []
-    for label, size, color, rotate in pages:
-        stream = page_stream(label, size, color)
+    for entry in pages:
+        label, size, color, rotate = entry[:4]
+        stream = entry[4] if len(entry) > 4 else page_stream(label, size, color)
         content = add(
             b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"endstream"
         )
@@ -99,14 +182,19 @@ def main():
     )
     rotated = build_pdf([("Rotated", LETTER, COLORS[0], 90)])
     corrupt = b"%PDF-1.4\n" + bytes(range(256)) * 4
+    article = build_text_pdf(article_pages())
 
     for directory in OUTPUTS:
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "sample.pdf").write_bytes(sample)
         (directory / "rotated.pdf").write_bytes(rotated)
         (directory / "corrupt.pdf").write_bytes(corrupt)
+        (directory / "article.pdf").write_bytes(article)
         encrypted = directory / "encrypted.pdf"
-        if shutil.which("qpdf"):
+        # qpdf uses a random salt, so keep an existing file to avoid churn.
+        if encrypted.exists():
+            pass
+        elif shutil.which("qpdf"):
             subprocess.run(
                 [
                     "qpdf",

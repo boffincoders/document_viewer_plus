@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -9,16 +8,19 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
 import '../../models/document_info.dart';
+import '../../models/document_text.dart';
+import '../../platform/platform.dart';
 import '../cancellation.dart';
 import '../renderer_adapter.dart';
 import '../source_loader.dart';
 
-/// PDF capabilities: fixed pages, zoom and thumbnails of any page.
+/// PDF capabilities: fixed pages, zoom, thumbnails of any page and text.
 const DocumentCapabilities pdfCapabilities = DocumentCapabilities(
   pagination: true,
   zoom: true,
   thumbnails: true,
   anyPageThumbnail: true,
+  text: true,
 );
 
 /// Opaque white, the background thumbnails are rendered on.
@@ -92,7 +94,7 @@ DocumentException mapPdfOpenError(Object error, {required bool passwordGiven}) {
       cause: error,
     );
   }
-  if (error is FileSystemException) {
+  if (isFileSystemError(error)) {
     return DocumentException(
       DocumentErrorCode.fileNotFound,
       'The file cannot be read.',
@@ -187,9 +189,67 @@ class PdfOpenedDocument implements OpenedDocument {
     }
   }
 
+  // Structured page text (characters with positions), loaded on demand.
+  final Map<int, Future<PdfPageText>> _pageTexts = {};
+
+  /// Where each match from [search] is on its page, for highlighting.
+  final Map<DocumentSearchMatch, PdfRect> matchBounds = {};
+
+  Future<PdfPageText> _pageText(int pageIndex) =>
+      _pageTexts[pageIndex] ??= document.pages[pageIndex].loadStructuredText();
+
+  Future<List<PdfPageText>> _allPageTexts(
+    CancellationToken? cancellation,
+  ) async {
+    final texts = <PdfPageText>[];
+    for (var i = 0; i < document.pages.length; i++) {
+      cancellation?.throwIfCancelled();
+      try {
+        texts.add(await _pageText(i));
+      } on Object catch (error) {
+        unawaited(_pageTexts.remove(i));
+        throw DocumentException(
+          DocumentErrorCode.renderFailed,
+          'The text of page $i could not be read.',
+          cause: error,
+        );
+      }
+    }
+    cancellation?.throwIfCancelled();
+    return texts;
+  }
+
+  @override
+  Future<List<String>> extractText({CancellationToken? cancellation}) async => [
+    for (final text in await _allPageTexts(cancellation)) text.fullText,
+  ];
+
+  @override
+  Future<List<DocumentSearchMatch>> search(
+    String query, {
+    bool caseSensitive = false,
+    int? maxMatches,
+    CancellationToken? cancellation,
+  }) async {
+    final texts = await _allPageTexts(cancellation);
+    final matches = findMatches(
+      [for (final text in texts) text.fullText],
+      query,
+      caseSensitive: caseSensitive,
+      maxMatches: maxMatches,
+    );
+    for (final match in matches) {
+      matchBounds[match] = texts[match.pageIndex].charRects.boundingRect(
+        start: match.start,
+        end: match.end,
+      );
+    }
+    return matches;
+  }
+
   @override
   Widget buildViewer(ViewerBinding binding) =>
-      _PdfDocumentView(document: document, binding: binding);
+      _PdfDocumentView(opened: this, binding: binding);
 
   @override
   Future<void> dispose() async {
@@ -197,15 +257,22 @@ class PdfOpenedDocument implements OpenedDocument {
       return;
     }
     _disposed = true;
+    _pageTexts.clear();
+    matchBounds.clear();
     await document.dispose();
   }
 }
 
-class _PdfDocumentView extends StatefulWidget {
-  const _PdfDocumentView({required this.document, required this.binding});
+/// Space kept around a search match scrolled into view, in document points.
+const double _matchMargin = 48;
 
-  final PdfDocument document;
+class _PdfDocumentView extends StatefulWidget {
+  const _PdfDocumentView({required this.opened, required this.binding});
+
+  final PdfOpenedDocument opened;
   final ViewerBinding binding;
+
+  PdfDocument get document => opened.document;
 
   @override
   State<_PdfDocumentView> createState() => _PdfDocumentViewState();
@@ -217,6 +284,12 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   late PdfDocumentRef _ref = _refFor(widget.document);
   bool _attached = false;
   double? _lastZoom;
+
+  /// Highlight rectangles per zero-based page; `true` marks the current match.
+  Map<int, List<(PdfRect, bool)>> _highlights = const {};
+
+  // Kept stable so PdfViewer does not see new params on every build.
+  late final List<PdfViewerPagePaintCallback> _paintCallbacks = [_paintMatches];
 
   // pdfrx prints the key's source name when it loads a document, and the
   // default source name is the file path. Use a neutral name; the document
@@ -297,6 +370,61 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   Future<void> zoomOut() => _controller.zoomDown();
 
   @override
+  void showSearchMatches(List<DocumentSearchMatch> matches, int? currentIndex) {
+    final highlights = <int, List<(PdfRect, bool)>>{};
+    for (var i = 0; i < matches.length; i++) {
+      final bounds = widget.opened.matchBounds[matches[i]];
+      if (bounds != null) {
+        (highlights[matches[i].pageIndex] ??= []).add((
+          bounds,
+          i == currentIndex,
+        ));
+      }
+    }
+    _highlights = highlights;
+    if (_controller.isReady) {
+      _controller.invalidate();
+    }
+  }
+
+  @override
+  Future<void> goToMatch(DocumentSearchMatch match) async {
+    final bounds = widget.opened.matchBounds[match];
+    if (bounds == null) {
+      return goToPage(match.pageIndex);
+    }
+    // Scroll just enough to show the match, keeping the user's zoom.
+    final pageRect = _controller.layout.pageLayouts[match.pageIndex];
+    final rect = bounds
+        .toRect(
+          page: widget.document.pages[match.pageIndex],
+          scaledPageSize: pageRect.size,
+        )
+        .translate(pageRect.left, pageRect.top);
+    await _controller.ensureVisible(rect, margin: _matchMargin);
+  }
+
+  void _paintMatches(ui.Canvas canvas, Rect pageRect, PdfPage page) {
+    final rects = _highlights[page.pageNumber - 1];
+    if (rects == null) {
+      return;
+    }
+    final binding = widget.binding;
+    for (final (bounds, current) in rects) {
+      final rect = bounds
+          .toRect(page: page, scaledPageSize: pageRect.size)
+          .translate(pageRect.left, pageRect.top);
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = current
+              ? binding.activeSearchHighlightColor
+              : binding.searchHighlightColor,
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final background = widget.binding.backgroundColor;
     return PdfViewer(
@@ -307,11 +435,13 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
           ? PdfViewerParams(
               onViewerReady: _onViewerReady,
               onPageChanged: _onPageChanged,
+              pagePaintCallbacks: _paintCallbacks,
             )
           : PdfViewerParams(
               backgroundColor: background,
               onViewerReady: _onViewerReady,
               onPageChanged: _onPageChanged,
+              pagePaintCallbacks: _paintCallbacks,
             ),
     );
   }

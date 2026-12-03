@@ -307,4 +307,47 @@ void main() {
     RenderingEngine.instance = null;
     expect(RenderingEngine.instance, isNot(same(engine)));
   });
+
+  group('text', () {
+    final article = DocumentSource.file(fixturePath('article.pdf'));
+
+    test('extracts, searches and summarises a real PDF', () async {
+      final engine = testEngine();
+      final text = await engine.extractText(article);
+      expect(text.pages, hasLength(3));
+      expect(text.hasText, isTrue);
+
+      final matches = await engine.search(article, 'storage tank');
+      expect(matches, isNotEmpty);
+      expect(
+        matches.every((m) => m.text.toLowerCase() == 'storage tank'),
+        isTrue,
+      );
+
+      final summary = await engine.summarize(article, maxSentences: 3);
+      expect(summary.sentences, hasLength(3));
+      expect(summary.sentences.map((s) => s.pageIndex), [0, 1, 2]);
+      expect(summary.keywords, containsAll(['tank', 'water', 'rainwater']));
+    });
+
+    test('summarising a document without text fails with noText', () async {
+      final adapter = FakeAdapter(pageTexts: ['', '  ', '']);
+      final engine = testEngine(adapters: [adapter]);
+      await expectLater(
+        engine.summarize(sample),
+        throwsA(_code(DocumentErrorCode.noText)),
+      );
+      expect(adapter.documents.single.disposed, isTrue);
+    });
+
+    test('formats without text support are rejected', () async {
+      final adapter = FakeAdapter(capabilities: DocumentCapabilities.none);
+      final engine = testEngine(adapters: [adapter]);
+      await expectLater(
+        engine.extractText(sample),
+        throwsA(_code(DocumentErrorCode.unsupportedFormat)),
+      );
+      expect(adapter.documents.single.disposed, isTrue);
+    });
+  });
 }

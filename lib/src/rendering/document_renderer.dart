@@ -4,6 +4,8 @@ import '../models/document_format.dart';
 import '../models/document_info.dart';
 import '../models/document_renderer_config.dart';
 import '../models/document_source.dart';
+import '../models/document_text.dart';
+import '../summary/document_summarizer.dart';
 import 'rendering_engine.dart';
 
 /// Generates thumbnails and reads document information without a widget.
@@ -45,6 +47,68 @@ abstract final class DocumentRenderer {
     DocumentSource source, {
     String? password,
   }) => RenderingEngine.instance.inspect(source, password: password);
+
+  /// Opens [source] and returns the text of each page.
+  ///
+  /// ```dart
+  /// final text = await DocumentRenderer.extractText(source);
+  /// if (!text.hasText) {
+  ///   // A scanned document without a text layer; OCR is not included.
+  /// }
+  /// ```
+  static Future<DocumentText> extractText(
+    DocumentSource source, {
+    String? password,
+  }) => RenderingEngine.instance.extractText(source, password: password);
+
+  /// Opens [source] and finds every occurrence of [query], in page order.
+  ///
+  /// Matching ignores case unless [caseSensitive] is `true`; whitespace in
+  /// the query matches any whitespace, including line breaks. Stops after
+  /// [maxMatches] when given. A blank query returns no matches.
+  ///
+  /// ```dart
+  /// final matches = await DocumentRenderer.search(source, 'net revenue');
+  /// print('${matches.length} matches');
+  /// ```
+  static Future<List<DocumentSearchMatch>> search(
+    DocumentSource source,
+    String query, {
+    bool caseSensitive = false,
+    int? maxMatches,
+    String? password,
+  }) => RenderingEngine.instance.search(
+    source,
+    query,
+    caseSensitive: caseSensitive,
+    maxMatches: maxMatches,
+    password: password,
+  );
+
+  /// Opens [source] and returns an extractive summary: the [maxSentences]
+  /// most representative sentences, in reading order, with their pages and
+  /// the document's keywords. Runs on the device; nothing is uploaded.
+  ///
+  /// Throws a `DocumentException` with `DocumentErrorCode.noText` for
+  /// documents without a text layer.
+  ///
+  /// ```dart
+  /// final summary = await DocumentRenderer.summarize(source, maxSentences: 3);
+  /// for (final sentence in summary.sentences) {
+  ///   print('p. ${sentence.pageIndex! + 1}: ${sentence.text}');
+  /// }
+  /// ```
+  static Future<DocumentSummary> summarize(
+    DocumentSource source, {
+    int maxSentences = DocumentSummarizer.defaultMaxSentences,
+    DocumentSummarizer summarizer = const DocumentSummarizer(),
+    String? password,
+  }) => RenderingEngine.instance.summarize(
+    source,
+    maxSentences: maxSentences,
+    summarizer: summarizer,
+    password: password,
+  );
 
   /// Whether documents of [format] can be displayed in this version.
   ///

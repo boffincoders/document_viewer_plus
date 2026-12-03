@@ -166,4 +166,47 @@ void main() {
       _code(DocumentErrorCode.invalidFile),
     );
   });
+
+  group('text', () {
+    late PdfOpenedDocument article;
+
+    setUp(() async {
+      article = await testPdfAdapter.open(
+        await load(DocumentSource.file(fixturePath('article.pdf'))),
+      ) as PdfOpenedDocument;
+    });
+    tearDown(() => article.dispose());
+
+    test('extracts the text of every page', () async {
+      final pages = await article.extractText();
+      expect(pages, hasLength(3));
+      expect(pages.first, startsWith('Rainwater Harvesting in Small Towns'));
+      expect(pages[1], contains('Costs and Savings'));
+      expect(pages.last, contains('more resilient during droughts'));
+      expect(article.info.capabilities.text, isTrue);
+    });
+
+    test('finds matches with their positions on the page', () async {
+      final matches = await article.search('rainwater harvesting');
+      expect(matches.map((m) => m.pageIndex), [0, 0, 1, 2]);
+      expect(matches.first.text, 'Rainwater Harvesting');
+      for (final match in matches) {
+        final bounds = article.matchBounds[match]!;
+        expect(bounds.right, greaterThan(bounds.left));
+        expect(bounds.top, greaterThan(bounds.bottom));
+      }
+      // A phrase that wraps onto the next line still matches.
+      expect(await article.search('stores it for later use'), hasLength(1));
+      expect(await article.search('RAINWATER', caseSensitive: true), isEmpty);
+      expect(await article.search('tank', maxMatches: 2), hasLength(2));
+    });
+
+    test('stops when cancelled', () async {
+      final token = CancellationToken()..cancel();
+      await expectLater(
+        article.search('tank', cancellation: token),
+        throwsA(_code(DocumentErrorCode.cancelled)),
+      );
+    });
+  });
 }

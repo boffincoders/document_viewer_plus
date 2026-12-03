@@ -15,6 +15,7 @@ class DocumentCapabilities {
     required this.zoom,
     required this.thumbnails,
     required this.anyPageThumbnail,
+    this.text = false,
   });
 
   /// No capabilities, used for unsupported formats.
@@ -24,6 +25,9 @@ class DocumentCapabilities {
     thumbnails: false,
     anyPageThumbnail: false,
   );
+
+  /// Whether text can be extracted, searched and summarised.
+  final bool text;
 
   /// Whether the document has a page count and supports page navigation.
   final bool pagination;
@@ -44,16 +48,18 @@ class DocumentCapabilities {
       other.pagination == pagination &&
       other.zoom == zoom &&
       other.thumbnails == thumbnails &&
-      other.anyPageThumbnail == anyPageThumbnail;
+      other.anyPageThumbnail == anyPageThumbnail &&
+      other.text == text;
 
   @override
   int get hashCode =>
-      Object.hash(pagination, zoom, thumbnails, anyPageThumbnail);
+      Object.hash(pagination, zoom, thumbnails, anyPageThumbnail, text);
 
   @override
   String toString() =>
       'DocumentCapabilities(pagination: $pagination, zoom: $zoom, '
-      'thumbnails: $thumbnails, anyPageThumbnail: $anyPageThumbnail)';
+      'thumbnails: $thumbnails, anyPageThumbnail: $anyPageThumbnail, '
+      'text: $text)';
 }
 
 /// Facts about an opened document.

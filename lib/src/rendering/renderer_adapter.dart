@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../models/document_format.dart';
 import '../models/document_info.dart';
+import '../models/document_text.dart';
 import 'cancellation.dart';
 import 'source_loader.dart';
 
@@ -36,6 +37,18 @@ abstract class OpenedDocument {
     CancellationToken? cancellation,
   });
 
+  /// The text of every page, in page order. Pages without a text layer are
+  /// empty strings.
+  Future<List<String>> extractText({CancellationToken? cancellation});
+
+  /// Finds [query] in the document's text. See `findMatches`.
+  Future<List<DocumentSearchMatch>> search(
+    String query, {
+    bool caseSensitive = false,
+    int? maxMatches,
+    CancellationToken? cancellation,
+  });
+
   /// Builds the interactive viewer for this document.
   Widget buildViewer(ViewerBinding binding);
 
@@ -56,6 +69,12 @@ abstract class ViewerDelegate {
 
   /// Zooms out one step.
   Future<void> zoomOut();
+
+  /// Highlights [matches], emphasising the one at [currentIndex].
+  void showSearchMatches(List<DocumentSearchMatch> matches, int? currentIndex);
+
+  /// Scrolls so that [match] is in view.
+  Future<void> goToMatch(DocumentSearchMatch match);
 }
 
 /// Connects an adapter's viewer widget to a `DocumentController`.
@@ -69,7 +88,15 @@ class ViewerBinding {
     required this.onPageChanged,
     required this.onZoomChanged,
     this.backgroundColor,
+    this.searchHighlightColor = defaultSearchHighlightColor,
+    this.activeSearchHighlightColor = defaultActiveSearchHighlightColor,
   });
+
+  /// The default color of search matches: translucent yellow.
+  static const Color defaultSearchHighlightColor = Color(0x7FFFEB3B);
+
+  /// The default color of the current search match: translucent orange.
+  static const Color defaultActiveSearchHighlightColor = Color(0x7FFF9800);
 
   /// The zero-based page shown first.
   final int initialPageIndex;
@@ -88,6 +115,12 @@ class ViewerBinding {
 
   /// The color behind the pages, or `null` for the adapter's default.
   final Color? backgroundColor;
+
+  /// The color painted over search matches.
+  final Color searchHighlightColor;
+
+  /// The color painted over the current search match.
+  final Color activeSearchHighlightColor;
 }
 
 /// The largest size with the aspect ratio of [page] that fits inside

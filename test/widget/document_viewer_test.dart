@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
@@ -253,5 +254,201 @@ void main() {
       headers: const {'A': 'b'},
     );
     expect(network.source, isA<NetworkDocumentSource>());
+  });
+
+  group('search', () {
+    Future<(DocumentController, FakeViewerState)> open(
+      WidgetTester tester, {
+      List<String>? pageTexts,
+      int initialPageIndex = 0,
+    }) async {
+      adapter.pageTexts = pageTexts;
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          DocumentViewer.bytes(
+            bytes: _pdf,
+            controller: controller,
+            initialPageIndex: initialPageIndex,
+            searchHighlightColor: Colors.green,
+            activeSearchHighlightColor: Colors.red,
+          ),
+        ),
+      );
+      await tester.pump();
+      return (controller, adapter.documents.last.viewer!);
+    }
+
+    testWidgets('highlights matches and moves between them', (tester) async {
+      final (controller, viewer) = await open(
+        tester,
+        pageTexts: ['cat one', 'dog', 'cat two cat'],
+      );
+      expect(controller.searchQuery, isNull);
+      expect(viewer.widget.binding.searchHighlightColor, Colors.green);
+      expect(viewer.widget.binding.activeSearchHighlightColor, Colors.red);
+      final count = await controller.search('cat');
+      expect(count, 3);
+      expect(controller.searchQuery, 'cat');
+      expect(controller.isSearching, isFalse);
+      expect(controller.searchMatches, hasLength(3));
+      expect(controller.currentMatchIndex, 0);
+      expect(viewer.calls, ['showSearchMatches(3, 0)', 'goToMatch(0:0)']);
+
+      viewer.calls.clear();
+      await controller.nextMatch();
+      await controller.nextMatch();
+      expect(controller.currentMatchIndex, 2);
+      expect(controller.pageIndex, 2);
+      await controller.nextMatch();
+      expect(controller.currentMatchIndex, 0, reason: 'wraps forward');
+      await controller.previousMatch();
+      expect(controller.currentMatchIndex, 2, reason: 'wraps back');
+      expect(() => controller.goToMatch(3), throwsRangeError);
+
+      viewer.calls.clear();
+      controller.clearSearch();
+      expect(controller.searchMatches, isEmpty);
+      expect(controller.currentMatchIndex, isNull);
+      expect(controller.searchQuery, isNull);
+      expect(viewer.calls, ['showSearchMatches(0, null)']);
+    });
+
+    testWidgets('starts from the current page', (tester) async {
+      final (controller, _) = await open(
+        tester,
+        pageTexts: ['cat', 'dog', 'cat'],
+        initialPageIndex: 1,
+      );
+      await controller.search('cat');
+      expect(controller.currentMatchIndex, 1);
+
+      await controller.goToPage(2);
+      adapter.pageTexts = ['cat', 'dog', 'dog'];
+      await controller.search('cat');
+      expect(controller.currentMatchIndex, 0, reason: 'none after: first');
+    });
+
+    testWidgets('no matches and blank queries', (tester) async {
+      final (controller, viewer) = await open(tester);
+      expect(await controller.search('zebra'), 0);
+      expect(controller.searchQuery, 'zebra');
+      expect(controller.currentMatchIndex, isNull);
+      expect(viewer.calls.last, 'showSearchMatches(0, null)');
+      await controller.nextMatch();
+      await controller.previousMatch();
+      expect(controller.currentMatchIndex, isNull);
+
+      var notified = 0;
+      controller.addListener(() => notified++);
+      expect(await controller.search('  '), 0);
+      expect(controller.searchQuery, isNull);
+      expect(notified, 1);
+      controller.clearSearch();
+      expect(notified, 1, reason: 'nothing to clear');
+    });
+
+    testWidgets('a newer search replaces a running one', (tester) async {
+      final (controller, _) = await open(tester);
+      adapter.textGate = Completer<void>();
+      final first = controller.search('Page 1');
+      expect(controller.isSearching, isTrue);
+      final second = controller.search('Page');
+      adapter.textGate!.complete();
+      expect(await first, 0);
+      expect(await second, 3);
+      expect(controller.searchQuery, 'Page');
+
+      adapter.textGate = Completer<void>();
+      final cleared = controller.search('Page');
+      controller.clearSearch();
+      adapter.textGate!.complete();
+      expect(await cleared, 0);
+      expect(controller.searchMatches, isEmpty);
+    });
+
+    testWidgets('errors are reported and reset the search', (tester) async {
+      final (controller, _) = await open(tester);
+      adapter.textError = const DocumentException(
+        DocumentErrorCode.renderFailed,
+        'boom',
+      );
+      await expectLater(
+        controller.search('Page'),
+        throwsA(isA<DocumentException>()),
+      );
+      expect(controller.isSearching, isFalse);
+      expect(controller.searchMatches, isEmpty);
+
+      // A failure after a newer search started is ignored.
+      adapter.textError = null;
+      final gate = adapter.textGate = Completer<void>();
+      final stale = controller.search('Page');
+      adapter.textGate = null;
+      expect(await controller.search('Page'), 3);
+      adapter.textError = const DocumentException(
+        DocumentErrorCode.renderFailed,
+        'late',
+      );
+      gate.complete();
+      expect(await stale, 0);
+      expect(controller.searchMatches, hasLength(3));
+    });
+
+    testWidgets('requires a ready document with text', (tester) async {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      expect(() => controller.search('x'), throwsStateError);
+
+      adapter = FakeAdapter(capabilities: DocumentCapabilities.none);
+      RenderingEngine.instance = testEngine(
+        adapters: [adapter],
+        config: const DocumentRendererConfig(diskCacheBytes: 0),
+      );
+      await tester.pumpWidget(
+        _host(DocumentViewer.bytes(bytes: _pdf, controller: controller)),
+      );
+      await tester.pump();
+      await expectLater(
+        controller.search('x'),
+        throwsA(
+          isA<DocumentException>().having(
+            (e) => e.code,
+            'code',
+            DocumentErrorCode.unsupportedFormat,
+          ),
+        ),
+      );
+    });
+
+    testWidgets('matches are re-applied when a viewer attaches', (
+      tester,
+    ) async {
+      final (controller, _) = await open(tester, pageTexts: ['a', 'b', 'a']);
+      await controller.search('a');
+      await controller.nextMatch();
+      // Changing the highlight color rebuilds the binding: a new attach.
+      await tester.pumpWidget(
+        _host(
+          DocumentViewer.bytes(
+            bytes: _pdf,
+            controller: controller,
+            searchHighlightColor: Colors.blue,
+          ),
+        ),
+      );
+      final viewer = adapter.documents.last.viewer!;
+      expect(
+        viewer.calls,
+        containsAllInOrder(['showSearchMatches(2, 1)', 'goToMatch(2:0)']),
+      );
+
+      // Reloading the document forgets the search.
+      await controller.reload();
+      await tester.pump();
+      expect(controller.searchMatches, isEmpty);
+      expect(controller.searchQuery, isNull);
+    });
   });
 }

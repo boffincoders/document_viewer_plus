@@ -26,6 +26,10 @@ enum DocumentErrorCode {
   /// The renderer failed to produce an image.
   renderFailed,
 
+  /// The document has no extractable text, for example a scanned PDF
+  /// without a text layer. Summaries need text; OCR is not included.
+  noText,
+
   /// The request was cancelled before it finished.
   cancelled,
 }

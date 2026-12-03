@@ -1,0 +1,526 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../controllers/document_controller.dart';
+import '../models/document_exception.dart';
+import '../summary/document_summarizer.dart';
+import 'default_states.dart';
+
+/// Which controls the built-in toolbar shows, and its title.
+///
+/// Pass it to `DocumentViewer.toolbar` to show a toolbar above the document,
+/// or build a [DocumentToolbar] yourself to place it elsewhere. Every control
+/// can be turned off:
+///
+/// ```dart
+/// DocumentViewer.file(
+///   path: path,
+///   toolbar: const DocumentToolbarOptions(
+///     title: 'Annual report',
+///     showSummary: false,
+///   ),
+/// );
+/// ```
+///
+/// Labels and tooltips are in English.
+@immutable
+class DocumentToolbarOptions {
+  /// Creates toolbar options. Every control is shown by default.
+  const DocumentToolbarOptions({
+    this.title,
+    this.showBackButton = true,
+    this.showPageIndicator = true,
+    this.showZoom = true,
+    this.showSearch = true,
+    this.showSummary = true,
+    this.summarySentences = DocumentSummarizer.defaultMaxSentences,
+    this.summarizer = const DocumentSummarizer(),
+  }) : assert(summarySentences > 0, 'summarySentences must be positive');
+
+  /// The name shown at the start of the toolbar, such as the file name.
+  final String? title;
+
+  /// Whether to show a back button when the current route can be popped.
+  final bool showBackButton;
+
+  /// Whether to show "page / pages".
+  final bool showPageIndicator;
+
+  /// Whether to show the zoom out and zoom in buttons.
+  final bool showZoom;
+
+  /// Whether to show the search button, which opens a search field with
+  /// the match count and previous and next buttons.
+  final bool showSearch;
+
+  /// Whether to show the summary button, which opens an on-device summary;
+  /// tapping a sentence scrolls to its page.
+  final bool showSummary;
+
+  /// The number of sentences in the summary.
+  final int summarySentences;
+
+  /// Builds the summary.
+  final DocumentSummarizer summarizer;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DocumentToolbarOptions &&
+      other.title == title &&
+      other.showBackButton == showBackButton &&
+      other.showPageIndicator == showPageIndicator &&
+      other.showZoom == showZoom &&
+      other.showSearch == showSearch &&
+      other.showSummary == showSummary &&
+      other.summarySentences == summarySentences &&
+      other.summarizer == summarizer;
+
+  @override
+  int get hashCode => Object.hash(
+    title,
+    showBackButton,
+    showPageIndicator,
+    showZoom,
+    showSearch,
+    showSummary,
+    summarySentences,
+    summarizer,
+  );
+}
+
+/// A Material toolbar for a `DocumentViewer`: title, page indicator, zoom,
+/// search and summary, each optional through [options].
+///
+/// `DocumentViewer` builds one when its `toolbar` is set. Build it directly
+/// to put it somewhere else, for example in your own layout:
+///
+/// ```dart
+/// Column(
+///   children: [
+///     DocumentToolbar(controller: controller),
+///     Expanded(child: DocumentViewer.file(path: path, controller: controller)),
+///   ],
+/// );
+/// ```
+class DocumentToolbar extends StatefulWidget {
+  /// Creates a toolbar that drives [controller].
+  const DocumentToolbar({
+    super.key,
+    required this.controller,
+    this.options = const DocumentToolbarOptions(),
+  });
+
+  /// The controller of the viewer.
+  final DocumentController controller;
+
+  /// Which controls to show.
+  final DocumentToolbarOptions options;
+
+  /// The key of the search button.
+  static const Key searchButtonKey = ValueKey('document_viewer_plus.search');
+
+  /// The key of the summary button.
+  static const Key summaryButtonKey = ValueKey('document_viewer_plus.summary');
+
+  /// The key of the zoom in button.
+  static const Key zoomInKey = ValueKey('document_viewer_plus.zoomIn');
+
+  /// The key of the zoom out button.
+  static const Key zoomOutKey = ValueKey('document_viewer_plus.zoomOut');
+
+  /// The key of the search text field.
+  static const Key searchFieldKey = ValueKey('document_viewer_plus.query');
+
+  /// The key of the search status text ("2 of 5", "No matches").
+  static const Key searchStatusKey = ValueKey('document_viewer_plus.status');
+
+  /// The key of the previous match button.
+  static const Key previousMatchKey = ValueKey(
+    'document_viewer_plus.previousMatch',
+  );
+
+  /// The key of the next match button.
+  static const Key nextMatchKey = ValueKey('document_viewer_plus.nextMatch');
+
+  /// The key of the page indicator text.
+  static const Key pageIndicatorKey = ValueKey('document_viewer_plus.page');
+
+  /// The key of the summary sentence at [index].
+  static Key summarySentenceKey(int index) =>
+      ValueKey('document_viewer_plus.sentence.$index');
+
+  @override
+  State<DocumentToolbar> createState() => _DocumentToolbarState();
+}
+
+/// The share of the screen height the summary sheet may take.
+const double _summaryHeightFactor = 0.7;
+
+/// The widest the summary sheet gets on large screens.
+const double _summaryMaxWidth = 640;
+
+/// The corner radius of the summary sheet.
+const double _sheetRadius = 28;
+
+/// How long the summary sheet takes to slide in.
+const Duration _sheetTransition = Duration(milliseconds: 250);
+
+/// The scrim behind the summary sheet.
+const Color _barrierColor = Color(0x8A000000);
+
+/// Provides default Material localizations when the app has none of the
+/// kind this package's widgets use, for example in apps built with
+/// package:flutter/material.dart.
+Widget _materialScope(BuildContext context, Widget child) {
+  if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) !=
+      null) {
+    return child;
+  }
+  return Localizations(
+    locale: Localizations.maybeLocaleOf(context) ?? const Locale('en'),
+    delegates: const [
+      DefaultMaterialLocalizations.delegate,
+      DefaultWidgetsLocalizations.delegate,
+    ],
+    child: child,
+  );
+}
+
+class _DocumentToolbarState extends State<DocumentToolbar> {
+  final TextEditingController _query = TextEditingController();
+  bool _searchOpen = false;
+
+  DocumentController get _controller => widget.controller;
+
+  @override
+  void didUpdateWidget(DocumentToolbar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller && _searchOpen) {
+      _searchOpen = false;
+      _query.clear();
+    }
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  bool get _hasText =>
+      _controller.isReady && (_controller.info?.capabilities.text ?? false);
+
+  void _toggleSearch() {
+    setState(() => _searchOpen = !_searchOpen);
+    if (!_searchOpen) {
+      _query.clear();
+      if (_controller.isReady) {
+        _controller.clearSearch();
+      }
+    }
+  }
+
+  Future<void> _search(String query) async {
+    try {
+      await _controller.search(query);
+    } on DocumentException catch (error) {
+      _showMessage(DefaultDocumentError.describe(error.code));
+    } on StateError {
+      // The document closed while searching.
+    }
+  }
+
+  void _showMessage(String message) {
+    if (mounted) {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> _showSummary() async {
+    final options = widget.options;
+    final summary = _controller.summarize(
+      maxSentences: options.summarySentences,
+      summarizer: options.summarizer,
+    )..ignore(); // The sheet shows errors; never report them as unhandled.
+    // A widgets-level route, so the sheet works in apps built with
+    // package:flutter/material.dart as well as package:material_ui.
+    final pageIndex = await showGeneralDialog<int>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close summary',
+      barrierColor: _barrierColor,
+      transitionDuration: _sheetTransition,
+      pageBuilder: (dialogContext, _, _) => _materialScope(
+        dialogContext,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: _SummarySheet(summary: summary),
+        ),
+      ),
+      transitionBuilder: (context, animation, _, child) => SlideTransition(
+        position: Tween(
+          begin: const Offset(0, 1),
+          end: Offset.zero,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)).animate(animation),
+        child: child,
+      ),
+    );
+    if (pageIndex != null && mounted && _controller.isReady) {
+      await _controller.goToPage(pageIndex);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final options = widget.options;
+    final theme = Theme.of(context);
+    final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+    return _materialScope(context, _buildBar(context, options, theme, canPop));
+  }
+
+  Widget _buildBar(
+    BuildContext context,
+    DocumentToolbarOptions options,
+    ThemeData theme,
+    bool canPop,
+  ) {
+    return Material(
+      color: theme.colorScheme.surfaceContainer,
+      child: SafeArea(
+        bottom: false,
+        child: ListenableBuilder(
+          listenable: _controller,
+          builder: (context, _) {
+            final count = _controller.pageCount;
+            final ready = _controller.isReady;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  height: kToolbarHeight,
+                  child: Row(
+                    children: [
+                      if (options.showBackButton && canPop)
+                        IconButton(
+                          tooltip: 'Back',
+                          icon: const Icon(Icons.arrow_back),
+                          onPressed: () => Navigator.maybePop(context),
+                        )
+                      else
+                        const SizedBox(width: 16),
+                      Expanded(
+                        child: Text(
+                          options.title ?? '',
+                          style: theme.textTheme.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (options.showPageIndicator && count != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text(
+                            '${_controller.pageIndex + 1} / $count',
+                            key: DocumentToolbar.pageIndicatorKey,
+                          ),
+                        ),
+                      if (options.showZoom) ...[
+                        IconButton(
+                          key: DocumentToolbar.zoomOutKey,
+                          tooltip: 'Zoom out',
+                          icon: const Icon(Icons.zoom_out),
+                          onPressed: ready ? _controller.zoomOut : null,
+                        ),
+                        IconButton(
+                          key: DocumentToolbar.zoomInKey,
+                          tooltip: 'Zoom in',
+                          icon: const Icon(Icons.zoom_in),
+                          onPressed: ready ? _controller.zoomIn : null,
+                        ),
+                      ],
+                      if (options.showSearch)
+                        IconButton(
+                          key: DocumentToolbar.searchButtonKey,
+                          tooltip: _searchOpen ? 'Close search' : 'Search',
+                          icon: Icon(
+                            _searchOpen ? Icons.search_off : Icons.search,
+                          ),
+                          onPressed: _hasText || _searchOpen
+                              ? _toggleSearch
+                              : null,
+                        ),
+                      if (options.showSummary)
+                        IconButton(
+                          key: DocumentToolbar.summaryButtonKey,
+                          tooltip: 'Summary',
+                          icon: const Icon(Icons.summarize_outlined),
+                          onPressed: _hasText ? _showSummary : null,
+                        ),
+                      const SizedBox(width: 4),
+                    ],
+                  ),
+                ),
+                if (options.showSearch && _searchOpen)
+                  _SearchRow(
+                    controller: _controller,
+                    query: _query,
+                    onSubmitted: _search,
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchRow extends StatelessWidget {
+  const _SearchRow({
+    required this.controller,
+    required this.query,
+    required this.onSubmitted,
+  });
+
+  final DocumentController controller;
+  final TextEditingController query;
+  final ValueChanged<String> onSubmitted;
+
+  String get _status {
+    final matches = controller.searchMatches;
+    if (controller.isSearching) {
+      return '…';
+    }
+    if (controller.searchQuery == null) {
+      return '';
+    }
+    if (matches.isEmpty) {
+      return 'No matches';
+    }
+    return '${(controller.currentMatchIndex ?? 0) + 1} of ${matches.length}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasMatches = controller.searchMatches.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 4, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              key: DocumentToolbar.searchFieldKey,
+              controller: query,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                hintText: 'Search the document',
+                isDense: true,
+              ),
+              onSubmitted: onSubmitted,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(_status, key: DocumentToolbar.searchStatusKey),
+          IconButton(
+            key: DocumentToolbar.previousMatchKey,
+            tooltip: 'Previous match',
+            icon: const Icon(Icons.keyboard_arrow_up),
+            onPressed: hasMatches ? controller.previousMatch : null,
+          ),
+          IconButton(
+            key: DocumentToolbar.nextMatchKey,
+            tooltip: 'Next match',
+            icon: const Icon(Icons.keyboard_arrow_down),
+            onPressed: hasMatches ? controller.nextMatch : null,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows a summary; tapping a sentence closes the sheet with its page.
+class _SummarySheet extends StatelessWidget {
+  const _SummarySheet({required this.summary});
+
+  final Future<DocumentSummary> summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(_sheetRadius)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: _summaryMaxWidth,
+            maxHeight: MediaQuery.sizeOf(context).height * _summaryHeightFactor,
+          ),
+          child: FutureBuilder<DocumentSummary>(
+            future: summary,
+            builder: (context, snapshot) {
+              final error = snapshot.error;
+              if (error != null) {
+                return Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    error is DocumentException
+                        ? DefaultDocumentError.describe(error.code)
+                        : 'The summary could not be created.',
+                  ),
+                );
+              }
+              final data = snapshot.data;
+              if (data == null) {
+                return const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              return ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+                children: [
+                  Text('Summary', style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${data.sentences.length} of ${data.sentenceCount} '
+                    'sentences, made on this device',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  for (final (index, sentence) in data.sentences.indexed)
+                    ListTile(
+                      key: DocumentToolbar.summarySentenceKey(index),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(sentence.text),
+                      subtitle: sentence.pageIndex == null
+                          ? null
+                          : Text('Page ${sentence.pageIndex! + 1}'),
+                      onTap: () => Navigator.pop(context, sentence.pageIndex),
+                    ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final keyword in data.keywords)
+                        Chip(label: Text(keyword)),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}

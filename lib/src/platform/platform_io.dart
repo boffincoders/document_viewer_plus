@@ -1,0 +1,95 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:path_provider/path_provider.dart';
+
+import '../cache/disk_cache.dart';
+import '../cache/thumbnail_store.dart';
+import '../models/document_exception.dart';
+import 'download.dart';
+
+/// The name of the thumbnail folder inside the app's cache directory.
+const String thumbnailCacheFolder = 'document_viewer_plus_thumbnails';
+
+/// Whether local file paths can be read on this platform.
+const bool supportsLocalFiles = true;
+
+/// The size of the regular file at [path] and a cache key that changes when
+/// the file changes (path, size and modification time).
+Future<({int size, String cacheKey})> statFile(String path) async {
+  final stat = await FileStat.stat(path);
+  if (stat.type != FileSystemEntityType.file) {
+    throw const DocumentException(
+      DocumentErrorCode.fileNotFound,
+      'The file does not exist or is not a regular file.',
+    );
+  }
+  return (
+    size: stat.size,
+    cacheKey: 'file:$path:${stat.size}:${stat.modified.microsecondsSinceEpoch}',
+  );
+}
+
+/// The first [length] bytes of the file at [path].
+Future<Uint8List> readFileHeader(String path, int length) async {
+  RandomAccessFile? file;
+  try {
+    file = await File(path).open();
+    return await file.read(length);
+  } on FileSystemException catch (error) {
+    throw DocumentException(
+      DocumentErrorCode.fileNotFound,
+      'The file cannot be read.',
+      cause: error,
+    );
+  } finally {
+    await file?.close();
+  }
+}
+
+/// Downloads [uri] with [headers] into memory within [limits].
+Future<Uint8List> downloadBytes(
+  Uri uri,
+  Map<String, String> headers,
+  DownloadLimits limits,
+) async {
+  final client = HttpClient()..connectionTimeout = limits.connectTimeout;
+  unawaited(limits.stop.then((_) => client.close(force: true)));
+  try {
+    final request = await client.getUrl(uri);
+    headers.forEach(request.headers.set);
+    final response = await request.close();
+    try {
+      checkHttpStatus(response.statusCode);
+      if (response.contentLength > limits.maxBytes) {
+        throw limits.tooLarge(response.contentLength);
+      }
+    } on DocumentException {
+      await response.drain<void>().catchError((Object _) {});
+      rethrow;
+    }
+    final builder = LimitedBytesBuilder(limits);
+    await for (final chunk in response) {
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// Whether [error] is a file system failure.
+bool isFileSystemError(Object error) => error is FileSystemException;
+
+/// The default persistent thumbnail store: files in the app's cache
+/// directory.
+ThumbnailStore defaultThumbnailStore(int maxBytes) => DiskCache(
+  directory: () async {
+    final base = await getApplicationCacheDirectory();
+    return Directory(
+      '${base.path}${Platform.pathSeparator}$thumbnailCacheFolder',
+    );
+  },
+  maxBytes: maxBytes,
+);

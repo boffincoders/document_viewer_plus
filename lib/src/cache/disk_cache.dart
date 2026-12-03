@@ -4,12 +4,14 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'thumbnail_store.dart';
+
 /// A size-bounded cache of byte arrays in a private directory.
 ///
 /// File names are SHA-256 hashes of the keys, so paths and URLs never appear
 /// on disk. When the total size exceeds [maxBytes], the least recently used
 /// files (by modification time, refreshed on read) are deleted.
-class DiskCache {
+class DiskCache implements ThumbnailStore {
   /// Creates a cache in the directory returned by [directory].
   DiskCache({
     required Future<Directory> Function() directory,
@@ -19,7 +21,7 @@ class DiskCache {
   final Future<Directory> Function() _directoryProvider;
   Future<Directory>? _directory;
 
-  /// The size limit in bytes.
+  @override
   int maxBytes;
 
   static const String _extension = '.png';
@@ -36,6 +38,7 @@ class DiskCache {
   );
 
   /// Returns the cached value for [key], or `null`. Failures read as misses.
+  @override
   Future<Uint8List?> get(String key) async {
     try {
       final file = _fileFor(await _dir(), key);
@@ -52,6 +55,7 @@ class DiskCache {
 
   /// Stores [value] under [key] and evicts old entries. Failures are ignored:
   /// the cache is an optimisation, never a requirement.
+  @override
   Future<void> put(String key, Uint8List value) async {
     if (value.length > maxBytes) {
       return;
@@ -70,6 +74,7 @@ class DiskCache {
   }
 
   /// Deletes every cached file.
+  @override
   Future<void> clear() async {
     try {
       final dir = await _dir();

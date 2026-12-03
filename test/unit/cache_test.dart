@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:document_viewer_plus/src/cache/disk_cache.dart';
 import 'package:document_viewer_plus/src/cache/memory_cache.dart';
+import 'package:document_viewer_plus/src/cache/thumbnail_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _bytes(int length, [int fill = 1]) =>
@@ -107,6 +108,15 @@ void main() {
       expect(await cache.get('a'), isNull);
       await cache.clear();
     });
+  });
+
+  test('NoThumbnailStore stores nothing', () async {
+    final store = NoThumbnailStore(maxBytes: 10);
+    await store.put('k', Uint8List.fromList([1]));
+    expect(await store.get('k'), isNull);
+    await store.clear();
+    store.maxBytes = 20;
+    expect(store.maxBytes, 20);
   });
 }
 

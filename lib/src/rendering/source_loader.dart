@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -9,6 +8,8 @@ import '../models/document_exception.dart';
 import '../models/document_format.dart';
 import '../models/document_renderer_config.dart';
 import '../models/document_source.dart';
+import '../platform/download.dart';
+import '../platform/platform.dart';
 import 'cancellation.dart';
 
 /// A document whose content is reachable locally and whose format is known.
@@ -87,7 +88,7 @@ class SourceLoader {
   /// re-rendered.
   Future<String> cacheKeyOf(DocumentSource source) async {
     return switch (source) {
-      FileDocumentSource(:final path) => _fileKey(path, await _stat(path)),
+      FileDocumentSource(:final path) => (await statFile(path)).cacheKey,
       BytesDocumentSource() => _bytesKey(source),
       NetworkDocumentSource() => _networkKey(source),
     };
@@ -98,18 +99,18 @@ class SourceLoader {
     CancellationToken? cancellation,
   ) async {
     final path = source.path;
-    final stat = await _stat(path);
+    final stat = await statFile(path);
     cancellation?.throwIfCancelled();
     if (stat.size > config.maxDocumentBytes) {
       throw _tooLarge(stat.size);
     }
-    final header = await _readHeader(path);
+    final header = await readFileHeader(path, DocumentFormat.headerLength);
     cancellation?.throwIfCancelled();
     return LoadedFile(
       path: path,
       name: path,
       format: DocumentFormat.detect(header: header, name: path),
-      cacheKey: _fileKey(path, stat),
+      cacheKey: stat.cacheKey,
     );
   }
 
@@ -143,18 +144,28 @@ class SourceLoader {
         'Only http and https URLs are supported, got "${uri.scheme}".',
       );
     }
-    final client = HttpClient()..connectionTimeout = config.connectTimeout;
+    final stop = Completer<void>();
     final cancelSubscription = cancellation?.whenCancelled.asStream().listen(
-      (_) => client.close(force: true),
+      (_) => _complete(stop),
     );
     try {
-      final bytes = await _download(client, source).timeout(
-        config.downloadTimeout,
-        onTimeout: () => throw const DocumentException(
-          DocumentErrorCode.network,
-          'The download timed out.',
-        ),
-      );
+      final bytes =
+          await downloadBytes(
+            uri,
+            source.headers,
+            DownloadLimits(
+              maxBytes: config.maxDocumentBytes,
+              connectTimeout: config.connectTimeout,
+              stop: stop.future,
+              tooLarge: _tooLarge,
+            ),
+          ).timeout(
+            config.downloadTimeout,
+            onTimeout: () => throw const DocumentException(
+              DocumentErrorCode.network,
+              'The download timed out.',
+            ),
+          );
       cancellation?.throwIfCancelled();
       if (bytes.isEmpty) {
         throw const DocumentException(
@@ -180,38 +191,14 @@ class SourceLoader {
       );
     } finally {
       await cancelSubscription?.cancel();
-      client.close(force: true);
+      _complete(stop);
     }
   }
 
-  Future<Uint8List> _download(
-    HttpClient client,
-    NetworkDocumentSource source,
-  ) async {
-    final request = await client.getUrl(source.uri);
-    source.headers.forEach(request.headers.set);
-    final response = await request.close();
-    if (response.statusCode < HttpStatus.ok ||
-        response.statusCode >= HttpStatus.multipleChoices) {
-      await response.drain<void>();
-      throw DocumentException(
-        DocumentErrorCode.network,
-        'The server responded with HTTP ${response.statusCode}.',
-      );
+  static void _complete(Completer<void> stop) {
+    if (!stop.isCompleted) {
+      stop.complete();
     }
-    final limit = config.maxDocumentBytes;
-    if (response.contentLength > limit) {
-      await response.drain<void>().catchError((Object _) {});
-      throw _tooLarge(response.contentLength);
-    }
-    final builder = BytesBuilder(copy: false);
-    await for (final chunk in response) {
-      builder.add(chunk);
-      if (builder.length > limit) {
-        throw _tooLarge(builder.length);
-      }
-    }
-    return builder.takeBytes();
   }
 
   DocumentException _tooLarge(int size) => DocumentException(
@@ -220,40 +207,10 @@ class SourceLoader {
   );
 }
 
-Future<FileStat> _stat(String path) async {
-  final stat = await FileStat.stat(path);
-  if (stat.type != FileSystemEntityType.file) {
-    throw const DocumentException(
-      DocumentErrorCode.fileNotFound,
-      'The file does not exist or is not a regular file.',
-    );
-  }
-  return stat;
-}
-
-Future<Uint8List> _readHeader(String path) async {
-  RandomAccessFile? file;
-  try {
-    file = await File(path).open();
-    return await file.read(DocumentFormat.headerLength);
-  } on FileSystemException catch (error) {
-    throw DocumentException(
-      DocumentErrorCode.fileNotFound,
-      'The file cannot be read.',
-      cause: error,
-    );
-  } finally {
-    await file?.close();
-  }
-}
-
 Uint8List _header(Uint8List bytes) =>
     bytes.length <= DocumentFormat.headerLength
     ? bytes
     : Uint8List.sublistView(bytes, 0, DocumentFormat.headerLength);
-
-String _fileKey(String path, FileStat stat) =>
-    'file:$path:${stat.size}:${stat.modified.microsecondsSinceEpoch}';
 
 String _bytesKey(BytesDocumentSource source) => source.id != null
     ? 'id:${source.id}'

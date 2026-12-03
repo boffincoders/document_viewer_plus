@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
+import 'package:document_viewer_plus/src/cache/disk_cache.dart';
+import 'package:document_viewer_plus/src/models/document_text.dart';
 import 'package:document_viewer_plus/src/rendering/cancellation.dart';
 import 'package:document_viewer_plus/src/rendering/pdf/pdf_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/renderer_adapter.dart';
@@ -36,7 +38,10 @@ RenderingEngine testEngine({
   return RenderingEngine(
     adapters: adapters ?? const [testPdfAdapter],
     config: config,
-    cacheDirectory: () async => directory,
+    diskCache: DiskCache(
+      directory: () async => directory,
+      maxBytes: config.diskCacheBytes,
+    ),
   );
 }
 
@@ -53,7 +58,17 @@ class FakeAdapter implements RendererAdapter {
     this.capabilities = pdfCapabilities,
     this.openError,
     this.renderGate,
+    this.pageTexts,
   });
+
+  /// The text of each page; defaults to `Page N text.` per page.
+  List<String>? pageTexts;
+
+  /// Thrown by text extraction and search when set.
+  DocumentException? textError;
+
+  /// When set, text extraction and search wait for it to complete.
+  Completer<void>? textGate;
 
   final int pageCount;
   @override
@@ -134,6 +149,31 @@ class FakeDocument implements OpenedDocument {
   }
 
   @override
+  Future<List<String>> extractText({CancellationToken? cancellation}) async {
+    await adapter.textGate?.future;
+    cancellation?.throwIfCancelled();
+    final error = adapter.textError;
+    if (error != null) {
+      throw error;
+    }
+    return adapter.pageTexts ??
+        [for (var i = 0; i < adapter.pageCount; i++) 'Page ${i + 1} text.'];
+  }
+
+  @override
+  Future<List<DocumentSearchMatch>> search(
+    String query, {
+    bool caseSensitive = false,
+    int? maxMatches,
+    CancellationToken? cancellation,
+  }) async => findMatches(
+    await extractText(cancellation: cancellation),
+    query,
+    caseSensitive: caseSensitive,
+    maxMatches: maxMatches,
+  );
+
+  @override
   Widget buildViewer(ViewerBinding binding) =>
       FakeViewer(document: this, binding: binding);
 
@@ -202,6 +242,18 @@ class FakeViewerState extends State<FakeViewer> implements ViewerDelegate {
 
   @override
   Future<void> zoomOut() async => calls.add('zoomOut');
+
+  @override
+  void showSearchMatches(
+    List<DocumentSearchMatch> matches,
+    int? currentIndex,
+  ) => calls.add('showSearchMatches(${matches.length}, $currentIndex)');
+
+  @override
+  Future<void> goToMatch(DocumentSearchMatch match) async {
+    calls.add('goToMatch(${match.pageIndex}:${match.start})');
+    widget.binding.onPageChanged(match.pageIndex);
+  }
 
   @override
   Widget build(BuildContext context) => Text(

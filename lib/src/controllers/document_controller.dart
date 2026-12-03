@@ -5,9 +5,11 @@ import 'package:flutter/widgets.dart';
 import '../models/document_exception.dart';
 import '../models/document_info.dart';
 import '../models/document_source.dart';
+import '../models/document_text.dart';
 import '../rendering/cancellation.dart';
 import '../rendering/renderer_adapter.dart';
 import '../rendering/rendering_engine.dart';
+import '../summary/document_summarizer.dart';
 
 /// The loading state of a [DocumentController].
 enum DocumentLoadState {
@@ -24,8 +26,8 @@ enum DocumentLoadState {
   error,
 }
 
-/// Observes and drives a `DocumentViewer`: loading state, page navigation
-/// and zoom.
+/// Observes and drives a `DocumentViewer`: loading state, page navigation,
+/// zoom and text search.
 ///
 /// Create it in a `State`, pass it to the viewer and dispose it with the
 /// state. Page indices are zero-based.
@@ -38,6 +40,10 @@ enum DocumentLoadState {
 /// // Later, for example from a toolbar:
 /// await controller.nextPage();
 /// await controller.zoomIn();
+///
+/// // Highlight every match and scroll to the first one:
+/// final count = await controller.search('invoice');
+/// await controller.nextMatch();
 /// ```
 ///
 /// A controller drives one viewer at a time.
@@ -60,6 +66,13 @@ class DocumentController extends ChangeNotifier {
   DocumentSource? _source;
   String? _password;
   RenderingEngine? _engine;
+
+  List<DocumentSearchMatch> _matches = const [];
+  int? _currentMatch;
+  String? _searchQuery;
+  bool _isSearching = false;
+  CancellationToken? _searching;
+  int _searchGeneration = 0;
 
   /// The current loading state.
   DocumentLoadState get state => _state;
@@ -89,6 +102,182 @@ class DocumentController extends ChangeNotifier {
 
   /// Whether [previousPage] can move back.
   bool get hasPreviousPage => pageCount != null && _pageIndex > 0;
+
+  /// The matches of the last [search], in page order.
+  List<DocumentSearchMatch> get searchMatches => _matches;
+
+  /// The index in [searchMatches] of the highlighted match, or `null`.
+  int? get currentMatchIndex => _currentMatch;
+
+  /// The query of the last [search], or `null` when there is none.
+  String? get searchQuery => _searchQuery;
+
+  /// Whether a [search] is running.
+  bool get isSearching => _isSearching;
+
+  /// Finds [query] in the document, highlights every match and scrolls to
+  /// the first match on or after the current page. Returns the number of
+  /// matches.
+  ///
+  /// A blank query clears the search. A search replaced by a newer one, or
+  /// by [clearSearch], completes with 0. Throws a [StateError] before the
+  /// document is ready and a [DocumentException] when the document's text
+  /// cannot be read or the format has no text.
+  ///
+  /// ```dart
+  /// final count = await controller.search('total due');
+  /// if (count == 0) {
+  ///   // Tell the user nothing was found.
+  /// }
+  /// ```
+  Future<int> search(String query, {bool caseSensitive = false}) async {
+    final opened = _requireText();
+    if (query.trim().isEmpty) {
+      clearSearch();
+      return 0;
+    }
+    final generation = ++_searchGeneration;
+    _searching?.cancel();
+    final token = _searching = CancellationToken();
+    _searchQuery = query;
+    _isSearching = true;
+    notifyListeners();
+    final List<DocumentSearchMatch> matches;
+    try {
+      matches = await opened.search(
+        query,
+        caseSensitive: caseSensitive,
+        cancellation: token,
+      );
+    } on DocumentException {
+      if (_disposed || generation != _searchGeneration) {
+        return 0;
+      }
+      _isSearching = false;
+      _matches = const [];
+      _currentMatch = null;
+      notifyListeners();
+      rethrow;
+    } finally {
+      if (identical(_searching, token)) {
+        _searching = null;
+      }
+    }
+    if (_disposed || generation != _searchGeneration) {
+      return 0;
+    }
+    _isSearching = false;
+    _matches = List.unmodifiable(matches);
+    _currentMatch = null;
+    if (matches.isEmpty) {
+      _delegate?.showSearchMatches(const [], null);
+      notifyListeners();
+      return 0;
+    }
+    final next = matches.indexWhere((match) => match.pageIndex >= _pageIndex);
+    await goToMatch(next < 0 ? 0 : next);
+    return matches.length;
+  }
+
+  /// The text of each page of the open document.
+  ///
+  /// Throws a [StateError] before the document is ready.
+  Future<DocumentText> extractText() async =>
+      DocumentText(await _requireText().extractText());
+
+  /// Summarises the open document on the device: the [maxSentences] most
+  /// representative sentences in reading order, with pages and keywords.
+  ///
+  /// Throws a [DocumentException] with [DocumentErrorCode.noText] when the
+  /// document has no text layer, and a [StateError] before it is ready.
+  ///
+  /// ```dart
+  /// final summary = await controller.summarize(maxSentences: 3);
+  /// await controller.goToPage(summary.sentences.first.pageIndex!);
+  /// ```
+  Future<DocumentSummary> summarize({
+    int maxSentences = DocumentSummarizer.defaultMaxSentences,
+    DocumentSummarizer summarizer = const DocumentSummarizer(),
+  }) async {
+    final text = await extractText();
+    if (!text.hasText) {
+      throw const DocumentException(
+        DocumentErrorCode.noText,
+        'The document has no extractable text.',
+      );
+    }
+    return summarizer.summarizePages(text.pages, maxSentences: maxSentences);
+  }
+
+  OpenedDocument _requireText() {
+    final opened = _opened;
+    if (!isReady || opened == null) {
+      throw StateError('The document is not ready; check isReady first.');
+    }
+    if (!opened.info.capabilities.text) {
+      throw const DocumentException(
+        DocumentErrorCode.unsupportedFormat,
+        'This format does not support text yet.',
+      );
+    }
+    return opened;
+  }
+
+  /// Highlights the match at [index] in [searchMatches] and scrolls to it.
+  ///
+  /// Throws a [RangeError] for an index outside [searchMatches].
+  Future<void> goToMatch(int index) async {
+    RangeError.checkValidIndex(index, _matches, 'index');
+    _currentMatch = index;
+    notifyListeners();
+    final delegate = _delegate;
+    if (delegate == null) {
+      // Applied when the viewer attaches.
+      return;
+    }
+    delegate.showSearchMatches(_matches, index);
+    await delegate.goToMatch(_matches[index]);
+  }
+
+  /// Moves to the next match, wrapping to the first. Does nothing without
+  /// matches.
+  Future<void> nextMatch() async {
+    if (_matches.isEmpty) {
+      return;
+    }
+    final current = _currentMatch;
+    await goToMatch(current == null ? 0 : (current + 1) % _matches.length);
+  }
+
+  /// Moves to the previous match, wrapping to the last. Does nothing without
+  /// matches.
+  Future<void> previousMatch() async {
+    if (_matches.isEmpty) {
+      return;
+    }
+    final current = _currentMatch ?? 0;
+    await goToMatch((current - 1) % _matches.length);
+  }
+
+  /// Removes the highlights and forgets the last search.
+  void clearSearch() {
+    final hadSearch = _searchQuery != null || _isSearching;
+    _resetSearch();
+    _delegate?.showSearchMatches(const [], null);
+    if (hadSearch) {
+      notifyListeners();
+    }
+  }
+
+  void _resetSearch() {
+    _searchGeneration++;
+    _searching?.cancel();
+    _searching = null;
+    _matches = const [];
+    _currentMatch = null;
+    _searchQuery = null;
+    _isSearching = false;
+  }
 
   /// Scrolls to the zero-based [pageIndex].
   ///
@@ -214,6 +403,7 @@ class DocumentController extends ChangeNotifier {
     }
     _opened = null;
     _delegate = null;
+    _resetSearch();
     // The viewer may still show this document until the next frame, so close
     // it only after the frame that removes the viewer.
     final binding = WidgetsBinding.instance;
@@ -230,6 +420,13 @@ class DocumentController extends ChangeNotifier {
     _pendingPage = null;
     if (pending != null) {
       unawaited(delegate.goToPage(pending));
+    }
+    final current = _currentMatch;
+    if (_matches.isNotEmpty) {
+      delegate.showSearchMatches(_matches, current);
+      if (current != null && pending == null) {
+        unawaited(delegate.goToMatch(_matches[current]));
+      }
     }
   }
 
@@ -311,6 +508,8 @@ OpenedDocument? controllerDocument(DocumentController controller) =>
 ViewerBinding controllerBinding(
   DocumentController controller, {
   Color? backgroundColor,
+  Color? searchHighlightColor,
+  Color? activeSearchHighlightColor,
 }) => ViewerBinding(
   initialPageIndex: controller._pageIndex,
   onAttach: controller._attach,
@@ -318,4 +517,9 @@ ViewerBinding controllerBinding(
   onPageChanged: controller._setPage,
   onZoomChanged: controller._setZoom,
   backgroundColor: backgroundColor,
+  searchHighlightColor:
+      searchHighlightColor ?? ViewerBinding.defaultSearchHighlightColor,
+  activeSearchHighlightColor:
+      activeSearchHighlightColor ??
+      ViewerBinding.defaultActiveSearchHighlightColor,
 );

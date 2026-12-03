@@ -1,24 +1,22 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:path_provider/path_provider.dart';
 
-import '../cache/disk_cache.dart';
 import '../cache/memory_cache.dart';
+import '../cache/thumbnail_store.dart';
 import '../models/document_exception.dart';
 import '../models/document_format.dart';
 import '../models/document_info.dart';
 import '../models/document_renderer_config.dart';
 import '../models/document_source.dart';
+import '../models/document_text.dart';
+import '../platform/platform.dart';
+import '../summary/document_summarizer.dart';
 import 'cancellation.dart';
 import 'pdf/pdf_adapter.dart';
 import 'renderer_adapter.dart';
 import 'source_loader.dart';
-
-/// The name of the thumbnail folder inside the app's cache directory.
-const String thumbnailCacheFolder = 'document_viewer_plus_thumbnails';
 
 /// Loads, opens and renders documents; owns the thumbnail caches.
 ///
@@ -29,14 +27,11 @@ class RenderingEngine {
   RenderingEngine({
     List<RendererAdapter> adapters = const [PdfRendererAdapter()],
     DocumentRendererConfig config = const DocumentRendererConfig(),
-    Future<Directory> Function()? cacheDirectory,
+    ThumbnailStore? diskCache,
   }) : _config = config,
        loader = SourceLoader(config),
        memoryCache = MemoryLruCache(config.memoryCacheBytes),
-       diskCache = DiskCache(
-         directory: cacheDirectory ?? _defaultCacheDirectory,
-         maxBytes: config.diskCacheBytes,
-       ),
+       diskCache = diskCache ?? defaultThumbnailStore(config.diskCacheBytes),
        _adapters = {for (final adapter in adapters) adapter.format: adapter},
        _slots = _Semaphore(config.maxConcurrentRenders);
 
@@ -57,8 +52,9 @@ class RenderingEngine {
   /// The memory thumbnail cache.
   final MemoryLruCache memoryCache;
 
-  /// The disk thumbnail cache.
-  final DiskCache diskCache;
+  /// The persistent thumbnail cache: files on Android and iOS, none on the
+  /// web.
+  final ThumbnailStore diskCache;
 
   final _Semaphore _slots;
   final Map<String, _ThumbnailJob> _inFlight = {};
@@ -130,6 +126,69 @@ class RenderingEngine {
     } finally {
       await opened.dispose();
     }
+  }
+
+  Future<T> _withDocument<T>(
+    DocumentSource source,
+    String? password,
+    Future<T> Function(OpenedDocument opened) action,
+  ) async {
+    final opened = await open(source, password: password);
+    try {
+      if (!opened.info.capabilities.text) {
+        throw const DocumentException(
+          DocumentErrorCode.unsupportedFormat,
+          'This format does not support text extraction yet.',
+        );
+      }
+      return await action(opened);
+    } finally {
+      await opened.dispose();
+    }
+  }
+
+  /// Opens [source] and returns the text of every page.
+  Future<DocumentText> extractText(DocumentSource source, {String? password}) =>
+      _withDocument(
+        source,
+        password,
+        (opened) async => DocumentText(await opened.extractText()),
+      );
+
+  /// Opens [source] and finds every occurrence of [query].
+  Future<List<DocumentSearchMatch>> search(
+    DocumentSource source,
+    String query, {
+    bool caseSensitive = false,
+    int? maxMatches,
+    String? password,
+  }) => _withDocument(
+    source,
+    password,
+    (opened) => opened.search(
+      query,
+      caseSensitive: caseSensitive,
+      maxMatches: maxMatches,
+    ),
+  );
+
+  /// Opens [source] and summarises its text with [summarizer].
+  ///
+  /// Throws [DocumentErrorCode.noText] when the document has no text layer.
+  Future<DocumentSummary> summarize(
+    DocumentSource source, {
+    int maxSentences = DocumentSummarizer.defaultMaxSentences,
+    DocumentSummarizer summarizer = const DocumentSummarizer(),
+    String? password,
+  }) async {
+    final text = await extractText(source, password: password);
+    if (!text.hasText) {
+      throw const DocumentException(
+        DocumentErrorCode.noText,
+        'The document has no extractable text.',
+      );
+    }
+    return summarizer.summarizePages(text.pages, maxSentences: maxSentences);
   }
 
   /// Returns a PNG thumbnail of [pageIndex], from the cache when possible.
@@ -261,13 +320,6 @@ class RenderingEngine {
     memoryCache.clear();
     await diskCache.clear();
   }
-}
-
-Future<Directory> _defaultCacheDirectory() async {
-  final base = await getApplicationCacheDirectory();
-  return Directory(
-    '${base.path}${Platform.pathSeparator}$thumbnailCacheFolder',
-  );
 }
 
 /// One render shared by every caller that asked for the same thumbnail.

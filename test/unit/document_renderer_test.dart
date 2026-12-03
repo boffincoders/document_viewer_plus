@@ -24,6 +24,26 @@ void main() {
     expect(info.format, DocumentFormat.pdf);
   });
 
+  test('extractText, search and summarize use the shared engine', () async {
+    final article = DocumentSource.file(fixturePath('article.pdf'));
+    final text = await DocumentRenderer.extractText(article);
+    expect(text.pages, hasLength(3));
+    final matches = await DocumentRenderer.search(
+      article,
+      'pilot town',
+      maxMatches: 2,
+    );
+    expect(matches, hasLength(2));
+    expect(matches.first.context, contains('pilot town'));
+    final summary = await DocumentRenderer.summarize(
+      article,
+      maxSentences: 2,
+      summarizer: const DocumentSummarizer(keywordCount: 3),
+    );
+    expect(summary.sentences, hasLength(2));
+    expect(summary.keywords, hasLength(3));
+  });
+
   test('reports supported formats and capabilities', () {
     expect(DocumentRenderer.isSupported(DocumentFormat.pdf), isTrue);
     expect(DocumentRenderer.isSupported(DocumentFormat.docx), isFalse);

@@ -2,7 +2,9 @@
 ///
 /// Display a document with [DocumentViewer], show a cached preview with
 /// [DocumentThumbnail], or render PNG thumbnails without a widget through
-/// [DocumentRenderer]. Every failure is a typed [DocumentException].
+/// [DocumentRenderer]. Search with [DocumentController.search] or
+/// [DocumentRenderer.search], and summarise on the device with
+/// [DocumentRenderer.summarize]. Every failure is a typed [DocumentException].
 ///
 /// ```dart
 /// import 'package:document_viewer_plus/document_viewer_plus.dart';
@@ -25,9 +27,15 @@ export 'src/models/document_source.dart'
         DocumentSource,
         FileDocumentSource,
         NetworkDocumentSource;
+export 'src/models/document_text.dart' show DocumentSearchMatch, DocumentText;
 export 'src/rendering/document_renderer.dart' show DocumentRenderer;
+export 'src/summary/document_summarizer.dart'
+    show DocumentSummarizer, DocumentSummary, SummarySentence;
+export 'src/summary/stop_words.dart' show englishStopWords;
 export 'src/widgets/default_states.dart'
     show DefaultDocumentError, DefaultDocumentLoading;
 export 'src/widgets/document_thumbnail.dart' show DocumentThumbnail;
+export 'src/widgets/document_toolbar.dart'
+    show DocumentToolbar, DocumentToolbarOptions;
 export 'src/widgets/document_viewer.dart'
     show DocumentErrorBuilder, DocumentLoadingBuilder, DocumentViewer;

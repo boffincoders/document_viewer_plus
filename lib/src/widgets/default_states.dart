@@ -106,6 +106,7 @@ class DefaultDocumentError extends StatelessWidget {
     DocumentErrorCode.tooLarge => 'The document is too large to open.',
     DocumentErrorCode.pageOutOfRange => 'That page does not exist.',
     DocumentErrorCode.renderFailed => 'The document could not be displayed.',
+    DocumentErrorCode.noText => 'This document has no selectable text.',
     DocumentErrorCode.cancelled => 'Loading was cancelled.',
   };
 

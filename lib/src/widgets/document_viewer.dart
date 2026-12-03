@@ -8,6 +8,7 @@ import '../models/document_exception.dart';
 import '../models/document_source.dart';
 import '../rendering/renderer_adapter.dart';
 import 'default_states.dart';
+import 'document_toolbar.dart';
 
 /// Builds the widget shown while a document loads.
 typedef DocumentLoadingBuilder = Widget Function(BuildContext context);
@@ -39,6 +40,9 @@ class DocumentViewer extends StatefulWidget {
     this.password,
     this.initialPageIndex = 0,
     this.backgroundColor,
+    this.searchHighlightColor,
+    this.activeSearchHighlightColor,
+    this.toolbar,
     this.loadingBuilder,
     this.errorBuilder,
     this.semanticLabel,
@@ -52,6 +56,9 @@ class DocumentViewer extends StatefulWidget {
     String? password,
     int initialPageIndex = 0,
     Color? backgroundColor,
+    Color? searchHighlightColor,
+    Color? activeSearchHighlightColor,
+    DocumentToolbarOptions? toolbar,
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
@@ -62,6 +69,9 @@ class DocumentViewer extends StatefulWidget {
          password: password,
          initialPageIndex: initialPageIndex,
          backgroundColor: backgroundColor,
+         searchHighlightColor: searchHighlightColor,
+         activeSearchHighlightColor: activeSearchHighlightColor,
+         toolbar: toolbar,
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
@@ -76,6 +86,9 @@ class DocumentViewer extends StatefulWidget {
     String? password,
     int initialPageIndex = 0,
     Color? backgroundColor,
+    Color? searchHighlightColor,
+    Color? activeSearchHighlightColor,
+    DocumentToolbarOptions? toolbar,
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
@@ -86,6 +99,9 @@ class DocumentViewer extends StatefulWidget {
          password: password,
          initialPageIndex: initialPageIndex,
          backgroundColor: backgroundColor,
+         searchHighlightColor: searchHighlightColor,
+         activeSearchHighlightColor: activeSearchHighlightColor,
+         toolbar: toolbar,
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
@@ -100,6 +116,9 @@ class DocumentViewer extends StatefulWidget {
     String? password,
     int initialPageIndex = 0,
     Color? backgroundColor,
+    Color? searchHighlightColor,
+    Color? activeSearchHighlightColor,
+    DocumentToolbarOptions? toolbar,
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
@@ -110,6 +129,9 @@ class DocumentViewer extends StatefulWidget {
          password: password,
          initialPageIndex: initialPageIndex,
          backgroundColor: backgroundColor,
+         searchHighlightColor: searchHighlightColor,
+         activeSearchHighlightColor: activeSearchHighlightColor,
+         toolbar: toolbar,
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
@@ -130,6 +152,22 @@ class DocumentViewer extends StatefulWidget {
 
   /// The color behind the pages, or `null` for the renderer's default.
   final Color? backgroundColor;
+
+  /// The color painted over search matches, or `null` for translucent
+  /// yellow.
+  final Color? searchHighlightColor;
+
+  /// The color painted over the current search match, or `null` for
+  /// translucent orange.
+  final Color? activeSearchHighlightColor;
+
+  /// When set, shows a [DocumentToolbar] above the document with a title,
+  /// page indicator, zoom, search and summary; each can be turned off.
+  /// `null` (the default) shows the document alone.
+  ///
+  /// The toolbar uses Material widgets, so it needs a `MaterialApp` (or a
+  /// `Material` ancestor and `MaterialLocalizations`) above the viewer.
+  final DocumentToolbarOptions? toolbar;
 
   /// Builds the loading state. Defaults to a centered progress indicator.
   final DocumentLoadingBuilder? loadingBuilder;
@@ -152,6 +190,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
   ViewerBinding? _binding;
   Object? _bindingDocument;
   Color? _bindingBackground;
+  Color? _bindingHighlight;
+  Color? _bindingActiveHighlight;
 
   DocumentController get _controller =>
       widget.controller ?? (_ownController ??= DocumentController());
@@ -232,11 +272,21 @@ class _DocumentViewerState extends State<DocumentViewer> {
           child: document.buildViewer(_bindingFor(controller, document)),
         );
     }
-    return Semantics(
+    final viewer = Semantics(
       container: true,
-      label: widget.semanticLabel,
+      label: widget.semanticLabel ?? widget.toolbar?.title,
       value: _semanticValue(controller),
       child: child,
+    );
+    final toolbar = widget.toolbar;
+    if (toolbar == null) {
+      return viewer;
+    }
+    return Column(
+      children: [
+        DocumentToolbar(controller: controller, options: toolbar),
+        Expanded(child: viewer),
+      ],
     );
   }
 
@@ -244,14 +294,20 @@ class _DocumentViewerState extends State<DocumentViewer> {
     final current = _binding;
     if (current != null &&
         identical(_bindingDocument, document) &&
-        _bindingBackground == widget.backgroundColor) {
+        _bindingBackground == widget.backgroundColor &&
+        _bindingHighlight == widget.searchHighlightColor &&
+        _bindingActiveHighlight == widget.activeSearchHighlightColor) {
       return current;
     }
     _bindingDocument = document;
     _bindingBackground = widget.backgroundColor;
+    _bindingHighlight = widget.searchHighlightColor;
+    _bindingActiveHighlight = widget.activeSearchHighlightColor;
     return _binding = controllerBinding(
       controller,
       backgroundColor: widget.backgroundColor,
+      searchHighlightColor: widget.searchHighlightColor,
+      activeSearchHighlightColor: widget.activeSearchHighlightColor,
     );
   }
 
