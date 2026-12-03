@@ -1,0 +1,64 @@
+---
+title: Flutter PDF Viewer with Toolbar, Page Navigation and Zoom
+description: Show a PDF in Flutter from a file, bytes or a URL, with a toolbar for the document name, page indicator, zoom, search and summary.
+path: examples/flutter-pdf-viewer/
+heading: Flutter PDF viewer
+section: examples
+schema: article
+---
+<article>
+  <div class="media-row"><figure><img src="{{ROOT}}assets/media/pdf-viewer.png" alt="Flutter PDF viewer with a toolbar showing the document name, page and zoom" width="375" height="812" loading="lazy"><figcaption>Viewer with the built-in toolbar</figcaption></figure></div>
+  <p><code>DocumentViewer</code> displays a PDF with scrolling and pinch zoom. Add <code>toolbar</code> for a
+  ready-made bar with the document name, the page indicator, zoom, search and summary.</p>
+<pre><code class="language-dart">Scaffold(
+  body: DocumentViewer.file(
+    path: path,
+    toolbar: const DocumentToolbarOptions(title: 'Annual report.pdf'),
+  ),
+)</code></pre>
+  <p>A back button appears automatically when the route can be popped.</p>
+
+  <h2>Choose the controls</h2>
+  <p>Every control can be turned off, for example a read-only preview without search or summary:</p>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: path,
+  toolbar: const DocumentToolbarOptions(
+    title: 'Contract.pdf',
+    showSearch: false,
+    showSummary: false,
+    // showZoom, showPageIndicator and showBackButton too.
+  ),
+)</code></pre>
+  <p>To place the toolbar somewhere else, build <code>DocumentToolbar(controller: controller)</code> yourself.
+  The toolbar works in apps built with <code>package:flutter/material.dart</code> or
+  <code>package:material_ui</code>; its labels are in English.</p>
+
+  <h2>Your own controls</h2>
+<pre><code class="language-dart">final controller = DocumentController();
+
+ListenableBuilder(
+  listenable: controller,
+  builder: (context, _) =&gt; Text(
+    controller.pageCount == null
+        ? ''
+        : 'Page ${controller.pageIndex + 1} of ${controller.pageCount}',
+  ),
+);
+
+await controller.nextPage();
+await controller.setZoom(2);</code></pre>
+
+  <h2>Passwords and errors</h2>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: path,
+  controller: controller,
+  errorBuilder: (context, error) =&gt;
+      error.code == DocumentErrorCode.passwordRequired
+      ? PasswordPrompt(onSubmit: (p) =&gt; controller.reload(password: p))
+      : DefaultDocumentError(error: error),
+)</code></pre>
+
+  <h2>Try it</h2>
+  <p>Open any document in the <a href="{{ROOT}}demo/">live demo</a>; <em>encrypted.pdf</em> uses the
+  password <code>secret</code>.</p>
+</article>

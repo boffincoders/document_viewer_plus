@@ -1,0 +1,57 @@
+---
+title: Document Viewer Plus — Flutter PDF Viewer with Search and Thumbnails
+description: Flutter PDF viewer for Android, iOS and web with text search, on-device summaries, a configurable toolbar and cached PDF thumbnails.
+path:
+heading: View, search and summarise PDFs in Flutter.
+heading_accent: search and summarise
+eyebrow: Open source · MIT · Flutter
+section: home
+schema: software
+layout: landing
+---
+<section class="home">
+  <div class="actions">
+    <a class="button primary" href="{{ROOT}}getting-started/">Get started</a>
+    <a class="button" href="{{ROOT}}demo/">Open the live demo</a>
+    <a class="button" href="https://pub.dev/packages/document_viewer_plus" rel="noopener">View on pub.dev</a>
+  </div>
+  <div class="install">
+<pre><code>flutter pub add document_viewer_plus</code></pre>
+  </div>
+  <div class="badges"><span>Android · iOS · web</span><span>Works offline</span><span>Tested on real iPhone and Android phones</span><span>MIT</span></div>
+  <div class="media-row">
+    <figure><img src="{{ROOT}}assets/media/pdf-thumbnail-gallery.png" alt="Flutter PDF thumbnail gallery" width="375" height="812" loading="lazy"><figcaption>Cached PDF thumbnails</figcaption></figure>
+    <figure><img src="{{ROOT}}assets/media/pdf-search.png" alt="Flutter PDF viewer with highlighted search matches" width="375" height="812" loading="lazy"><figcaption>Search with highlights</figcaption></figure>
+    <figure><img src="{{ROOT}}assets/media/pdf-summary.png" alt="On-device PDF summary with page numbers and keywords" width="375" height="812" loading="lazy"><figcaption>On-device summary</figcaption></figure>
+  </div>
+
+  <p><strong>Document Viewer Plus</strong> (<code>document_viewer_plus</code>) is a Flutter package to
+  <strong>display PDF documents</strong>, <strong>search their text</strong>, <strong>summarise them on the
+  device</strong> and <strong>generate PDF thumbnails</strong> — from local files, bytes in memory or HTTP(S)
+  URLs, on Android, iOS and the web, without a backend.</p>
+
+<pre><code class="language-dart">DocumentViewer.file(
+  path: '/documents/report.pdf',
+  toolbar: const DocumentToolbarOptions(title: 'report.pdf'),
+)</code></pre>
+
+  <h2>What you get</h2>
+  <div class="grid">
+    <div class="card"><span class="badge">Viewer</span><h3>Scrolling PDF viewer</h3><p>Pinch zoom, page navigation and screen reader page announcements, from files, bytes or URLs.</p></div>
+    <div class="card"><span class="badge">Toolbar</span><h3>Built-in toolbar</h3><p>Document name, page indicator, zoom, search and summary. Turn any control off.</p></div>
+    <div class="card"><span class="badge">Search</span><h3>PDF text search</h3><p>Every match highlighted, the current one stronger, with next and previous that keep your zoom.</p></div>
+    <div class="card"><span class="badge">Summary</span><h3>On-device summary</h3><p>The most representative sentences with page numbers and keywords. Nothing is uploaded.</p></div>
+    <div class="card"><span class="badge">Thumbnails</span><h3>PDF thumbnails</h3><p>PNG previews of any page, cached in memory and on disk, with duplicate requests shared.</p></div>
+    <div class="card"><span class="badge">Errors</span><h3>Typed errors</h3><p>Damaged, encrypted, oversized and unsupported documents fail with a clear <code>DocumentErrorCode</code>.</p></div>
+  </div>
+
+  <h2>Examples</h2>
+  <p>Each guide shows the code and links to the runnable demo.</p>
+  <div class="grid">
+    <a class="card" href="{{ROOT}}examples/flutter-pdf-viewer/"><h3>Flutter PDF viewer</h3><p>Show a PDF with a toolbar, navigation and zoom.</p></a>
+    <a class="card" href="{{ROOT}}examples/flutter-pdf-search/"><h3>Search a PDF in Flutter</h3><p>Highlight matches and move between them.</p></a>
+    <a class="card" href="{{ROOT}}examples/summarize-pdf-flutter/"><h3>Summarise a PDF on the device</h3><p>Key sentences, pages and keywords, offline.</p></a>
+    <a class="card" href="{{ROOT}}examples/pdf-thumbnail-flutter/"><h3>PDF thumbnails in Flutter</h3><p>Cached previews for lists and grids.</p></a>
+    <a class="card" href="{{ROOT}}examples/flutter-web-pdf-viewer/"><h3>Flutter web PDF viewer</h3><p>The same API in the browser, with WebAssembly.</p></a>
+  </div>
+</section>

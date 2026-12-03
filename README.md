@@ -8,6 +8,16 @@ One small API to **display, search and summarise PDF documents** in a
 Flutter app and to **generate PDF thumbnails** (PNG preview images) on
 **Android, iOS and the web**, offline, without an external app or a backend.
 
+**[Live demo](https://boffincoders.github.io/document_viewer_plus/demo/)** ·
+**[Website and guides](https://boffincoders.github.io/document_viewer_plus/)** ·
+**[API reference](https://pub.dev/documentation/document_viewer_plus/latest/)**
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-thumbnail-gallery.png" alt="Flutter PDF thumbnail gallery" width="200">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-search.png" alt="Flutter PDF viewer with highlighted search matches" width="200">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-summary.png" alt="On-device PDF summary with page numbers and keywords" width="200">
+</p>
+
 - `DocumentViewer` — scrolling PDF viewer with pinch zoom and page navigation,
   and an optional toolbar (document name, zoom, search, summary).
 - `DocumentThumbnail` — a cached preview image of any page, for lists and grids.

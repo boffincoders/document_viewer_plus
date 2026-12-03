@@ -5,6 +5,10 @@ set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 EXAMPLE_DIR="$REPO_ROOT/example"
+WEBSITE_DIR="$REPO_ROOT/website"
+SITE_OUT="$REPO_ROOT/build/site"
+PAGES_BASE_PATH="/document_viewer_plus/"
+PAGES_URL="https://boffincoders.github.io/document_viewer_plus/"
 
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
   C_BLUE=$'\033[34m'; C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'

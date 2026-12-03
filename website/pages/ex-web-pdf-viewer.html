@@ -1,0 +1,38 @@
+---
+title: Flutter Web PDF Viewer with Search and Thumbnails
+description: Display, search and summarise PDFs in a Flutter web app with document_viewer_plus, in JavaScript and WebAssembly builds.
+path: examples/flutter-web-pdf-viewer/
+heading: Flutter web PDF viewer
+section: examples
+schema: article
+---
+<article>
+  <p>The same API runs in the browser. PDFium is compiled to WebAssembly and loaded by pdfrx, and both
+  <code>flutter build web</code> and <code>flutter build web --wasm</code> work. The
+  <a href="{{ROOT}}demo/">live demo</a> on this site is the example app built for the web.</p>
+
+  <h2>Sources on the web</h2>
+  <p>Browsers have no file paths, so use bytes (for example from a file picker) or a URL:</p>
+<pre><code class="language-dart">DocumentViewer.bytes(
+  bytes: pickedFile.bytes!,
+  name: pickedFile.name,
+  toolbar: DocumentToolbarOptions(title: pickedFile.name),
+);
+
+DocumentViewer.network(uri: Uri.parse('https://example.com/report.pdf'));</code></pre>
+  <p><code>DocumentSource.file</code> fails with <code>DocumentErrorCode.fileNotFound</code> on the web.</p>
+
+  <h2>CORS</h2>
+  <p>Network documents are fetched by the browser, so the server must allow your site's origin. Files served
+  from your own site, such as assets, need nothing extra:</p>
+<pre><code class="language-dart">DocumentViewer.network(
+  uri: Uri.base.resolve('assets/assets/documents/report.pdf'),
+);</code></pre>
+
+  <h2>Caching</h2>
+  <p>Thumbnails are cached in memory on the web; there is no persistent thumbnail cache in the browser.</p>
+
+  <h2>Try it</h2>
+  <p>Open the <a href="{{ROOT}}demo/">live demo</a>; <em>article.pdf (URL)</em> is downloaded over the
+  network.</p>
+</article>

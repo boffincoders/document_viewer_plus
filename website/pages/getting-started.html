@@ -1,0 +1,60 @@
+---
+title: Getting Started with Document Viewer Plus for Flutter
+description: Install document_viewer_plus, show your first PDF with a toolbar, search it and render a thumbnail in a few lines of Dart.
+path: getting-started/
+heading: Getting started
+section: getting-started
+schema: article
+---
+<article>
+  <h2 id="install">1. Install the package</h2>
+<pre><code>flutter pub add document_viewer_plus</code></pre>
+  <p>Then import it:</p>
+<pre><code class="language-dart">import 'package:document_viewer_plus/document_viewer_plus.dart';</code></pre>
+  <p>Requires Flutter 3.50 (Dart 3.14) or later. Runs on Android, iOS 15 or later and the web. PDF rendering
+  uses <a href="https://pdfium.googlesource.com/pdfium/" rel="noopener">PDFium</a> through the
+  <a href="https://pub.dev/packages/pdfrx" rel="noopener">pdfrx</a> package.</p>
+
+  <h2 id="show">2. Show a PDF</h2>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: '/documents/report.pdf',
+  toolbar: const DocumentToolbarOptions(title: 'report.pdf'),
+)</code></pre>
+  <p>The toolbar shows the document name, the page, zoom buttons, search and a summary button. Leave
+  <code>toolbar</code> out to show the document alone. Bytes and URLs work the same way:</p>
+<pre><code class="language-dart">DocumentViewer.bytes(bytes: pdfBytes, name: 'report.pdf');
+
+DocumentViewer.network(
+  uri: Uri.parse('https://example.com/report.pdf'),
+  headers: {'Authorization': 'Bearer $token'},
+);</code></pre>
+
+  <h2 id="control">3. Control it from code</h2>
+  <p>Pass a <code>DocumentController</code> to navigate, zoom and search. Page indices are zero-based.</p>
+<pre><code class="language-dart">final controller = DocumentController();
+
+DocumentViewer.file(path: path, controller: controller);
+
+await controller.goToPage(2);
+await controller.zoomIn();
+final count = await controller.search('invoice');
+final summary = await controller.summarize(maxSentences: 3);</code></pre>
+  <p>Dispose the controller with your <code>State</code>.</p>
+
+  <h2 id="thumbnail">4. Render a thumbnail</h2>
+<pre><code class="language-dart">DocumentThumbnail.file(path: path, width: 120, height: 160);
+
+// Or PNG bytes without a widget:
+final png = await DocumentRenderer.thumbnail(
+  source: DocumentSource.file(path),
+  maxWidth: 300,
+  maxHeight: 400,
+);</code></pre>
+
+  <h2 id="next">Next steps</h2>
+  <ul>
+    <li>Read the <a href="{{ROOT}}documentation/">documentation</a> for sources, the toolbar, search, summaries, caching and errors.</li>
+    <li>Browse the <a href="{{ROOT}}examples/">examples</a>.</li>
+    <li>Try everything in the <a href="{{ROOT}}demo/">live demo</a>.</li>
+  </ul>
+</article>

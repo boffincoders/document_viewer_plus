@@ -1,0 +1,46 @@
+---
+title: Search a PDF in Flutter with Highlighted Matches
+description: Add PDF text search to a Flutter app, highlight every match, move between matches and search without a widget using document_viewer_plus.
+path: examples/flutter-pdf-search/
+heading: Search a PDF in Flutter
+section: examples
+schema: article
+---
+<article>
+  <div class="media-row"><figure><img src="{{ROOT}}assets/media/pdf-search.png" alt="Flutter PDF search with highlighted matches and a match counter" width="375" height="812" loading="lazy"><figcaption>Highlighted matches, "1 of 4"</figcaption></figure></div>
+  <p>With the toolbar, users tap the search button, type a query and step through the matches. Every match is
+  highlighted and the current one in a stronger color. Moving to a match scrolls just enough to show it and
+  keeps the zoom the user chose.</p>
+
+  <h2>Search from code</h2>
+<pre><code class="language-dart">final count = await controller.search('storage tank');
+print('${controller.currentMatchIndex! + 1} of $count');
+
+await controller.nextMatch(); // wraps to the first match at the end
+await controller.previousMatch();
+controller.clearSearch();</code></pre>
+  <p>Matching ignores case by default (<code>caseSensitive: true</code> to change it). Spaces in the query match
+  line breaks, so phrases are found across lines. The first match shown is the first one on or after the
+  current page.</p>
+
+  <h2>Highlight colors</h2>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: path,
+  searchHighlightColor: Colors.lightBlue.withValues(alpha: 0.4),
+  activeSearchHighlightColor: Colors.blue.withValues(alpha: 0.5),
+)</code></pre>
+
+  <h2>Search without a widget</h2>
+<pre><code class="language-dart">final matches = await DocumentRenderer.search(source, 'invoice');
+for (final match in matches) {
+  print('Page ${match.pageIndex + 1}: ${match.context}');
+}</code></pre>
+  <p><code>match.context</code> is the match with surrounding text, ready for a result list.</p>
+
+  <h2>Limits</h2>
+  <p>Search needs a text layer. Scanned PDFs without one find nothing; OCR is not included.</p>
+
+  <h2>Try it</h2>
+  <p>Open <em>article.pdf</em> in the <a href="{{ROOT}}demo/">live demo</a> and search for
+  <code>storage tank</code>.</p>
+</article>

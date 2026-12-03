@@ -3,6 +3,7 @@
 .idea/
 .vscode/
 docs/
+website/
 scripts/
 coverage/
 build/

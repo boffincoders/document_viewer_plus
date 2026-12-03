@@ -1,0 +1,48 @@
+---
+title: Summarise a PDF On the Device in Flutter
+description: Create an extractive PDF summary in Flutter with key sentences, page numbers and keywords, offline and without uploading the document.
+path: examples/summarize-pdf-flutter/
+heading: Summarise a PDF on the device
+section: examples
+schema: article
+---
+<article>
+  <div class="media-row"><figure><img src="{{ROOT}}assets/media/pdf-summary.png" alt="On-device PDF summary with sentences, page numbers and keywords" width="375" height="812" loading="lazy"><figcaption>Summary sheet; tap a sentence to open its page</figcaption></figure></div>
+  <p>The toolbar's summary button lists the most representative sentences of the document with their pages and
+  keywords. Tapping a sentence scrolls to its page.</p>
+
+  <h2>Summarise the open document</h2>
+<pre><code class="language-dart">final summary = await controller.summarize(maxSentences: 3);
+for (final sentence in summary.sentences) {
+  print('p. ${sentence.pageIndex! + 1}: ${sentence.text}');
+}
+print(summary.keywords);</code></pre>
+
+  <h2>Or any source</h2>
+<pre><code class="language-dart">final summary = await DocumentRenderer.summarize(
+  DocumentSource.file(path),
+  maxSentences: 5,
+);</code></pre>
+
+  <h2>How it works</h2>
+  <p>The summary is <strong>extractive</strong>: it scores each sentence by how characteristic its words are
+  for the document, skips headings and near-duplicates, and returns the best sentences in reading order. It
+  runs entirely on the device, with no model download and no network request, and never rewrites text.</p>
+
+  <h2>Other languages</h2>
+  <p>Stop words are English by default. Pass your own for other languages or to ignore domain words:</p>
+<pre><code class="language-dart">final summary = await DocumentRenderer.summarize(
+  source,
+  summarizer: DocumentSummarizer(
+    stopWords: {...englishStopWords, 'invoice', 'page'},
+    keywordCount: 5,
+  ),
+);</code></pre>
+
+  <h2>Documents without text</h2>
+  <p>Scanned PDFs have no text layer; <code>summarize</code> then throws a <code>DocumentException</code> with
+  <code>DocumentErrorCode.noText</code>. OCR is not included.</p>
+
+  <h2>Try it</h2>
+  <p>Open <em>article.pdf</em> in the <a href="{{ROOT}}demo/">live demo</a> and tap the summary button.</p>
+</article>

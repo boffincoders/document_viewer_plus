@@ -1,0 +1,58 @@
+---
+title: Generate PDF Thumbnails in Flutter for Lists and Grids
+description: Render PDF page thumbnails in Flutter as widgets or PNG bytes, cached in memory and on disk, with shared requests and typed errors.
+path: examples/pdf-thumbnail-flutter/
+heading: PDF thumbnails in Flutter
+section: examples
+schema: article
+---
+<article>
+  <div class="media-row"><figure><img src="{{ROOT}}assets/media/pdf-thumbnail-gallery.png" alt="Flutter grid of PDF thumbnails with locked and damaged documents" width="375" height="812" loading="lazy"><figcaption>A document grid with typed errors</figcaption></figure></div>
+  <p><code>DocumentThumbnail</code> shows a preview of any page. It renders at the device pixel ratio, caches
+  the result and cancels its work when scrolled away.</p>
+<pre><code class="language-dart">GridView.builder(
+  itemCount: files.length,
+  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+    maxCrossAxisExtent: 180,
+    childAspectRatio: 0.7,
+  ),
+  itemBuilder: (context, index) =&gt; DocumentThumbnail.file(
+    path: files[index].path,
+    width: 160,
+    height: 220,
+    semanticLabel: 'First page of ${files[index].name}',
+  ),
+)</code></pre>
+
+  <h2>PNG bytes without a widget</h2>
+<pre><code class="language-dart">final png = await DocumentRenderer.thumbnail(
+  source: DocumentSource.file(path),
+  pageIndex: 0,
+  maxWidth: 300,
+  maxHeight: 400,
+);</code></pre>
+  <p>The image fits inside the box and keeps the page's aspect ratio. Identical requests made at the same time
+  share one render, and a limit on concurrent renders keeps long lists responsive.</p>
+
+  <h2>Caching</h2>
+  <p>Thumbnails are cached in memory and, on Android and iOS, in the app's private cache directory. File names
+  are SHA-256 hashes, so paths and URLs never appear on disk. Clear the cache, for example on sign-out:</p>
+<pre><code class="language-dart">await DocumentRenderer.clearCache();</code></pre>
+
+  <h2>Errors in a grid</h2>
+<pre><code class="language-dart">DocumentThumbnail.file(
+  path: path,
+  width: 160,
+  height: 220,
+  errorBuilder: (context, error) =&gt; Center(
+    child: Text(
+      error.code == DocumentErrorCode.passwordRequired
+          ? 'Locked'
+          : DefaultDocumentError.describe(error.code),
+    ),
+  ),
+)</code></pre>
+
+  <h2>Try it</h2>
+  <p>The <a href="{{ROOT}}demo/">live demo</a> opens on a thumbnail gallery.</p>
+</article>

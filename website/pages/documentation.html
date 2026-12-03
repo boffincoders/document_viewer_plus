@@ -1,0 +1,152 @@
+---
+title: Document Viewer Plus Documentation — Flutter PDF Viewer API
+description: Reference for DocumentViewer, the toolbar, DocumentController, search, summaries, thumbnails, DocumentRenderer, caching, errors and platforms.
+path: documentation/
+heading: Documentation
+section: documentation
+schema: article
+---
+<article>
+  <nav class="toc" aria-label="On this page">
+    <strong>On this page</strong>
+    <ul>
+      <li><a href="#sources">Document sources</a></li>
+      <li><a href="#viewer">DocumentViewer</a></li>
+      <li><a href="#toolbar">Toolbar</a></li>
+      <li><a href="#controller">DocumentController</a></li>
+      <li><a href="#search">Search</a></li>
+      <li><a href="#summary">Text and summaries</a></li>
+      <li><a href="#thumbnails">Thumbnails</a></li>
+      <li><a href="#renderer">DocumentRenderer</a></li>
+      <li><a href="#errors">Errors</a></li>
+      <li><a href="#caching">Caching, limits and privacy</a></li>
+      <li><a href="#platforms">Platforms and permissions</a></li>
+      <li><a href="#limitations">Known limitations</a></li>
+    </ul>
+  </nav>
+
+  <h2 id="sources">Document sources</h2>
+  <table>
+    <thead><tr><th>Source</th><th>Use</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><code>DocumentSource.file(path)</code></td><td>Local files</td><td>Android and iOS. Cache key includes size and modification time.</td></tr>
+      <tr><td><code>DocumentSource.bytes(bytes, name:, id:)</code></td><td>Memory</td><td>Pass <code>id</code> to skip hashing large documents for the cache key.</td></tr>
+      <tr><td><code>DocumentSource.network(uri, headers:)</code></td><td>HTTP(S)</td><td>Downloaded into memory up to <code>maxDocumentBytes</code>. Headers are never logged.</td></tr>
+    </tbody>
+  </table>
+  <p>The format is detected from the content, not the name. PDF is supported; DOCX is detected and reported as
+  unsupported until 0.2.0.</p>
+
+  <h2 id="viewer">DocumentViewer</h2>
+  <table>
+    <thead><tr><th>Parameter</th><th>Default</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td><code>source</code></td><td>required</td><td>Changing it loads the new document.</td></tr>
+      <tr><td><code>controller</code></td><td>internal</td><td>Observe and drive the viewer.</td></tr>
+      <tr><td><code>password</code></td><td><code>null</code></td><td>For encrypted documents.</td></tr>
+      <tr><td><code>initialPageIndex</code></td><td><code>0</code></td><td>Zero-based first page.</td></tr>
+      <tr><td><code>toolbar</code></td><td><code>null</code></td><td>Shows the built-in toolbar.</td></tr>
+      <tr><td><code>backgroundColor</code></td><td>renderer default</td><td>Behind the pages.</td></tr>
+      <tr><td><code>searchHighlightColor</code> / <code>activeSearchHighlightColor</code></td><td>yellow / orange</td><td>Search highlights.</td></tr>
+      <tr><td><code>loadingBuilder</code> / <code>errorBuilder</code></td><td>defaults</td><td>Custom states.</td></tr>
+      <tr><td><code>semanticLabel</code></td><td>toolbar title</td><td>For screen readers, which also hear "Page x of y".</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="toolbar">Toolbar</h2>
+  <p><code>DocumentToolbarOptions</code> configures the toolbar; every control is shown by default.</p>
+  <table>
+    <thead><tr><th>Option</th><th>Default</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td><code>title</code></td><td><code>null</code></td><td>The document name at the start of the bar.</td></tr>
+      <tr><td><code>showBackButton</code></td><td><code>true</code></td><td>Shown when the route can be popped.</td></tr>
+      <tr><td><code>showPageIndicator</code></td><td><code>true</code></td><td>"page / pages".</td></tr>
+      <tr><td><code>showZoom</code></td><td><code>true</code></td><td>Zoom out and zoom in.</td></tr>
+      <tr><td><code>showSearch</code></td><td><code>true</code></td><td>Search field, match count, previous and next.</td></tr>
+      <tr><td><code>showSummary</code></td><td><code>true</code></td><td>On-device summary sheet.</td></tr>
+      <tr><td><code>summarySentences</code> / <code>summarizer</code></td><td>5 / default</td><td>How the summary is made.</td></tr>
+    </tbody>
+  </table>
+  <p>Build <code>DocumentToolbar(controller:, options:)</code> to place it yourself. Its controls have
+  <code>Key</code>s (for example <code>DocumentToolbar.searchButtonKey</code>) for widget tests.</p>
+
+  <h2 id="controller">DocumentController</h2>
+  <ul>
+    <li>State: <code>state</code>, <code>isReady</code>, <code>info</code>, <code>error</code>, <code>pageIndex</code>, <code>pageCount</code>, <code>zoom</code>.</li>
+    <li>Navigation: <code>goToPage</code>, <code>nextPage</code>, <code>previousPage</code>, <code>hasNextPage</code>, <code>hasPreviousPage</code>.</li>
+    <li>Zoom: <code>setZoom</code>, <code>zoomIn</code>, <code>zoomOut</code>.</li>
+    <li>Search: <code>search</code>, <code>nextMatch</code>, <code>previousMatch</code>, <code>goToMatch</code>, <code>clearSearch</code>, <code>searchMatches</code>, <code>currentMatchIndex</code>, <code>searchQuery</code>, <code>isSearching</code>.</li>
+    <li>Text: <code>extractText</code>, <code>summarize</code>.</li>
+    <li><code>reload(password:)</code> retries, for example after a network error or with a password.</li>
+  </ul>
+  <p>A controller drives one viewer at a time. Dispose it with your <code>State</code>.</p>
+
+  <h2 id="search">Search</h2>
+  <p>Case-insensitive by default; whitespace in the query matches any whitespace, including line breaks. A blank
+  query clears the search, and a newer search replaces a running one. Matches scroll into view without
+  changing the zoom. <code>DocumentRenderer.search</code> searches without a widget and returns
+  <code>DocumentSearchMatch</code> values with the page, offsets, matched text and context.</p>
+
+  <h2 id="summary">Text and summaries</h2>
+  <p><code>extractText</code> returns a <code>DocumentText</code> with one string per page.
+  <code>summarize</code> returns a <code>DocumentSummary</code>: sentences (text, page, position, score) in
+  reading order, keywords and the total sentence count. The summary is extractive and made on the device.
+  <code>DocumentSummarizer</code> sets stop words (English by default), sentence length limits and the number
+  of keywords.</p>
+
+  <h2 id="thumbnails">Thumbnails</h2>
+  <p><code>DocumentThumbnail</code> (<code>.file</code>, <code>.bytes</code>, <code>.network</code>) shows a
+  cached preview of any page at the device pixel ratio and cancels work when removed.</p>
+
+  <h2 id="renderer">DocumentRenderer</h2>
+  <ul>
+    <li><code>thumbnail</code>: PNG bytes that fit a box, aspect ratio preserved.</li>
+    <li><code>inspect</code>: format, page count, encryption and capabilities.</li>
+    <li><code>extractText</code>, <code>search</code>, <code>summarize</code>.</li>
+    <li><code>isSupported</code>, <code>capabilitiesOf</code>, <code>configure</code>, <code>clearCache</code>.</li>
+  </ul>
+
+  <h2 id="errors">Errors</h2>
+  <p>Every failure is a <code>DocumentException</code> with a <code>DocumentErrorCode</code>:
+  <code>unsupportedFormat</code>, <code>fileNotFound</code>, <code>invalidFile</code>,
+  <code>passwordRequired</code>, <code>network</code>, <code>tooLarge</code>, <code>pageOutOfRange</code>,
+  <code>renderFailed</code>, <code>noText</code> and <code>cancelled</code>. Messages never contain document
+  contents; <code>DefaultDocumentError.describe(code)</code> gives a short English message.</p>
+
+  <h2 id="caching">Caching, limits and privacy</h2>
+<pre><code class="language-dart">DocumentRenderer.configure(
+  const DocumentRendererConfig(
+    maxDocumentBytes: 50 * 1024 * 1024,
+    memoryCacheBytes: 16 * 1024 * 1024,
+    diskCacheBytes: 0, // memory cache only
+    maxConcurrentRenders: 2,
+    downloadTimeout: Duration(seconds: 60),
+  ),
+);</code></pre>
+  <ul>
+    <li>Thumbnails are cached in memory and, on Android and iOS, in the app's private cache directory under hashed names.</li>
+    <li>Request headers are part of the cache key only as a hash, so different credentials never share thumbnails.</li>
+    <li>Nothing is uploaded: search and summaries run on the device.</li>
+  </ul>
+
+  <h2 id="platforms">Platforms and permissions</h2>
+  <table>
+    <thead><tr><th>Platform</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Android</td><td>Supported. Network sources need the INTERNET permission.</td></tr>
+      <tr><td>iOS 15+</td><td>Supported. Plain <code>http://</code> needs an App Transport Security exception.</td></tr>
+      <tr><td>Web</td><td>Supported in JavaScript and WebAssembly builds. No file paths; network sources need CORS; memory-only thumbnail cache.</td></tr>
+      <tr><td>macOS, Windows, Linux</td><td>Not supported yet.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="limitations">Known limitations</h2>
+  <ul>
+    <li>PDF only; DOCX preview is planned for 0.2.0.</li>
+    <li>Search and summaries need a text layer; OCR is not included.</li>
+    <li>Summaries are extractive and use English stop words by default.</li>
+    <li>Text selection, annotations and form filling are not exposed yet.</li>
+    <li>Toolbar labels and default error messages are in English.</li>
+  </ul>
+  <p>Full API: <a href="https://pub.dev/documentation/document_viewer_plus/latest/" rel="noopener">pub.dev API reference</a>.</p>
+</article>

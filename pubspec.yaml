@@ -5,12 +5,23 @@ description: >-
 version: 0.1.0
 repository: https://github.com/boffincoders/document_viewer_plus
 issue_tracker: https://github.com/boffincoders/document_viewer_plus/issues
-documentation: https://github.com/boffincoders/document_viewer_plus#readme
+homepage: https://boffincoders.github.io/document_viewer_plus/
+documentation: https://boffincoders.github.io/document_viewer_plus/documentation/
 
 platforms:
   android:
   ios:
   web:
+
+screenshots:
+  - description: A Flutter PDF viewer with highlighted search matches and a match counter.
+    path: screenshots/pdf-search.png
+  - description: An on-device PDF summary with key sentences, page numbers and keywords.
+    path: screenshots/pdf-summary.png
+  - description: A grid of cached PDF thumbnails with locked and damaged documents.
+    path: screenshots/pdf-thumbnail-gallery.png
+  - description: The PDF viewer toolbar with the document name, page indicator and zoom.
+    path: screenshots/pdf-viewer.png
 
 topics:
   - pdf
