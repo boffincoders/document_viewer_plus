@@ -17,8 +17,8 @@ Options:
   --coverage     Tests with coverage and the minimum coverage gate.
   --devices      Example integration tests on an iOS Simulator and Android
                  emulator (and any connected phones).
-  --build        Build the example app (Android debug APK; iOS without
-                 code signing on macOS).
+  --build        Build the example app (Android debug APK, web JS and
+                 WebAssembly, and iOS without code signing on macOS).
   --package      Package metadata validation and publish dry run.
   --no-setup     Skip toolchain checks and dependency installation.
   -h, --help     Show this help.
@@ -69,6 +69,8 @@ has package && "$S/validate_package.sh"
 if has build; then
   step "Building the example app"
   (cd "$EXAMPLE_DIR" && run flutter build apk --debug)
+  (cd "$EXAMPLE_DIR" && run flutter build web)
+  (cd "$EXAMPLE_DIR" && run flutter build web --wasm)
   if [[ "$(uname -s)" == "Darwin" ]]; then
     (cd "$EXAMPLE_DIR" && run flutter build ios --debug --no-codesign)
   fi

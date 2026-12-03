@@ -64,6 +64,22 @@ jobs:
           cache: true
       - run: ./scripts/ci.sh --build
 
+  example-web:
+    name: Build example (web, JS and WebAssembly)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
+        with:
+          channel: stable
+          cache: true
+      - run: ./scripts/setup.sh
+      - run: flutter build web
+        working-directory: example
+      - run: flutter build web --wasm
+        working-directory: example
+
   example-ios:
     name: Build example (iOS, no code signing)
     runs-on: macos-latest
