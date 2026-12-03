@@ -1,0 +1,101 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter/widgets.dart';
+
+import '../models/document_format.dart';
+import '../models/document_info.dart';
+import 'cancellation.dart';
+import 'source_loader.dart';
+
+/// Renders one document format. Adapters keep the public API independent of
+/// rendering engines: the PDF adapter wraps pdfrx, and future formats add
+/// their own adapter to the `RendererRegistry`.
+abstract class RendererAdapter {
+  /// The format this adapter renders.
+  DocumentFormat get format;
+
+  /// What the adapter supports.
+  DocumentCapabilities get capabilities;
+
+  /// Opens [document]. Throws `DocumentException` on failure.
+  Future<OpenedDocument> open(LoadedDocument document, {String? password});
+}
+
+/// A document opened by a [RendererAdapter]. Must be disposed.
+abstract class OpenedDocument {
+  /// Facts about the document.
+  DocumentInfo get info;
+
+  /// Renders the page at zero-based [pageIndex] as PNG bytes that fit inside
+  /// [maxWidth] x [maxHeight] pixels, preserving the aspect ratio.
+  Future<Uint8List> renderThumbnail({
+    required int pageIndex,
+    required int maxWidth,
+    required int maxHeight,
+    CancellationToken? cancellation,
+  });
+
+  /// Builds the interactive viewer for this document.
+  Widget buildViewer(ViewerBinding binding);
+
+  /// Releases native resources. Safe to call more than once.
+  Future<void> dispose();
+}
+
+/// Commands a viewer accepts from a `DocumentController`.
+abstract class ViewerDelegate {
+  /// Scrolls to the zero-based page [pageIndex].
+  Future<void> goToPage(int pageIndex);
+
+  /// Sets the zoom level.
+  Future<void> setZoom(double zoom);
+
+  /// Zooms in one step.
+  Future<void> zoomIn();
+
+  /// Zooms out one step.
+  Future<void> zoomOut();
+}
+
+/// Connects an adapter's viewer widget to a `DocumentController`.
+@immutable
+class ViewerBinding {
+  /// Creates a binding.
+  const ViewerBinding({
+    required this.initialPageIndex,
+    required this.onAttach,
+    required this.onDetach,
+    required this.onPageChanged,
+    required this.onZoomChanged,
+    this.backgroundColor,
+  });
+
+  /// The zero-based page shown first.
+  final int initialPageIndex;
+
+  /// Called when the viewer is ready to accept commands.
+  final void Function(ViewerDelegate delegate) onAttach;
+
+  /// Called when the viewer goes away.
+  final void Function(ViewerDelegate delegate) onDetach;
+
+  /// Called with the zero-based index of the page now in view.
+  final void Function(int pageIndex) onPageChanged;
+
+  /// Called when the zoom level changes.
+  final void Function(double zoom) onZoomChanged;
+
+  /// The color behind the pages, or `null` for the adapter's default.
+  final Color? backgroundColor;
+}
+
+/// The largest size with the aspect ratio of [page] that fits inside
+/// [maxWidth] x [maxHeight], at least one pixel in each dimension.
+Size fitInside(Size page, int maxWidth, int maxHeight) {
+  final scale = math.min(maxWidth / page.width, maxHeight / page.height);
+  return Size(
+    math.max(1, (page.width * scale).floorToDouble()),
+    math.max(1, (page.height * scale).floorToDouble()),
+  );
+}
