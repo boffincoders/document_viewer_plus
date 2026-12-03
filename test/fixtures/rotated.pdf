@@ -1,0 +1,36 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Length 200 >>
+stream
+0.12 0.33 0.62 rg 0 702 612 90 re f
+0.92 0.92 0.92 rg 40 60 532 582 re f
+BT /F1 48 Tf 1 1 1 rg 40 727 Td (Rotated) Tj ET
+BT /F1 14 Tf 0.2 0.2 0.2 rg 40 30 Td (document_viewer_plus test fixture) Tj ET
+endstream
+endobj
+3 0 obj
+<< /Type /Page /Parent 4 0 R /MediaBox [0 0 612 792] /Rotate 90 /Resources << /Font << /F1 1 0 R >> >> /Contents 2 0 R >>
+endobj
+4 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+5 0 obj
+<< /Type /Catalog /Pages 4 0 R >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000085 00000 n 
+0000000335 00000 n 
+0000000472 00000 n 
+0000000529 00000 n 
+trailer
+<< /Size 6 /Root 5 0 R >>
+startxref
+578
+%%EOF

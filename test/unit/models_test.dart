@@ -1,0 +1,172 @@
+import 'dart:typed_data';
+
+import 'package:document_viewer_plus/document_viewer_plus.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('DocumentFormat.detect', () {
+    final pdf = Uint8List.fromList('%PDF-1.7\n'.codeUnits);
+    final zip = Uint8List.fromList([0x50, 0x4B, 0x03, 0x04, 0, 0]);
+
+    test('recognises PDF content regardless of the name', () {
+      expect(DocumentFormat.detect(header: pdf), DocumentFormat.pdf);
+      expect(
+        DocumentFormat.detect(header: pdf, name: 'report.bin'),
+        DocumentFormat.pdf,
+      );
+    });
+
+    test('finds the PDF marker after leading junk', () {
+      final bytes = Uint8List.fromList([...List.filled(100, 0x20), ...pdf]);
+      expect(DocumentFormat.detect(header: bytes), DocumentFormat.pdf);
+    });
+
+    test('ignores a PDF marker beyond the first 1024 bytes', () {
+      final bytes = Uint8List.fromList([
+        ...List.filled(DocumentFormat.headerLength, 0x20),
+        ...pdf,
+      ]);
+      expect(DocumentFormat.detect(header: bytes), DocumentFormat.unknown);
+    });
+
+    test('treats a ZIP as DOCX by extension or word/ part', () {
+      expect(
+        DocumentFormat.detect(header: zip, name: 'a/b/Letter.DOCX'),
+        DocumentFormat.docx,
+      );
+      final withPart = Uint8List.fromList([
+        ...zip,
+        ...'word/document.xml'.codeUnits,
+      ]);
+      expect(DocumentFormat.detect(header: withPart), DocumentFormat.docx);
+      expect(
+        DocumentFormat.detect(header: zip, name: 'archive.zip'),
+        DocumentFormat.unknown,
+      );
+    });
+
+    test('content that matches nothing is unknown even with a .pdf name', () {
+      final text = Uint8List.fromList('hello'.codeUnits);
+      expect(
+        DocumentFormat.detect(header: text, name: 'fake.pdf'),
+        DocumentFormat.unknown,
+      );
+      expect(
+        DocumentFormat.detect(header: Uint8List.fromList([0x50, 0x4B])),
+        DocumentFormat.unknown,
+      );
+    });
+
+    test('falls back to the extension without content', () {
+      expect(DocumentFormat.detect(name: 'x.pdf'), DocumentFormat.pdf);
+      expect(
+        DocumentFormat.detect(name: 'https://a.com/f.docx?t=1#p'),
+        DocumentFormat.docx,
+      );
+      expect(DocumentFormat.detect(name: r'C:\docs\x.Pdf'), DocumentFormat.pdf);
+      expect(DocumentFormat.detect(name: '.pdf'), DocumentFormat.unknown);
+      expect(DocumentFormat.detect(name: 'file.'), DocumentFormat.unknown);
+      expect(DocumentFormat.detect(name: 'noext'), DocumentFormat.unknown);
+      expect(DocumentFormat.detect(), DocumentFormat.unknown);
+      expect(
+        DocumentFormat.detect(header: Uint8List(0), name: 'x.pdf'),
+        DocumentFormat.pdf,
+      );
+    });
+  });
+
+  group('DocumentSource', () {
+    test('file sources compare by path', () {
+      expect(
+        const DocumentSource.file('/a.pdf'),
+        const DocumentSource.file('/a.pdf'),
+      );
+      expect(
+        const DocumentSource.file('/a.pdf').hashCode,
+        const DocumentSource.file('/a.pdf').hashCode,
+      );
+      expect(
+        const DocumentSource.file('/a.pdf'),
+        isNot(const DocumentSource.file('/b.pdf')),
+      );
+      expect(const DocumentSource.file('/a.pdf').name, '/a.pdf');
+      expect(
+        const DocumentSource.file('/a.pdf').toString(),
+        'DocumentSource.file(/a.pdf)',
+      );
+    });
+
+    test('byte sources compare by identity of the bytes', () {
+      final bytes = Uint8List(4);
+      final a = DocumentSource.bytes(bytes, name: 'a.pdf', id: '1');
+      expect(a, DocumentSource.bytes(bytes, name: 'a.pdf', id: '1'));
+      expect(
+        a.hashCode,
+        DocumentSource.bytes(bytes, name: 'a.pdf', id: '1').hashCode,
+      );
+      expect(a, isNot(DocumentSource.bytes(Uint8List(4), name: 'a.pdf')));
+      expect(a.name, 'a.pdf');
+      expect(a.toString(), contains('4 bytes'));
+    });
+
+    test('network sources compare by URL and headers', () {
+      final uri = Uri.parse('https://example.com/x.pdf?token=abc');
+      final a = DocumentSource.network(uri, headers: const {'A': '1'});
+      expect(a, DocumentSource.network(uri, headers: const {'A': '1'}));
+      expect(
+        a.hashCode,
+        DocumentSource.network(uri, headers: const {'A': '1'}).hashCode,
+      );
+      expect(a, isNot(DocumentSource.network(uri)));
+      expect(a.name, '/x.pdf');
+      expect(a.toString(), isNot(contains('token')));
+    });
+  });
+
+  group('value types', () {
+    test('DocumentException describes itself without content', () {
+      const error = DocumentException(
+        DocumentErrorCode.invalidFile,
+        'broken',
+        cause: 'x',
+      );
+      expect(error.toString(), 'DocumentException(invalidFile): broken');
+      expect(error.cause, 'x');
+    });
+
+    test('DocumentInfo and DocumentCapabilities have value equality', () {
+      const caps = DocumentCapabilities(
+        pagination: true,
+        zoom: true,
+        thumbnails: true,
+        anyPageThumbnail: false,
+      );
+      const info = DocumentInfo(
+        format: DocumentFormat.pdf,
+        capabilities: caps,
+        pageCount: 2,
+      );
+      expect(
+        info,
+        const DocumentInfo(
+          format: DocumentFormat.pdf,
+          capabilities: caps,
+          pageCount: 2,
+        ),
+      );
+      expect(info.hashCode, isNot(0));
+      expect(caps, isNot(DocumentCapabilities.none));
+      expect(caps.hashCode, isNot(DocumentCapabilities.none.hashCode));
+      expect(info.toString(), contains('pageCount: 2'));
+      expect(caps.toString(), contains('anyPageThumbnail: false'));
+    });
+
+    test('DocumentRendererConfig has value equality and defaults', () {
+      const config = DocumentRendererConfig();
+      expect(config, const DocumentRendererConfig());
+      expect(config.hashCode, const DocumentRendererConfig().hashCode);
+      expect(config, isNot(const DocumentRendererConfig(diskCacheBytes: 0)));
+      expect(config.maxConcurrentRenders, 2);
+    });
+  });
+}
