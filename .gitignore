@@ -10,7 +10,7 @@ pubspec.lock
 # Directory created by dartdoc
 # If you don't generate documentation locally you can remove this line.
 doc/api/
-
+docs/
 # dotenv environment variables file
 .env*
 
@@ -27,3 +27,18 @@ doc/api/
 
 .flutter-plugins
 .flutter-plugins-dependencies
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Test and build output
+coverage/
+build/
+.dart_tool/
+**/.flutter-plugins-dependencies
+
+
+# Bundled JavaScript assets are source, not output
+!assets/**/*.js

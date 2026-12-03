@@ -1,0 +1,9 @@
+# Files excluded from the published pub.dev package.
+.github/
+.idea/
+.vscode/
+docs/
+scripts/
+coverage/
+build/
+pubspec.lock

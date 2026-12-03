@@ -1,0 +1,35 @@
+name: document_viewer_plus
+description: >-
+  Flutter PDF viewer and PDF thumbnail generator for local files, bytes and
+  URLs, with page navigation, zoom, caching and typed errors.
+version: 0.1.0
+repository: https://github.com/boffincoders/document_viewer_plus
+issue_tracker: https://github.com/boffincoders/document_viewer_plus/issues
+documentation: https://github.com/boffincoders/document_viewer_plus#readme
+
+platforms:
+  android:
+  ios:
+
+topics:
+  - pdf
+  - pdf-viewer
+  - document-viewer
+  - thumbnail
+  - file-preview
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  path_provider: ^2.1.6
+  crypto: ^3.0.8
+  pdfrx: ^3.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
