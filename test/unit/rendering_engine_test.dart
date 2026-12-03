@@ -20,6 +20,21 @@ Future<void> _until(bool Function() condition) async {
   expect(condition(), isTrue);
 }
 
+/// Deletes [dir], retrying while background cache writes finish.
+Future<void> _deleteDir(Directory dir) async {
+  for (var attempt = 0; ; attempt++) {
+    try {
+      await dir.delete(recursive: true);
+      return;
+    } on FileSystemException {
+      if (attempt >= 20 || !dir.existsSync()) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
+}
+
 int _pngs(Directory dir) =>
     dir.listSync().where((e) => e.path.endsWith('.png')).length;
 
@@ -38,7 +53,7 @@ void main() {
       engine = testEngine(adapters: [adapter], cacheDirectory: cacheDir);
     });
 
-    tearDown(() => cacheDir.deleteSync(recursive: true));
+    tearDown(() => _deleteDir(cacheDir));
 
     test('caches thumbnails in memory and on disk', () async {
       final first = await engine.thumbnail(

@@ -25,7 +25,7 @@ backend.
 flutter pub add document_viewer_plus
 ```
 
-Requirements: Flutter 3.47 or later, Android, or iOS 15 or later. PDF
+Requirements: Flutter 3.50 (Dart 3.14) or later, Android, or iOS 15 or later. PDF
 rendering uses [PDFium](https://pdfium.googlesource.com/pdfium/) through the
 [pdfrx](https://pub.dev/packages/pdfrx) package.
 
