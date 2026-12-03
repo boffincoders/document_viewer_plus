@@ -1,8 +1,9 @@
 import 'dart:io';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 void main() => runApp(const DocumentViewerPlusExample());
@@ -13,6 +14,7 @@ const List<String> bundledDocuments = [
   'rotated.pdf',
   'encrypted.pdf',
   'corrupt.pdf',
+  'article.pdf',
 ];
 
 /// A gallery of thumbnails that opens each document in a full viewer.
@@ -44,7 +46,30 @@ class GalleryItem {
 
 /// Copies the bundled documents to local files, so the gallery shows file
 /// sources (the most common case) plus one in-memory source.
+///
+/// The web has no local files: there the documents are bytes, plus one
+/// network source downloaded from the app's own origin.
 Future<List<GalleryItem>> loadGallery() async {
+  if (kIsWeb) {
+    return [
+      for (final name in bundledDocuments)
+        GalleryItem(
+          name,
+          DocumentSource.bytes(
+            (await rootBundle.load('assets/documents/$name')).buffer
+                .asUint8List(),
+            name: name,
+            id: 'bundled-$name',
+          ),
+        ),
+      GalleryItem(
+        'article.pdf (URL)',
+        DocumentSource.network(
+          Uri.base.resolve('assets/assets/documents/article.pdf'),
+        ),
+      ),
+    ];
+  }
   final dir = await getApplicationDocumentsDirectory();
   final items = <GalleryItem>[];
   for (final name in bundledDocuments) {
@@ -202,7 +227,8 @@ class _GalleryTile extends StatelessWidget {
   }
 }
 
-/// A full-screen viewer with a page indicator, navigation and zoom.
+/// A full-screen viewer: the package's toolbar (name, zoom, search,
+/// summary) on top and page navigation at the bottom.
 class ViewerPage extends StatefulWidget {
   /// Creates the viewer page.
   const ViewerPage({super.key, required this.title, required this.source});
@@ -229,25 +255,15 @@ class _ViewerPageState extends State<ViewerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title),
-        actions: [
-          IconButton(
-            tooltip: 'Zoom out',
-            icon: const Icon(Icons.zoom_out),
-            onPressed: _controller.zoomOut,
-          ),
-          IconButton(
-            tooltip: 'Zoom in',
-            icon: const Icon(Icons.zoom_in),
-            onPressed: _controller.zoomIn,
-          ),
-        ],
-      ),
       body: DocumentViewer(
         source: widget.source,
         controller: _controller,
-        semanticLabel: widget.title,
+        // The built-in toolbar: document name, page, zoom, search and
+        // summary. Turn controls off with showZoom, showSearch, ...
+        toolbar: DocumentToolbarOptions(
+          title: widget.title,
+          summarySentences: 4,
+        ),
         errorBuilder: (context, error) =>
             error.code == DocumentErrorCode.passwordRequired
             ? _PasswordPrompt(

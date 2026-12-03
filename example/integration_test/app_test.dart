@@ -1,8 +1,8 @@
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus_example/main.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Pumps frames until [finder] matches, using real time (works on devices).
 Future<void> pumpUntil(
@@ -23,6 +23,22 @@ Future<void> pumpUntil(
 /// Lets the page-push transition finish, so taps land where buttons rest.
 Future<void> settleRoute(WidgetTester tester) =>
     tester.pump(const Duration(seconds: 1));
+
+/// Waits for the gallery, scrolls the tile for [title] into view and opens
+/// it.
+Future<void> openTile(WidgetTester tester, String title) async {
+  await pumpUntil(tester, find.byType(GridView));
+  final tile = find.byKey(ValueKey('tile-$title'));
+  await tester.scrollUntilVisible(
+    tile,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.tap(tile);
+}
+
+/// Taps the toolbar's back button.
+Future<void> goBack(WidgetTester tester) => tester.tap(find.byTooltip('Back'));
 
 String indicator(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const ValueKey('page-indicator'))).data!;
@@ -66,8 +82,7 @@ void main() {
 
   testWidgets('viewer navigates pages and zooms', (tester) async {
     await tester.pumpWidget(const DocumentViewerPlusExample());
-    await pumpUntil(tester, find.byKey(const ValueKey('tile-sample.pdf')));
-    await tester.tap(find.byKey(const ValueKey('tile-sample.pdf')));
+    await openTile(tester, 'sample.pdf');
     await pumpUntil(tester, find.text('1 / 3'));
     await settleRoute(tester);
 
@@ -84,14 +99,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(indicator(tester), contains('/ 3'));
 
-    await tester.pageBack();
+    await goBack(tester);
     await pumpUntil(tester, find.text('Documents'));
   });
 
   testWidgets('encrypted documents ask for a password', (tester) async {
     await tester.pumpWidget(const DocumentViewerPlusExample());
-    await pumpUntil(tester, find.byKey(const ValueKey('tile-encrypted.pdf')));
-    await tester.tap(find.byKey(const ValueKey('tile-encrypted.pdf')));
+    await openTile(tester, 'encrypted.pdf');
     await pumpUntil(tester, find.byKey(const ValueKey('password-field')));
     await settleRoute(tester);
 
@@ -112,8 +126,7 @@ void main() {
 
   testWidgets('damaged documents show an error', (tester) async {
     await tester.pumpWidget(const DocumentViewerPlusExample());
-    await pumpUntil(tester, find.byKey(const ValueKey('tile-corrupt.pdf')));
-    await tester.tap(find.byKey(const ValueKey('tile-corrupt.pdf')));
+    await openTile(tester, 'corrupt.pdf');
     await pumpUntil(tester, find.byIcon(Icons.error_outline));
   });
 
@@ -125,9 +138,57 @@ void main() {
       await tester.tap(tile);
       await pumpUntil(tester, find.text('1 / 1'));
       await settleRoute(tester);
-      await tester.pageBack();
+      await goBack(tester);
       await pumpUntil(tester, tile);
       await settleRoute(tester);
     }
+  });
+
+  testWidgets('search highlights matches and the summary opens a page', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await openTile(tester, 'article.pdf');
+    await pumpUntil(tester, find.text('1 / 3'));
+    await settleRoute(tester);
+
+    await tester.tap(find.byKey(DocumentToolbar.searchButtonKey));
+    await pumpUntil(tester, find.byKey(DocumentToolbar.searchFieldKey));
+    await tester.enterText(
+      find.byKey(DocumentToolbar.searchFieldKey),
+      'storage tank',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await pumpUntil(tester, find.textContaining(RegExp(r'^1 of \d+$')));
+    final status = tester
+        .widget<Text>(find.byKey(DocumentToolbar.searchStatusKey))
+        .data!;
+    final total = int.parse(status.split(' of ').last);
+    expect(total, greaterThan(1));
+
+    await tester.tap(find.byKey(DocumentToolbar.nextMatchKey));
+    await pumpUntil(tester, find.text('2 of $total'));
+    await tester.tap(find.byKey(DocumentToolbar.previousMatchKey));
+    await tester.tap(find.byKey(DocumentToolbar.previousMatchKey));
+    await pumpUntil(tester, find.text('$total of $total'));
+
+    // Submitting closed the text input connection; focus the field again.
+    await tester.tap(find.byKey(DocumentToolbar.searchFieldKey));
+    await tester.pump();
+    await tester.enterText(find.byKey(DocumentToolbar.searchFieldKey), 'zz');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await pumpUntil(tester, find.text('No matches'));
+    await tester.tap(find.byKey(DocumentToolbar.searchButtonKey));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(DocumentToolbar.searchFieldKey), findsNothing);
+
+    await tester.tap(find.byKey(DocumentToolbar.summaryButtonKey));
+    await pumpUntil(tester, find.byKey(DocumentToolbar.summarySentenceKey(0)));
+    expect(find.byType(Chip), findsWidgets);
+    final last = find.byKey(DocumentToolbar.summarySentenceKey(3));
+    await tester.ensureVisible(last);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(last);
+    await pumpUntil(tester, find.text('3 / 3'));
   });
 }

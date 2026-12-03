@@ -9,11 +9,6 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
-  errors:
-    # Flutter 3.48+ deprecates package:flutter/material.dart in favor of
-    # package:material_ui, which is unavailable on the minimum supported
-    # Flutter (3.47). Revisit when the minimum SDK is raised.
-    deprecated_member_use: ignore
 
 linter:
   rules:
