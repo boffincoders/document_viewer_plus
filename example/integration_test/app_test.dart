@@ -1,0 +1,133 @@
+import 'package:document_viewer_plus/document_viewer_plus.dart';
+import 'package:document_viewer_plus_example/main.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+
+/// Pumps frames until [finder] matches, using real time (works on devices).
+Future<void> pumpUntil(
+  WidgetTester tester,
+  Finder finder, {
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(end)) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (finder.evaluate().isNotEmpty) {
+      return;
+    }
+  }
+  fail('Timed out waiting for $finder');
+}
+
+/// Lets the page-push transition finish, so taps land where buttons rest.
+Future<void> settleRoute(WidgetTester tester) =>
+    tester.pump(const Duration(seconds: 1));
+
+String indicator(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const ValueKey('page-indicator'))).data!;
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() async {
+    await DocumentRenderer.clearCache();
+  });
+
+  testWidgets('gallery renders thumbnails and typed errors', (tester) async {
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    // sample.pdf, rotated.pdf and the bytes copy render images. A busy or
+    // freshly booted emulator can take tens of seconds for the first render.
+    await pumpUntil(
+      tester,
+      find.byWidgetPredicate((_) => find.byType(Image).evaluate().length >= 3),
+      timeout: const Duration(seconds: 90),
+    );
+    expect(find.text('Locked'), findsOneWidget);
+    await pumpUntil(tester, find.text('The file is damaged or invalid.'));
+  });
+
+  testWidgets('thumbnails are generated and cached', (tester) async {
+    final items = await loadGallery();
+    final source = items.first.source;
+    final stopwatch = Stopwatch()..start();
+    final png = await DocumentRenderer.thumbnail(source: source);
+    final first = stopwatch.elapsedMilliseconds;
+    stopwatch.reset();
+    final cached = await DocumentRenderer.thumbnail(source: source);
+    final second = stopwatch.elapsedMilliseconds;
+    expect(cached, png);
+    expect(png.sublist(0, 4), [137, 80, 78, 71]);
+    // Report timings without asserting on them; devices vary.
+    debugPrint('first thumbnail ${first}ms, cached ${second}ms');
+    final info = await DocumentRenderer.inspect(source);
+    expect(info.pageCount, 3);
+  });
+
+  testWidgets('viewer navigates pages and zooms', (tester) async {
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await pumpUntil(tester, find.byKey(const ValueKey('tile-sample.pdf')));
+    await tester.tap(find.byKey(const ValueKey('tile-sample.pdf')));
+    await pumpUntil(tester, find.text('1 / 3'));
+    await settleRoute(tester);
+
+    await tester.tap(find.byKey(const ValueKey('next-page')));
+    await pumpUntil(tester, find.text('2 / 3'));
+    await tester.tap(find.byKey(const ValueKey('next-page')));
+    await pumpUntil(tester, find.text('3 / 3'));
+    await tester.tap(find.byKey(const ValueKey('previous-page')));
+    await pumpUntil(tester, find.text('2 / 3'));
+
+    await tester.tap(find.byTooltip('Zoom in'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byTooltip('Zoom out'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(indicator(tester), contains('/ 3'));
+
+    await tester.pageBack();
+    await pumpUntil(tester, find.text('Documents'));
+  });
+
+  testWidgets('encrypted documents ask for a password', (tester) async {
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await pumpUntil(tester, find.byKey(const ValueKey('tile-encrypted.pdf')));
+    await tester.tap(find.byKey(const ValueKey('tile-encrypted.pdf')));
+    await pumpUntil(tester, find.byKey(const ValueKey('password-field')));
+    await settleRoute(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('password-field')),
+      'wrong',
+    );
+    await tester.tap(find.byKey(const ValueKey('unlock')));
+    await pumpUntil(tester, find.text('Wrong password'));
+
+    await tester.enterText(
+      find.byKey(const ValueKey('password-field')),
+      'secret',
+    );
+    await tester.tap(find.byKey(const ValueKey('unlock')));
+    await pumpUntil(tester, find.text('1 / 3'));
+  });
+
+  testWidgets('damaged documents show an error', (tester) async {
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await pumpUntil(tester, find.byKey(const ValueKey('tile-corrupt.pdf')));
+    await tester.tap(find.byKey(const ValueKey('tile-corrupt.pdf')));
+    await pumpUntil(tester, find.byIcon(Icons.error_outline));
+  });
+
+  testWidgets('repeated open and close stays stable', (tester) async {
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    final tile = find.byKey(const ValueKey('tile-rotated.pdf'));
+    await pumpUntil(tester, tile);
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(tile);
+      await pumpUntil(tester, find.text('1 / 1'));
+      await settleRoute(tester);
+      await tester.pageBack();
+      await pumpUntil(tester, tile);
+      await settleRoute(tester);
+    }
+  });
+}
