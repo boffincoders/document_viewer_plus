@@ -3,6 +3,29 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- DOCX (Word) documents: viewer, page count and navigation, zoom, thumbnails
+  of any page, text search with highlights, text extraction and summaries,
+  from files, bytes and URLs on Android, iOS and the web. Rendered on the
+  device by the bundled docx-preview library in a local page without network
+  access (WebView on Android and iOS, iframe on the web). DOCX archives are
+  checked before rendering (256 MiB expansion limit).
+- Bytes without a file name are recognised as DOCX from the archive
+  contents.
+- `DocumentViewer.pageOverlayBuilder` draws a widget over each page and
+  `DocumentViewer.overlayBuilder` a layer over the whole viewer, for PDF and
+  DOCX (`DocumentPageOverlay`, `DocumentPageOverlayBuilder`,
+  `DocumentOverlayBuilder`).
+- Links in PDF and DOCX documents open in the default browser, mail or phone
+  app; `DocumentViewer.onLinkTap` handles them instead and
+  `DocumentViewer.enableLinks` turns them off. Only `http`, `https`,
+  `mailto` and `tel` links are opened. Links inside a document scroll to
+  their target.
+- `DocumentThumbnail.thumbnailBuilder` decorates or replaces the rendered
+  thumbnail (`DocumentThumbnailBuilder`).
+- New dependencies: webview_flutter and url_launcher.
+
 ## 0.1.0
 
 - First release: PDF viewer, PDF thumbnails, text search and summaries for

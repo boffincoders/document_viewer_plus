@@ -1,12 +1,13 @@
-# Document Viewer Plus — Flutter PDF Viewer, PDF Search & PDF Thumbnails
+# Document Viewer Plus — Flutter PDF & DOCX Viewer, Search & Thumbnails
 
 [![pub package](https://img.shields.io/pub/v/document_viewer_plus.svg)](https://pub.dev/packages/document_viewer_plus)
 [![CI](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml/badge.svg)](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-One small API to **display, search and summarise PDF documents** in a
-Flutter app and to **generate PDF thumbnails** (PNG preview images) on
-**Android, iOS and the web**, offline, without an external app or a backend.
+One small API to **display, search and summarise PDF and Word (DOCX)
+documents** in a Flutter app and to **generate thumbnails** (PNG preview
+images) on **Android, iOS and the web**, offline, without an external app or
+a backend.
 
 **[Live demo](https://boffincoders.github.io/document_viewer_plus/demo/)** ·
 **[Website and guides](https://boffincoders.github.io/document_viewer_plus/)** ·
@@ -18,19 +19,26 @@ Flutter app and to **generate PDF thumbnails** (PNG preview images) on
   <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-summary.png" alt="On-device PDF summary with page numbers and keywords" width="200">
 </p>
 
-- `DocumentViewer` — scrolling PDF viewer with pinch zoom and page navigation,
-  and an optional toolbar (document name, zoom, search, summary).
-- `DocumentThumbnail` — a cached preview image of any page, for lists and grids.
+- `DocumentViewer` — scrolling PDF and DOCX viewer with zoom and page
+  navigation, and an optional toolbar (document name, zoom, search, summary).
+- Overlays: a widget on every page (stamps, watermarks, signature boxes) and
+  a layer over the whole viewer (badges, custom controls).
+- Links in documents open in the default browser, mail or phone app, or in
+  your own handler.
+- `DocumentThumbnail` — a cached preview image of any page, for lists and
+  grids, with a builder to decorate or replace it.
 - `DocumentRenderer` — PNG thumbnails and page counts without a widget.
-- PDF text search with highlighted matches, text extraction and an
-  extractive summary made on the device.
+- Text search with highlighted matches, text extraction and an extractive
+  summary made on the device.
 - Local files, bytes in memory and HTTP(S) URLs.
 - Typed errors for unsupported, damaged and password-protected files.
 - Bounded memory and disk thumbnail cache, request de-duplication and a
   limit on concurrent renders.
 
-> DOCX preview is planned for 0.2.0. Version 0.1.x renders PDF only and
-> reports other formats as `DocumentErrorCode.unsupportedFormat`.
+> DOCX is rendered on the device by the bundled
+> [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) library in a
+> local page with no network access. Layout is close to Microsoft Word but
+> not identical; see [Known limitations](#known-limitations).
 
 ## Installation
 
@@ -42,20 +50,26 @@ Requirements: Flutter 3.50 (Dart 3.14) or later; Android, iOS 15 or later, or
 a modern browser. PDF
 rendering uses [PDFium](https://pdfium.googlesource.com/pdfium/) through the
 [pdfrx](https://pub.dev/packages/pdfrx) package (WebAssembly on the web; both
-the JavaScript and the `--wasm` web builds work).
+the JavaScript and the `--wasm` web builds work). DOCX renders in a
+[WebView](https://pub.dev/packages/webview_flutter) on Android and iOS and in
+an iframe on the web.
 
-## Flutter PDF viewer
+## Flutter PDF and DOCX viewer
 
 ```dart
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 
 DocumentViewer.file(path: '/path/to/report.pdf');
+DocumentViewer.file(path: '/path/to/notes.docx');
 ```
 
 Other sources:
 
 ```dart
+// From memory, for example a database or an API. The name is optional:
+// the format is detected from the content.
 DocumentViewer.bytes(bytes: pdfBytes, name: 'report.pdf');
+DocumentViewer.bytes(bytes: docxBytes);
 
 DocumentViewer.network(
   uri: Uri.parse('https://example.com/report.pdf'),
@@ -138,6 +152,50 @@ class _ReportPageState extends State<ReportPage> {
 `pageCount`, `zoom`, `goToPage`, `nextPage`, `previousPage`, `setZoom`,
 `zoomIn`, `zoomOut` and `reload`.
 
+### Page and viewer overlays
+
+`pageOverlayBuilder` draws a widget over each page; it is laid out in a box
+covering the page, so it moves and scales with it. `overlayBuilder` draws one
+layer over the whole viewer and rebuilds as the controller changes.
+
+```dart
+DocumentViewer.file(
+  path: path,
+  controller: controller,
+  pageOverlayBuilder: (context, page) => page.pageIndex == 0
+      ? const Align(
+          alignment: Alignment.topRight,
+          child: Padding(padding: EdgeInsets.all(8), child: Text('DRAFT')),
+        )
+      : null,
+  overlayBuilder: (context, controller) => Align(
+    alignment: Alignment.bottomRight,
+    child: Text('${controller.pageIndex + 1} / ${controller.pageCount ?? '-'}'),
+  ),
+);
+```
+
+On DOCX the page positions come from the page that renders the document, so
+page overlays can trail the page by a frame while scrolling.
+
+### Links
+
+Tapping a link to a web page, email address or phone number opens it in the
+default browser, mail or phone app. Links to a place inside the document
+scroll there. Only `http`, `https`, `mailto` and `tel` links are opened;
+others, such as `javascript:`, are ignored.
+
+```dart
+DocumentViewer.file(
+  path: path,
+  onLinkTap: (uri) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(content: Text('Open $uri?')),
+  ),
+  // enableLinks: false, // ignore links to other apps entirely
+);
+```
+
 ### Loading, errors and passwords
 
 ```dart
@@ -158,7 +216,7 @@ Error codes: `unsupportedFormat`, `fileNotFound`, `invalidFile`,
 `passwordRequired`, `network`, `tooLarge`, `pageOutOfRange`, `renderFailed`,
 `noText` and `cancelled`. Messages never include document contents.
 
-## PDF search, text extraction and summary
+## Search, text extraction and summary
 
 Search the open document through its controller. Every match is
 highlighted, the current one in a stronger color, and the viewer scrolls to
@@ -214,7 +272,7 @@ final summary = await DocumentRenderer.summarize(
 Scanned PDFs without a text layer have no text: search finds nothing and
 `summarize` throws `DocumentErrorCode.noText`. OCR is not included.
 
-## PDF thumbnail generation
+## PDF and DOCX thumbnail generation
 
 As a widget (rendered at the device pixel ratio, cached, and cancelled when it
 scrolls out of a list):
@@ -225,6 +283,21 @@ DocumentThumbnail.file(
   width: 120,
   height: 160,
   pageIndex: 0,
+);
+```
+
+Decorate the rendered image, or show something else, with
+`thumbnailBuilder`:
+
+```dart
+DocumentThumbnail.file(
+  path: path,
+  width: 120,
+  height: 160,
+  thumbnailBuilder: (context, image, png) => Stack(
+    fit: StackFit.expand,
+    children: [image, const Positioned(left: 4, bottom: 4, child: Text('DOCX'))],
+  ),
 );
 ```
 
@@ -251,15 +324,18 @@ print('${info.format.name}: ${info.pageCount} pages');
 
 ## Capability matrix
 
-| Feature | PDF (0.1.x) | DOCX |
+| Feature | PDF | DOCX |
 | --- | --- | --- |
-| Viewer with scrolling and pinch zoom | Yes | Planned (0.2.0) |
-| Page count and page navigation | Yes | Planned |
-| Thumbnail of any page | Yes | First preview only, planned |
-| Password-protected documents | Yes | — |
-| Text search with highlights | Yes | Planned |
-| Text extraction and on-device summary | Yes | Planned |
-| Local file, bytes, HTTP(S) URL | Yes | Planned |
+| Viewer with scrolling | Yes | Yes |
+| Zoom | Pinch and controls | Controls (toolbar or controller) |
+| Page count and page navigation | Yes | Yes (pages as laid out) |
+| Thumbnail of any page | Yes | Yes |
+| Page and viewer overlays | Yes | Yes |
+| Links open in the browser, mail or phone app | Yes | Yes |
+| Password-protected documents | Yes | No |
+| Text search with highlights | Yes | Yes |
+| Text extraction and on-device summary | Yes | Yes |
+| Local file, bytes, HTTP(S) URL | Yes | Yes (no local files on the web) |
 
 | Platform | Status |
 | --- | --- |
@@ -282,6 +358,9 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   the size and modification time, so edited files are re-rendered.
 - Request headers are part of the cache key only as a hash: different
   credentials never share cached thumbnails.
+- DOCX files render in a local page whose content security policy blocks
+  all network access, scripts from the document and navigation. Document
+  text never leaves the device.
 - Clear the cache at any time, for example on sign-out:
 
   ```dart
@@ -320,8 +399,13 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
 
 ## Known limitations
 
-- PDF only in 0.1.x; DOCX is planned for 0.2.0, with layout that may differ
-  from Microsoft Word.
+- DOCX layout may differ from Microsoft Word. Pages follow the page breaks
+  Word saved in the file and explicit breaks; documents saved without them
+  show the content up to the next break as one page. Comments and tracked
+  changes are not shown, and embedded HTML parts are skipped.
+- DOCX zoom uses the toolbar or the controller; pinch zoom is PDF only.
+- Password-protected DOCX files are not supported. DOCX archives that would
+  expand beyond 256 MiB fail with `tooLarge`.
 - Text selection, annotations and form filling are not exposed by this
   package's API yet.
 - Search and summaries need a text layer; scanned PDFs need OCR, which is
@@ -335,10 +419,14 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
 
 ## Example
 
-The [example app](example/) shows a thumbnail gallery, a full viewer with page
-navigation and zoom, a password prompt, error states and opening a URL.
+The [example app](example/) shows a thumbnail gallery of PDF and DOCX files
+(from files and from bytes) with format badges, a full viewer with page
+navigation, zoom and an overlay toggle, a password prompt, error states and
+opening a URL.
 
 ## License
 
 MIT. PDF rendering uses PDFium (BSD-3-Clause and Apache-2.0) through pdfrx
-(MIT); their notices are shipped with those packages.
+(MIT); their notices are shipped with those packages. DOCX rendering bundles
+docx-preview (Apache-2.0), JSZip (MIT) and html2canvas (MIT); see
+[assets/docx/THIRD_PARTY_NOTICES.md](assets/docx/THIRD_PARTY_NOTICES.md).

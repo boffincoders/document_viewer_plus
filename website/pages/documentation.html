@@ -34,8 +34,9 @@ schema: article
       <tr><td><code>DocumentSource.network(uri, headers:)</code></td><td>HTTP(S)</td><td>Downloaded into memory up to <code>maxDocumentBytes</code>. Headers are never logged.</td></tr>
     </tbody>
   </table>
-  <p>The format is detected from the content, not the name. PDF is supported; DOCX is detected and reported as
-  unsupported until 0.2.0.</p>
+  <p>The format is detected from the content, not the name, so DOCX bytes need no file name. PDF and, from
+  0.2.0, DOCX are supported. DOCX renders on the device with the bundled docx-preview library in a local page
+  without network access: a WebView on Android and iOS, an iframe on the web.</p>
 
   <h2 id="viewer">DocumentViewer</h2>
   <table>
@@ -48,6 +49,9 @@ schema: article
       <tr><td><code>toolbar</code></td><td><code>null</code></td><td>Shows the built-in toolbar.</td></tr>
       <tr><td><code>backgroundColor</code></td><td>renderer default</td><td>Behind the pages.</td></tr>
       <tr><td><code>searchHighlightColor</code> / <code>activeSearchHighlightColor</code></td><td>yellow / orange</td><td>Search highlights.</td></tr>
+      <tr><td><code>pageOverlayBuilder</code></td><td><code>null</code></td><td>A widget over each page that moves and scales with it.</td></tr>
+      <tr><td><code>overlayBuilder</code></td><td><code>null</code></td><td>One layer over the viewer, rebuilt as the controller changes.</td></tr>
+      <tr><td><code>enableLinks</code> / <code>onLinkTap</code></td><td><code>true</code> / browser</td><td>Links open in the browser, mail or phone app, or your handler. Only <code>http</code>, <code>https</code>, <code>mailto</code> and <code>tel</code>.</td></tr>
       <tr><td><code>loadingBuilder</code> / <code>errorBuilder</code></td><td>defaults</td><td>Custom states.</td></tr>
       <tr><td><code>semanticLabel</code></td><td>toolbar title</td><td>For screen readers, which also hear "Page x of y".</td></tr>
     </tbody>
@@ -96,7 +100,9 @@ schema: article
 
   <h2 id="thumbnails">Thumbnails</h2>
   <p><code>DocumentThumbnail</code> (<code>.file</code>, <code>.bytes</code>, <code>.network</code>) shows a
-  cached preview of any page at the device pixel ratio and cancels work when removed.</p>
+  cached preview of any page at the device pixel ratio and cancels work when removed. Use
+  <code>thumbnailBuilder: (context, image, png) =&gt; ...</code> to decorate the image or show something
+  else.</p>
 
   <h2 id="renderer">DocumentRenderer</h2>
   <ul>
@@ -142,7 +148,10 @@ schema: article
 
   <h2 id="limitations">Known limitations</h2>
   <ul>
-    <li>PDF only; DOCX preview is planned for 0.2.0.</li>
+    <li>DOCX layout may differ from Microsoft Word; pages follow the breaks saved in the file. Comments and
+    tracked changes are not shown. Password-protected DOCX files are not supported.</li>
+    <li>DOCX zoom uses the toolbar or the controller; pinch zoom is PDF only. DOCX page overlays can trail
+    the page by a frame while scrolling.</li>
     <li>Search and summaries need a text layer; OCR is not included.</li>
     <li>Summaries are extractive and use English stop words by default.</li>
     <li>Text selection, annotations and form filling are not exposed yet.</li>
