@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.0
 
 - DOCX (Word) documents: viewer, page count and navigation, zoom, thumbnails
   of any page, text search with highlights, text extraction and summaries,
