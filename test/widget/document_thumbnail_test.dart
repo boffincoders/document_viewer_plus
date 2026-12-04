@@ -151,6 +151,28 @@ void main() {
       expect(DefaultDocumentError.describe(code), isNotEmpty);
     }
   });
+
+  testWidgets('thumbnailBuilder wraps or replaces the image', (tester) async {
+    Uint8List? received;
+    await tester.pumpWidget(
+      _host(
+        DocumentThumbnail.bytes(
+          bytes: _pdf,
+          width: 60,
+          height: 80,
+          thumbnailBuilder: (context, image, png) {
+            received = png;
+            return Stack(children: [image, const Text('PDF')]);
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('PDF'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(received, fakePng);
+  });
 }
 
 class _ThrowingAdapter extends FakeAdapter {

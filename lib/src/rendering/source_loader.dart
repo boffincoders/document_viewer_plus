@@ -11,6 +11,7 @@ import '../models/document_source.dart';
 import '../platform/download.dart';
 import '../platform/platform.dart';
 import 'cancellation.dart';
+import 'docx/docx_archive.dart';
 
 /// A document whose content is reachable locally and whose format is known.
 sealed class LoadedDocument {
@@ -128,7 +129,7 @@ class SourceLoader {
     return LoadedBytes(
       bytes: bytes,
       name: source.name,
-      format: DocumentFormat.detect(header: _header(bytes), name: source.name),
+      format: _detectInMemory(bytes, source.name),
       cacheKey: _bytesKey(source),
     );
   }
@@ -176,7 +177,7 @@ class SourceLoader {
       return LoadedBytes(
         bytes: bytes,
         name: uri.path,
-        format: DocumentFormat.detect(header: _header(bytes), name: uri.path),
+        format: _detectInMemory(bytes, uri.path),
         cacheKey: _networkKey(source),
       );
     } on DocumentException {
@@ -206,6 +207,23 @@ class SourceLoader {
     'The document is $size bytes; the limit is ${config.maxDocumentBytes}.',
   );
 }
+
+/// Detects the format of a document held in memory. A ZIP whose first bytes
+/// do not name a Word part is checked through its central directory, so
+/// unnamed DOCX bytes are recognised.
+DocumentFormat _detectInMemory(Uint8List bytes, String? name) {
+  final format = DocumentFormat.detect(header: _header(bytes), name: name);
+  if (format == DocumentFormat.unknown &&
+      bytes.length > _zipSignature.length &&
+      bytes[0] == _zipSignature[0] &&
+      bytes[1] == _zipSignature[1] &&
+      isDocxArchive(bytes)) {
+    return DocumentFormat.docx;
+  }
+  return format;
+}
+
+const List<int> _zipSignature = [0x50, 0x4B]; // PK
 
 Uint8List _header(Uint8List bytes) =>
     bytes.length <= DocumentFormat.headerLength

@@ -5,9 +5,11 @@ import 'package:flutter/widgets.dart';
 
 import '../controllers/document_controller.dart';
 import '../models/document_exception.dart';
+import '../models/document_overlay.dart';
 import '../models/document_source.dart';
 import '../rendering/renderer_adapter.dart';
 import 'default_states.dart';
+import 'document_links.dart';
 import 'document_toolbar.dart';
 
 /// Builds the widget shown while a document loads.
@@ -19,6 +21,12 @@ typedef DocumentErrorBuilder = Widget Function(
   DocumentException error,
 );
 
+/// Builds a layer over the whole viewer from its [DocumentController].
+typedef DocumentOverlayBuilder = Widget Function(
+  BuildContext context,
+  DocumentController controller,
+);
+
 /// Displays a document with scrolling, page navigation and pinch zoom.
 ///
 /// ```dart
@@ -28,7 +36,7 @@ typedef DocumentErrorBuilder = Widget Function(
 /// );
 /// ```
 ///
-/// PDF is supported in this version. Other formats show the error state with
+/// PDF and DOCX are supported. Other formats show the error state with
 /// [DocumentErrorCode.unsupportedFormat]. Pass a [DocumentController] to
 /// observe loading and page changes or to navigate and zoom from code.
 class DocumentViewer extends StatefulWidget {
@@ -43,6 +51,10 @@ class DocumentViewer extends StatefulWidget {
     this.searchHighlightColor,
     this.activeSearchHighlightColor,
     this.toolbar,
+    this.pageOverlayBuilder,
+    this.overlayBuilder,
+    this.enableLinks = true,
+    this.onLinkTap,
     this.loadingBuilder,
     this.errorBuilder,
     this.semanticLabel,
@@ -59,6 +71,10 @@ class DocumentViewer extends StatefulWidget {
     Color? searchHighlightColor,
     Color? activeSearchHighlightColor,
     DocumentToolbarOptions? toolbar,
+    DocumentPageOverlayBuilder? pageOverlayBuilder,
+    DocumentOverlayBuilder? overlayBuilder,
+    bool enableLinks = true,
+    DocumentLinkHandler? onLinkTap,
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
@@ -72,6 +88,10 @@ class DocumentViewer extends StatefulWidget {
          searchHighlightColor: searchHighlightColor,
          activeSearchHighlightColor: activeSearchHighlightColor,
          toolbar: toolbar,
+         pageOverlayBuilder: pageOverlayBuilder,
+         overlayBuilder: overlayBuilder,
+         enableLinks: enableLinks,
+         onLinkTap: onLinkTap,
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
@@ -89,6 +109,10 @@ class DocumentViewer extends StatefulWidget {
     Color? searchHighlightColor,
     Color? activeSearchHighlightColor,
     DocumentToolbarOptions? toolbar,
+    DocumentPageOverlayBuilder? pageOverlayBuilder,
+    DocumentOverlayBuilder? overlayBuilder,
+    bool enableLinks = true,
+    DocumentLinkHandler? onLinkTap,
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
@@ -102,6 +126,10 @@ class DocumentViewer extends StatefulWidget {
          searchHighlightColor: searchHighlightColor,
          activeSearchHighlightColor: activeSearchHighlightColor,
          toolbar: toolbar,
+         pageOverlayBuilder: pageOverlayBuilder,
+         overlayBuilder: overlayBuilder,
+         enableLinks: enableLinks,
+         onLinkTap: onLinkTap,
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
@@ -119,6 +147,10 @@ class DocumentViewer extends StatefulWidget {
     Color? searchHighlightColor,
     Color? activeSearchHighlightColor,
     DocumentToolbarOptions? toolbar,
+    DocumentPageOverlayBuilder? pageOverlayBuilder,
+    DocumentOverlayBuilder? overlayBuilder,
+    bool enableLinks = true,
+    DocumentLinkHandler? onLinkTap,
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
@@ -132,6 +164,10 @@ class DocumentViewer extends StatefulWidget {
          searchHighlightColor: searchHighlightColor,
          activeSearchHighlightColor: activeSearchHighlightColor,
          toolbar: toolbar,
+         pageOverlayBuilder: pageOverlayBuilder,
+         overlayBuilder: overlayBuilder,
+         enableLinks: enableLinks,
+         onLinkTap: onLinkTap,
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
@@ -169,6 +205,47 @@ class DocumentViewer extends StatefulWidget {
   /// `Material` ancestor and `MaterialLocalizations`) above the viewer.
   final DocumentToolbarOptions? toolbar;
 
+  /// Builds a widget over each page of PDF and DOCX documents; it moves and
+  /// scales with the page. Return `null` to leave a page undecorated.
+  ///
+  /// On DOCX the page position comes from the web page that renders it, so
+  /// overlays can trail by a frame while scrolling.
+  final DocumentPageOverlayBuilder? pageOverlayBuilder;
+
+  /// Builds one layer over the whole viewer, such as a page badge or custom
+  /// controls. It is rebuilt whenever [controller] changes; check
+  /// `controller.state` to show it only when a document is open.
+  ///
+  /// ```dart
+  /// DocumentViewer(
+  ///   source: source,
+  ///   overlayBuilder: (context, controller) => Align(
+  ///     alignment: Alignment.bottomCenter,
+  ///     child: Text('${controller.pageIndex + 1} / ${controller.pageCount ?? '-'}'),
+  ///   ),
+  /// )
+  /// ```
+  final DocumentOverlayBuilder? overlayBuilder;
+
+  /// Whether tapping a link to a web page, email address or phone number
+  /// opens it. Links to a place inside the document always work.
+  final bool enableLinks;
+
+  /// Handles a tapped link instead of the default, which opens it in the
+  /// browser, mail or phone app. Only `http`, `https`, `mailto` and `tel`
+  /// links are passed on; others (such as `javascript:`) are ignored.
+  ///
+  /// ```dart
+  /// DocumentViewer(
+  ///   source: source,
+  ///   onLinkTap: (uri) => showDialog<void>(
+  ///     context: context,
+  ///     builder: (context) => AlertDialog(content: Text('Open $uri?')),
+  ///   ),
+  /// )
+  /// ```
+  final DocumentLinkHandler? onLinkTap;
+
   /// Builds the loading state. Defaults to a centered progress indicator.
   final DocumentLoadingBuilder? loadingBuilder;
 
@@ -192,6 +269,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
   Color? _bindingBackground;
   Color? _bindingHighlight;
   Color? _bindingActiveHighlight;
+  bool _bindingHasPageOverlay = false;
+  bool _bindingLinks = true;
 
   DocumentController get _controller =>
       widget.controller ?? (_ownController ??= DocumentController());
@@ -272,11 +351,14 @@ class _DocumentViewerState extends State<DocumentViewer> {
           child: document.buildViewer(_bindingFor(controller, document)),
         );
     }
+    final overlay = widget.overlayBuilder?.call(context, controller);
     final viewer = Semantics(
       container: true,
       label: widget.semanticLabel ?? widget.toolbar?.title,
       value: _semanticValue(controller),
-      child: child,
+      child: overlay == null
+          ? child
+          : Stack(fit: StackFit.expand, children: [child, overlay]),
     );
     final toolbar = widget.toolbar;
     if (toolbar == null) {
@@ -296,20 +378,38 @@ class _DocumentViewerState extends State<DocumentViewer> {
         identical(_bindingDocument, document) &&
         _bindingBackground == widget.backgroundColor &&
         _bindingHighlight == widget.searchHighlightColor &&
-        _bindingActiveHighlight == widget.activeSearchHighlightColor) {
+        _bindingActiveHighlight == widget.activeSearchHighlightColor &&
+        _bindingHasPageOverlay == (widget.pageOverlayBuilder != null) &&
+        _bindingLinks == widget.enableLinks) {
       return current;
     }
     _bindingDocument = document;
     _bindingBackground = widget.backgroundColor;
     _bindingHighlight = widget.searchHighlightColor;
     _bindingActiveHighlight = widget.activeSearchHighlightColor;
+    _bindingHasPageOverlay = widget.pageOverlayBuilder != null;
+    _bindingLinks = widget.enableLinks;
     return _binding = controllerBinding(
       controller,
       backgroundColor: widget.backgroundColor,
       searchHighlightColor: widget.searchHighlightColor,
       activeSearchHighlightColor: widget.activeSearchHighlightColor,
+      pageOverlayBuilder: _bindingHasPageOverlay ? _buildPageOverlay : null,
+      onLinkTap: _bindingLinks ? _openLink : null,
     );
   }
+
+  // Stable for the binding; only openable schemes reach the handler.
+  void _openLink(Uri uri) {
+    if (!mounted || !widget.enableLinks || !isOpenableLink(uri)) {
+      return;
+    }
+    unawaited(Future.sync(() => (widget.onLinkTap ?? openDocumentLink)(uri)));
+  }
+
+  // Stable for the binding; reads the builder of the current widget.
+  Widget? _buildPageOverlay(BuildContext context, DocumentPageOverlay page) =>
+      widget.pageOverlayBuilder?.call(context, page);
 
   String? _semanticValue(DocumentController controller) {
     final count = controller.pageCount;

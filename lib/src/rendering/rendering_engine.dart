@@ -14,6 +14,7 @@ import '../models/document_text.dart';
 import '../platform/platform.dart';
 import '../summary/document_summarizer.dart';
 import 'cancellation.dart';
+import 'docx/docx_adapter.dart';
 import 'pdf/pdf_adapter.dart';
 import 'renderer_adapter.dart';
 import 'source_loader.dart';
@@ -25,7 +26,10 @@ import 'source_loader.dart';
 class RenderingEngine {
   /// Creates an engine with [adapters] and [config].
   RenderingEngine({
-    List<RendererAdapter> adapters = const [PdfRendererAdapter()],
+    List<RendererAdapter> adapters = const [
+      PdfRendererAdapter(),
+      DocxRendererAdapter(),
+    ],
     DocumentRendererConfig config = const DocumentRendererConfig(),
     ThumbnailStore? diskCache,
   }) : _config = config,

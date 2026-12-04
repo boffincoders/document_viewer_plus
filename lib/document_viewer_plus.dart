@@ -1,4 +1,4 @@
-/// Flutter PDF viewer and PDF thumbnail generator.
+/// Flutter PDF and DOCX viewer and thumbnail generator.
 ///
 /// Display a document with [DocumentViewer], show a cached preview with
 /// [DocumentThumbnail], or render PNG thumbnails without a widget through
@@ -10,6 +10,7 @@
 /// import 'package:document_viewer_plus/document_viewer_plus.dart';
 ///
 /// DocumentViewer.file(path: '/documents/report.pdf');
+/// DocumentViewer.bytes(bytes: docxBytes, name: 'notes.docx');
 /// DocumentThumbnail.file(path: '/documents/report.pdf', width: 120, height: 160);
 /// ```
 library;
@@ -20,6 +21,8 @@ export 'src/models/document_exception.dart'
     show DocumentErrorCode, DocumentException;
 export 'src/models/document_format.dart' show DocumentFormat;
 export 'src/models/document_info.dart' show DocumentCapabilities, DocumentInfo;
+export 'src/models/document_overlay.dart'
+    show DocumentPageOverlay, DocumentPageOverlayBuilder;
 export 'src/models/document_renderer_config.dart' show DocumentRendererConfig;
 export 'src/models/document_source.dart'
     show
@@ -34,8 +37,14 @@ export 'src/summary/document_summarizer.dart'
 export 'src/summary/stop_words.dart' show englishStopWords;
 export 'src/widgets/default_states.dart'
     show DefaultDocumentError, DefaultDocumentLoading;
-export 'src/widgets/document_thumbnail.dart' show DocumentThumbnail;
+export 'src/widgets/document_links.dart' show DocumentLinkHandler;
+export 'src/widgets/document_thumbnail.dart'
+    show DocumentThumbnail, DocumentThumbnailBuilder;
 export 'src/widgets/document_toolbar.dart'
     show DocumentToolbar, DocumentToolbarOptions;
 export 'src/widgets/document_viewer.dart'
-    show DocumentErrorBuilder, DocumentLoadingBuilder, DocumentViewer;
+    show
+        DocumentErrorBuilder,
+        DocumentLoadingBuilder,
+        DocumentOverlayBuilder,
+        DocumentViewer;

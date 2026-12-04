@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/painting.dart' show Color;
 import 'package:path_provider/path_provider.dart';
 
 import '../cache/disk_cache.dart';
 import '../cache/thumbnail_store.dart';
 import '../models/document_exception.dart';
+import 'docx_surface.dart';
+import 'docx_surface_webview.dart';
 import 'download.dart';
 
 /// The name of the thumbnail folder inside the app's cache directory.
@@ -93,3 +96,22 @@ ThumbnailStore defaultThumbnailStore(int maxBytes) => DiskCache(
   },
   maxBytes: maxBytes,
 );
+
+/// All bytes of the file at [path].
+Future<Uint8List> readFileBytes(String path) async {
+  try {
+    return await File(path).readAsBytes();
+  } on FileSystemException catch (error) {
+    throw DocumentException(
+      DocumentErrorCode.fileNotFound,
+      'The file cannot be read.',
+      cause: error,
+    );
+  }
+}
+
+/// A page that runs the DOCX viewer; [visible] says whether it will be shown.
+DocxSurface createDocxSurface({
+  required Color background,
+  required bool visible,
+}) => WebViewDocxSurface(background: background, visible: visible);

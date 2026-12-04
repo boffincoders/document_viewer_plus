@@ -10,6 +10,28 @@ import '../rendering/rendering_engine.dart';
 import 'default_states.dart';
 import 'document_viewer.dart';
 
+/// Builds what a [DocumentThumbnail] shows once the page is rendered.
+///
+/// [image] is the default widget (the PNG fitted into the box); wrap it to
+/// decorate the thumbnail, or use [png] to show something else entirely.
+///
+/// ```dart
+/// DocumentThumbnail(
+///   source: source,
+///   width: 120,
+///   height: 160,
+///   thumbnailBuilder: (context, image, png) => DecoratedBox(
+///     decoration: BoxDecoration(border: Border.all()),
+///     child: image,
+///   ),
+/// )
+/// ```
+typedef DocumentThumbnailBuilder = Widget Function(
+  BuildContext context,
+  Widget image,
+  Uint8List png,
+);
+
 /// Shows a cached preview image of one page of a document.
 ///
 /// ```dart
@@ -34,6 +56,7 @@ class DocumentThumbnail extends StatefulWidget {
     this.pageIndex = 0,
     this.password,
     this.fit = BoxFit.contain,
+    this.thumbnailBuilder,
     this.loadingBuilder,
     this.errorBuilder,
     this.semanticLabel,
@@ -49,6 +72,7 @@ class DocumentThumbnail extends StatefulWidget {
     int pageIndex = 0,
     String? password,
     BoxFit fit = BoxFit.contain,
+    DocumentThumbnailBuilder? thumbnailBuilder,
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
@@ -60,6 +84,7 @@ class DocumentThumbnail extends StatefulWidget {
          pageIndex: pageIndex,
          password: password,
          fit: fit,
+         thumbnailBuilder: thumbnailBuilder,
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
@@ -75,6 +100,7 @@ class DocumentThumbnail extends StatefulWidget {
     int pageIndex = 0,
     String? password,
     BoxFit fit = BoxFit.contain,
+    DocumentThumbnailBuilder? thumbnailBuilder,
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
@@ -86,6 +112,7 @@ class DocumentThumbnail extends StatefulWidget {
          pageIndex: pageIndex,
          password: password,
          fit: fit,
+         thumbnailBuilder: thumbnailBuilder,
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
@@ -101,6 +128,7 @@ class DocumentThumbnail extends StatefulWidget {
     int pageIndex = 0,
     String? password,
     BoxFit fit = BoxFit.contain,
+    DocumentThumbnailBuilder? thumbnailBuilder,
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
@@ -112,6 +140,7 @@ class DocumentThumbnail extends StatefulWidget {
          pageIndex: pageIndex,
          password: password,
          fit: fit,
+         thumbnailBuilder: thumbnailBuilder,
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
@@ -134,6 +163,11 @@ class DocumentThumbnail extends StatefulWidget {
 
   /// How the image is inscribed into the box.
   final BoxFit fit;
+
+  /// Builds the rendered thumbnail from the default image and the PNG
+  /// bytes, or `null` to show the image as is. See
+  /// [DocumentThumbnailBuilder].
+  final DocumentThumbnailBuilder? thumbnailBuilder;
 
   /// Builds the loading state. Defaults to a small spinner.
   final DocumentLoadingBuilder? loadingBuilder;
@@ -235,7 +269,7 @@ class _DocumentThumbnailState extends State<DocumentThumbnail> {
     final error = _error;
     final Widget child;
     if (png != null) {
-      child = Image.memory(
+      final image = Image.memory(
         png,
         fit: widget.fit,
         width: widget.width,
@@ -243,6 +277,7 @@ class _DocumentThumbnailState extends State<DocumentThumbnail> {
         gaplessPlayback: true,
         excludeFromSemantics: true,
       );
+      child = widget.thumbnailBuilder?.call(context, image, png) ?? image;
     } else if (error != null) {
       child =
           widget.errorBuilder?.call(context, error) ??

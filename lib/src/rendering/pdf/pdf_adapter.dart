@@ -8,6 +8,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
 import '../../models/document_info.dart';
+import '../../models/document_overlay.dart';
 import '../../models/document_text.dart';
 import '../../platform/platform.dart';
 import '../cancellation.dart';
@@ -404,6 +405,36 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
     await _controller.ensureVisible(rect, margin: _matchMargin);
   }
 
+  // Links to other documents or apps go to the binding; links to a place in
+  // this document scroll there.
+  late final PdfLinkHandlerParams _linkHandler = PdfLinkHandlerParams(
+    onLinkTap: _onLinkTap,
+  );
+
+  void _onLinkTap(PdfLink link) {
+    final url = link.url;
+    final dest = link.dest;
+    if (url != null) {
+      widget.binding.onLinkTap?.call(url);
+    } else if (dest != null) {
+      unawaited(_controller.goToDest(dest));
+    }
+  }
+
+  // A stable tear-off, so PdfViewer params do not change between builds;
+  // the builder itself is read from the current binding.
+  List<Widget> _pageOverlays(
+    BuildContext context,
+    Rect pageRect,
+    PdfPage page,
+  ) {
+    final overlay = widget.binding.pageOverlayBuilder?.call(
+      context,
+      DocumentPageOverlay(pageIndex: page.pageNumber - 1, size: pageRect.size),
+    );
+    return overlay == null ? const [] : [Positioned.fill(child: overlay)];
+  }
+
   void _paintMatches(ui.Canvas canvas, Rect pageRect, PdfPage page) {
     final rects = _highlights[page.pageNumber - 1];
     if (rects == null) {
@@ -427,6 +458,9 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   @override
   Widget build(BuildContext context) {
     final background = widget.binding.backgroundColor;
+    final overlays = widget.binding.pageOverlayBuilder == null
+        ? null
+        : _pageOverlays;
     return PdfViewer(
       _ref,
       controller: _controller,
@@ -436,12 +470,16 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
               onViewerReady: _onViewerReady,
               onPageChanged: _onPageChanged,
               pagePaintCallbacks: _paintCallbacks,
+              pageOverlaysBuilder: overlays,
+              linkHandlerParams: _linkHandler,
             )
           : PdfViewerParams(
               backgroundColor: background,
               onViewerReady: _onViewerReady,
               onPageChanged: _onPageChanged,
               pagePaintCallbacks: _paintCallbacks,
+              pageOverlaysBuilder: overlays,
+              linkHandlerParams: _linkHandler,
             ),
     );
   }

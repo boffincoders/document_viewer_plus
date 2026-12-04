@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../models/document_exception.dart';
 import '../models/document_info.dart';
+import '../models/document_overlay.dart';
 import '../models/document_source.dart';
 import '../models/document_text.dart';
 import '../rendering/cancellation.dart';
@@ -510,6 +511,8 @@ ViewerBinding controllerBinding(
   Color? backgroundColor,
   Color? searchHighlightColor,
   Color? activeSearchHighlightColor,
+  DocumentPageOverlayBuilder? pageOverlayBuilder,
+  void Function(Uri uri)? onLinkTap,
 }) => ViewerBinding(
   initialPageIndex: controller._pageIndex,
   onAttach: controller._attach,
@@ -522,4 +525,6 @@ ViewerBinding controllerBinding(
   activeSearchHighlightColor:
       activeSearchHighlightColor ??
       ViewerBinding.defaultActiveSearchHighlightColor,
+  pageOverlayBuilder: pageOverlayBuilder,
+  onLinkTap: onLinkTap,
 );

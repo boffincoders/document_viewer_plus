@@ -15,6 +15,7 @@ const List<String> bundledDocuments = [
   'encrypted.pdf',
   'corrupt.pdf',
   'article.pdf',
+  'sample.docx',
 ];
 
 /// A gallery of thumbnails that opens each document in a full viewer.
@@ -78,17 +79,20 @@ Future<List<GalleryItem>> loadGallery() async {
     await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
     items.add(GalleryItem(name, DocumentSource.file(file.path)));
   }
-  final bytes = await rootBundle.load('assets/documents/sample.pdf');
-  items.add(
-    GalleryItem(
-      'sample.pdf (bytes)',
-      DocumentSource.bytes(
-        bytes.buffer.asUint8List(),
-        name: 'sample.pdf',
-        id: 'bundled-sample',
+  // In-memory sources, as an app gets them from a database or an API.
+  for (final name in ['sample.pdf', 'sample.docx']) {
+    final bytes = await rootBundle.load('assets/documents/$name');
+    items.add(
+      GalleryItem(
+        '$name (bytes)',
+        DocumentSource.bytes(
+          bytes.buffer.asUint8List(),
+          name: name,
+          id: 'bundled-bytes-$name',
+        ),
       ),
-    ),
-  );
+    );
+  }
   return items;
 }
 
@@ -204,6 +208,19 @@ class _GalleryTile extends StatelessWidget {
                   width: constraints.maxWidth,
                   height: constraints.maxHeight,
                   semanticLabel: 'First page of ${item.title}',
+                  // Decorates the rendered page; return any widget to
+                  // replace it.
+                  thumbnailBuilder: (context, image, png) => Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      image,
+                      Positioned(
+                        left: 6,
+                        bottom: 6,
+                        child: _FormatBadge(title: item.title),
+                      ),
+                    ],
+                  ),
                   errorBuilder: (context, error) => Center(
                     child: Padding(
                       padding: const EdgeInsets.all(8),
@@ -227,6 +244,37 @@ class _GalleryTile extends StatelessWidget {
   }
 }
 
+/// A small label with the document's format, drawn on its thumbnail.
+class _FormatBadge extends StatelessWidget {
+  const _FormatBadge({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final label = title.contains('.docx') ? 'DOCX' : 'PDF';
+    return DecoratedBox(
+      key: ValueKey('badge-$title'),
+      decoration: BoxDecoration(
+        color: scheme.primary,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: scheme.onPrimary,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A full-screen viewer: the package's toolbar (name, zoom, search,
 /// summary) on top and page navigation at the bottom.
 class ViewerPage extends StatefulWidget {
@@ -245,6 +293,7 @@ class ViewerPage extends StatefulWidget {
 
 class _ViewerPageState extends State<ViewerPage> {
   final DocumentController _controller = DocumentController();
+  bool _overlays = false;
 
   @override
   void dispose() {
@@ -264,6 +313,40 @@ class _ViewerPageState extends State<ViewerPage> {
           title: widget.title,
           summarySentences: 4,
         ),
+        // A stamp on every page; it moves and scales with the page.
+        pageOverlayBuilder: _overlays
+            ? (context, page) => Align(
+                alignment: Alignment.topRight,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(
+                    'PAGE ${page.pageIndex + 1}',
+                    key: ValueKey('page-overlay-${page.pageIndex}'),
+                    style: const TextStyle(
+                      color: Color(0x99C62828),
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 2,
+                    ),
+                  ),
+                ),
+              )
+            : null,
+        // One layer over the whole viewer, rebuilt as the controller changes.
+        overlayBuilder: _overlays
+            ? (context, controller) => Align(
+                alignment: Alignment.bottomRight,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Chip(
+                    key: const ValueKey('viewer-overlay'),
+                    label: Text(
+                      '${controller.info?.format.name.toUpperCase() ?? ''} '
+                      '· ${(100 * (controller.zoom ?? 1)).round()}%',
+                    ),
+                  ),
+                ),
+              )
+            : null,
         errorBuilder: (context, error) =>
             error.code == DocumentErrorCode.passwordRequired
             ? _PasswordPrompt(
@@ -307,6 +390,14 @@ class _ViewerPageState extends State<ViewerPage> {
                 Text(
                   count == null ? '–' : '${_controller.pageIndex + 1} / $count',
                   key: const ValueKey('page-indicator'),
+                ),
+                IconButton(
+                  key: const ValueKey('overlay-toggle'),
+                  tooltip: _overlays ? 'Hide overlays' : 'Show overlays',
+                  isSelected: _overlays,
+                  icon: const Icon(Icons.layers_outlined),
+                  selectedIcon: const Icon(Icons.layers),
+                  onPressed: () => setState(() => _overlays = !_overlays),
                 ),
                 IconButton(
                   key: const ValueKey('next-page'),

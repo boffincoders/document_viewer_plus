@@ -1,7 +1,7 @@
 /// Why a document could not be loaded or rendered.
 enum DocumentErrorCode {
   /// The format is not recognised, or recognised but not supported yet
-  /// (for example DOCX in 0.1.x).
+  /// on this platform.
   unsupportedFormat,
 
   /// The file does not exist or cannot be read.

@@ -114,7 +114,7 @@ abstract final class DocumentRenderer {
   ///
   /// ```dart
   /// DocumentRenderer.isSupported(DocumentFormat.pdf); // true
-  /// DocumentRenderer.isSupported(DocumentFormat.docx); // false in 0.1.x
+  /// DocumentRenderer.isSupported(DocumentFormat.docx); // true from 0.2.0
   /// ```
   static bool isSupported(DocumentFormat format) =>
       RenderingEngine.instance.adapterFor(format) != null;

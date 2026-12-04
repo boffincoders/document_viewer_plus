@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<title>document_viewer_plus DOCX viewer</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; -webkit-text-size-adjust: 100%; }
+  #styles { display: none; }
+  .docx-wrapper { background: transparent !important; padding: 16px 0 !important; }
+  .docx-wrapper > section.docx { margin: 0 auto 16px !important; box-shadow: 0 1px 4px rgb(0 0 0 / 25%); }
+  a { cursor: default; }
+  a.dvp-link { cursor: pointer; }
+</style>
+<style id="dvp-highlight-style"></style>
+<script src="jszip.min.js"></script>
+<script src="docx-preview.min.js"></script>
+<script src="html2canvas.min.js"></script>
+<script src="viewer.js"></script>
+</head>
+<body><div id="styles"></div><div id="body"></div></body>
+</html>

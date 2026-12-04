@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
+import 'package:flutter/painting.dart' show Color;
 import 'package:web/web.dart' as web;
 
 import '../cache/thumbnail_store.dart';
 import '../models/document_exception.dart';
+import 'docx_surface.dart';
+import 'docx_surface_web.dart';
 import 'download.dart';
 
 /// Whether local file paths can be read on this platform.
@@ -24,6 +27,9 @@ Future<({int size, String cacheKey})> statFile(String path) async =>
 /// Local files cannot be read on the web.
 Future<Uint8List> readFileHeader(String path, int length) async =>
     throw _noFiles;
+
+/// Local files are not available on the web.
+Future<Uint8List> readFileBytes(String path) async => throw _noFiles;
 
 /// Downloads [uri] with [headers] into memory within [limits], using the
 /// browser's fetch API. The server must allow the page's origin (CORS).
@@ -81,3 +87,9 @@ bool isFileSystemError(Object error) => false;
 /// The web has no persistent thumbnail store; the memory cache is used.
 ThumbnailStore defaultThumbnailStore(int maxBytes) =>
     NoThumbnailStore(maxBytes: maxBytes);
+
+/// A page that runs the DOCX viewer; [visible] says whether it will be shown.
+DocxSurface createDocxSurface({
+  required Color background,
+  required bool visible,
+}) => IframeDocxSurface(background: background, visible: visible);

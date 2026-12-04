@@ -61,6 +61,8 @@ void main() {
     );
     expect(find.text('Locked'), findsOneWidget);
     await pumpUntil(tester, find.text('The file is damaged or invalid.'));
+    // thumbnailBuilder decorates rendered thumbnails with a format badge.
+    expect(find.byKey(const ValueKey('badge-sample.pdf')), findsOneWidget);
   });
 
   testWidgets('thumbnails are generated and cached', (tester) async {
@@ -190,5 +192,75 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(last);
     await pumpUntil(tester, find.text('3 / 3'));
+  });
+
+  testWidgets('PDF page and viewer overlays', (tester) async {
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await openTile(tester, 'sample.pdf');
+    await pumpUntil(tester, find.text('1 / 3'));
+    await settleRoute(tester);
+    expect(find.byKey(const ValueKey('viewer-overlay')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('overlay-toggle')));
+    await pumpUntil(tester, find.byKey(const ValueKey('page-overlay-0')));
+    await pumpUntil(tester, find.byKey(const ValueKey('viewer-overlay')));
+    expect(find.textContaining('PDF ·'), findsOneWidget);
+  });
+
+  testWidgets('DOCX renders thumbnails, page count and text', (tester) async {
+    final items = await loadGallery();
+    for (final title in ['sample.docx', 'sample.docx (bytes)']) {
+      final source = items.firstWhere((item) => item.title == title).source;
+      final info = await DocumentRenderer.inspect(source);
+      expect(info.format, DocumentFormat.docx, reason: title);
+      expect(info.pageCount, 2, reason: title);
+      final png = await DocumentRenderer.thumbnail(source: source);
+      expect(png.sublist(0, 4), [137, 80, 78, 71], reason: title);
+      final text = await DocumentRenderer.extractText(source);
+      expect(text.pages.first, contains('Quarterly Field Report'));
+      expect(text.pages.last, contains('Second page'));
+    }
+  });
+
+  testWidgets('DOCX viewer pages, search and overlays', (tester) async {
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await openTile(tester, 'sample.docx');
+    await pumpUntil(
+      tester,
+      find.text('1 / 2'),
+      timeout: const Duration(seconds: 60),
+    );
+    await settleRoute(tester);
+
+    await tester.tap(find.byKey(const ValueKey('next-page')));
+    await pumpUntil(tester, find.text('2 / 2'));
+    await tester.tap(find.byKey(const ValueKey('previous-page')));
+    await pumpUntil(tester, find.text('1 / 2'));
+
+    await tester.tap(find.byKey(DocumentToolbar.searchButtonKey));
+    await pumpUntil(tester, find.byKey(DocumentToolbar.searchFieldKey));
+    await tester.enterText(find.byKey(DocumentToolbar.searchFieldKey), 'page');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await pumpUntil(tester, find.textContaining(RegExp(r'^1 of \d+$')));
+    await tester.tap(find.byKey(DocumentToolbar.searchButtonKey));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byTooltip('Zoom in'));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.byKey(const ValueKey('overlay-toggle')));
+    await pumpUntil(tester, find.byKey(const ValueKey('viewer-overlay')));
+    expect(find.textContaining('DOCX ·'), findsOneWidget);
+    await pumpUntil(tester, find.byKey(const ValueKey('page-overlay-0')));
+
+    await goBack(tester);
+    // Let the gallery finish its return transition so the tap lands.
+    await pumpUntil(tester, find.text('Documents'));
+    await settleRoute(tester);
+    await openTile(tester, 'sample.docx (bytes)');
+    await pumpUntil(
+      tester,
+      find.text('1 / 2'),
+      timeout: const Duration(seconds: 60),
+    );
   });
 }

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../models/document_format.dart';
 import '../models/document_info.dart';
+import '../models/document_overlay.dart';
 import '../models/document_text.dart';
 import 'cancellation.dart';
 import 'source_loader.dart';
@@ -90,6 +91,8 @@ class ViewerBinding {
     this.backgroundColor,
     this.searchHighlightColor = defaultSearchHighlightColor,
     this.activeSearchHighlightColor = defaultActiveSearchHighlightColor,
+    this.pageOverlayBuilder,
+    this.onLinkTap,
   });
 
   /// The default color of search matches: translucent yellow.
@@ -121,6 +124,13 @@ class ViewerBinding {
 
   /// The color painted over the current search match.
   final Color activeSearchHighlightColor;
+
+  /// Builds a widget over each page, or `null` for no page overlays.
+  final DocumentPageOverlayBuilder? pageOverlayBuilder;
+
+  /// Called when the user taps a link to another document or app, or `null`
+  /// when such links are disabled. Links inside the document still work.
+  final void Function(Uri uri)? onLinkTap;
 }
 
 /// The largest size with the aspect ratio of [page] that fits inside

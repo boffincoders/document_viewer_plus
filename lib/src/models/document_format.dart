@@ -10,7 +10,8 @@ enum DocumentFormat {
 
   /// Office Open XML word processing document (`.docx`).
   ///
-  /// Rendering DOCX is planned for a later release.
+  /// Rendered in a local page without network access (WebView on Android
+  /// and iOS, iframe on the web); layout fidelity depends on the document.
   docx,
 
   /// A format the package does not recognise.

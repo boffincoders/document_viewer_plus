@@ -1,7 +1,7 @@
 name: document_viewer_plus
 description: >-
-  Flutter PDF viewer and PDF thumbnail generator for Android, iOS and web,
-  with text search, on-device summaries, zoom, caching and typed errors.
+  Flutter PDF and DOCX viewer and thumbnail generator for Android, iOS and
+  web, with text search, on-device summaries, overlays, links and caching.
 version: 0.1.0
 repository: https://github.com/boffincoders/document_viewer_plus
 issue_tracker: https://github.com/boffincoders/document_viewer_plus/issues
@@ -28,7 +28,7 @@ topics:
   - pdf-viewer
   - document-viewer
   - thumbnail
-  - file-preview
+  - docx
 
 environment:
   sdk: ">=3.14.0 <4.0.0"
@@ -39,11 +39,17 @@ dependencies:
     sdk: flutter
   path_provider: ^2.1.6
   crypto: ^3.0.8
-  material_ui: ^1.11.1
+  material_ui: ^1.12.0
   pdfrx: ^3.2.0
   web: ^1.1.2
+  webview_flutter: ^4.14.1
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    - assets/docx/

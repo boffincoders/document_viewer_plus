@@ -451,4 +451,93 @@ void main() {
       expect(controller.searchQuery, isNull);
     });
   });
+
+  group('overlays and links', () {
+    testWidgets('overlayBuilder draws over the viewer and rebuilds', (
+      tester,
+    ) async {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          DocumentViewer.bytes(
+            bytes: _pdf,
+            name: 'sample.pdf',
+            controller: controller,
+            overlayBuilder: (context, controller) => Text(
+              'state ${controller.state.name} '
+              'page ${controller.pageIndex + 1}',
+            ),
+          ),
+        ),
+      );
+      expect(find.text('state loading page 1'), findsOneWidget);
+      await tester.pump();
+      expect(find.text('state ready page 1'), findsOneWidget);
+      adapter.documents.single.viewer!.scrollTo(2);
+      await tester.pump();
+      expect(find.text('state ready page 3'), findsOneWidget);
+    });
+
+    testWidgets('pageOverlayBuilder reaches the adapter and updates', (
+      tester,
+    ) async {
+      Widget viewer(String label) => _host(
+        DocumentViewer.bytes(
+          bytes: _pdf,
+          name: 'sample.pdf',
+          pageOverlayBuilder: (context, page) =>
+              Text('$label ${page.pageIndex} ${page.size.width.round()}'),
+        ),
+      );
+      await tester.pumpWidget(viewer('stamp'));
+      await tester.pump();
+      expect(find.text('stamp 0 100'), findsOneWidget);
+      final state = adapter.documents.single.viewer!;
+      // A new closure keeps the same binding, so the viewer stays attached.
+      await tester.pumpWidget(viewer('draft'));
+      expect(find.text('draft 0 100'), findsOneWidget);
+      expect(identical(adapter.documents.single.viewer, state), isTrue);
+      expect(state.calls, isEmpty);
+      expect(
+        const DocumentPageOverlay(pageIndex: 0, size: Size(1, 2)),
+        const DocumentPageOverlay(pageIndex: 0, size: Size(1, 2)),
+      );
+      expect(
+        const DocumentPageOverlay(pageIndex: 1, size: Size(1, 2)).toString(),
+        contains('page 1'),
+      );
+    });
+
+    testWidgets('links reach onLinkTap when openable and enabled', (
+      tester,
+    ) async {
+      final tapped = <Uri>[];
+      Widget viewer({required bool enabled}) => _host(
+        DocumentViewer.bytes(
+          bytes: _pdf,
+          name: 'sample.pdf',
+          enableLinks: enabled,
+          onLinkTap: tapped.add,
+        ),
+      );
+      await tester.pumpWidget(viewer(enabled: true));
+      await tester.pump();
+      final state = adapter.documents.single.viewer!
+        ..tapLink(Uri.parse('https://example.com/'))
+        ..tapLink(Uri.parse('javascript:alert(1)'))
+        ..tapLink(Uri.parse('file:///etc/hosts'))
+        ..tapLink(Uri.parse('tel:+15550100'));
+      expect(tapped, [
+        Uri.parse('https://example.com/'),
+        Uri.parse('tel:+15550100'),
+      ]);
+      await tester.pumpWidget(viewer(enabled: false));
+      state.tapLink(Uri.parse('https://example.com/b'));
+      adapter.documents.single.viewer!.tapLink(
+        Uri.parse('https://example.com/c'),
+      );
+      expect(tapped, hasLength(2));
+    });
+  });
 }
