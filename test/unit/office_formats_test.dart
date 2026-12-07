@@ -136,6 +136,33 @@ void main() {
     expect(deck.slides.first.backgroundImage, isNull);
   });
 
+  test('XLSX reads fonts, fills and alignment from cell styles', () {
+    final [heading, plain, unknown] = XlsxWorkbook.parse(styledXlsx())
+        .sheets
+        .single
+        .rows
+        .single;
+    expect(heading.text, 'Heading');
+    expect(heading.style.bold, isTrue);
+    expect(heading.style.italic, isTrue);
+    expect(heading.style.underline, isTrue);
+    expect(heading.style.color, const Color(0xFF4F81BD));
+    expect(heading.style.fill, const Color(0xFFFFFF00));
+    expect(heading.style.align, TextAlign.center);
+    expect(plain.style.bold, isFalse);
+    expect(plain.style.fill, isNull);
+    expect(plain.style.color, const Color(0xFF000000));
+    expect(unknown.style, same(XlsxCellStyle.plain));
+  });
+
+  test('XLSX without a styles part uses plain cells', () {
+    final book = XlsxWorkbook.parse(fixtureBytes('sample.xlsx'));
+    expect(
+      book.sheets.first.rows.expand((row) => row).map((cell) => cell.style),
+      everyElement(same(XlsxCellStyle.plain)),
+    );
+  });
+
   test('XLSX cached formulas, strings and links', () {
     final book = XlsxWorkbook.parse(fixtureBytes('sample.xlsx'));
     expect(book.sheets.map((sheet) => sheet.name), ['Budget', 'Notes']);

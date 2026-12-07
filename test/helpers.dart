@@ -526,3 +526,55 @@ Uint8List themedPptx() {
     ('ppt/media/background.png', fakePng),
   ]);
 }
+
+/// An XLSX with one sheet whose header cell (A1) uses a bold, italic,
+/// underlined font in the theme's `accent1` color (#4F81BD) on a solid
+/// yellow fill, centered; B1 uses the plain style and C1 an unknown one.
+Uint8List styledXlsx() {
+  const styles =
+      '<styleSheet><fonts count="2"><font><sz val="11"/><color theme="1"/>'
+      '</font><font><b/><i/><u/><color theme="4"/></font></fonts>'
+      '<fills count="3"><fill><patternFill patternType="none"/></fill>'
+      '<fill><patternFill patternType="gray125"/></fill>'
+      '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/>'
+      '<bgColor indexed="64"/></patternFill></fill></fills>'
+      '<cellStyleXfs count="1"><xf fontId="1" fillId="2"/></cellStyleXfs>'
+      '<cellXfs count="2"><xf fontId="0" fillId="0"/>'
+      '<xf fontId="1" fillId="2" applyFont="1"><alignment '
+      'horizontal="center"/></xf></cellXfs></styleSheet>';
+  const theme =
+      '<a:theme $_drawingNs><a:themeElements><a:clrScheme name="t">'
+      '<a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>'
+      '<a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>'
+      '<a:dk2><a:srgbClr val="1F497D"/></a:dk2>'
+      '<a:lt2><a:srgbClr val="EEECE1"/></a:lt2>'
+      '<a:accent1><a:srgbClr val="4F81BD"/></a:accent1>'
+      '</a:clrScheme></a:themeElements></a:theme>';
+  const sheet =
+      '<worksheet><sheetData><row r="1">'
+      '<c r="A1" s="1" t="inlineStr"><is><t>Heading</t></is></c>'
+      '<c r="B1" s="0"><v>2</v></c><c r="C1" s="9"><v>3</v></c>'
+      '</row></sheetData></worksheet>';
+  return zipStored([
+    (
+      'xl/workbook.xml',
+      utf8.encode(
+        '<workbook><sheets><sheet name="Styled" r:id="rId1"/></sheets>'
+        '</workbook>',
+      ),
+    ),
+    (
+      'xl/_rels/workbook.xml.rels',
+      utf8.encode(
+        _relationships({
+          'rId1': 'worksheets/sheet1.xml',
+          'rId2': 'styles.xml',
+          'rId3': 'theme/theme1.xml',
+        }),
+      ),
+    ),
+    ('xl/worksheets/sheet1.xml', utf8.encode(sheet)),
+    ('xl/styles.xml', utf8.encode(styles)),
+    ('xl/theme/theme1.xml', utf8.encode(theme)),
+  ]);
+}

@@ -175,6 +175,28 @@ void main() {
     );
   });
 
+  testWidgets('XLSX draws bold, colored and filled cells', (tester) async {
+    await tester.pumpWidget(
+      _host(DocumentViewer.bytes(bytes: styledXlsx(), name: 'styled.xlsx')),
+    );
+    final heading = find.text('Heading');
+    await _until(tester, heading);
+    final text = tester.widget<Text>(heading);
+    expect(text.style?.fontWeight, FontWeight.w700);
+    expect(text.style?.fontStyle, FontStyle.italic);
+    expect(text.style?.decoration, TextDecoration.underline);
+    expect(text.style?.color, const Color(0xFF4F81BD));
+    final box = tester.widget<Container>(
+      find.ancestor(of: heading, matching: find.byType(Container)).first,
+    );
+    expect(box.alignment, Alignment.center);
+    expect((box.decoration! as BoxDecoration).color, const Color(0xFFFFFF00));
+    expect(
+      tester.widget<Text>(find.text('2')).style?.fontWeight,
+      FontWeight.w400,
+    );
+  });
+
   testWidgets('DOC pages the extracted text and highlights a match', (
     tester,
   ) async {

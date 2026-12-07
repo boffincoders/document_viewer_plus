@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui';
 
 import '../../models/document_exception.dart';
 import '../../widgets/document_links.dart';
@@ -19,6 +20,45 @@ const int xlsxMaxCells = 200000;
 /// The most significant digits shown for a number, as in Excel.
 const int xlsxSignificantDigits = 15;
 
+/// How a cell is drawn: its font and fill from the workbook's cell styles.
+class XlsxCellStyle {
+  /// Creates a style.
+  ///
+  /// ```dart
+  /// const heading = XlsxCellStyle(bold: true, fill: Color(0xFFDDEBF7));
+  /// ```
+  const XlsxCellStyle({
+    this.bold = false,
+    this.italic = false,
+    this.underline = false,
+    this.color,
+    this.fill,
+    this.align,
+  });
+
+  /// Whether the text is bold.
+  final bool bold;
+
+  /// Whether the text is italic.
+  final bool italic;
+
+  /// Whether the text is underlined.
+  final bool underline;
+
+  /// The text color, or null for the viewer's default.
+  final Color? color;
+
+  /// A solid background, or null for none.
+  final Color? fill;
+
+  /// The horizontal alignment the cell sets, or null for none, which the
+  /// viewer draws on the left.
+  final TextAlign? align;
+
+  /// A cell with no formatting.
+  static const XlsxCellStyle plain = XlsxCellStyle();
+}
+
 /// A cell in a worksheet.
 class XlsxCell {
   /// Creates a cell whose text occupies [start, end) in the sheet text.
@@ -27,6 +67,7 @@ class XlsxCell {
     required this.start,
     required this.end,
     this.link,
+    this.style = XlsxCellStyle.plain,
   });
 
   /// The displayed value. Formulas use the cached result stored in the file.
@@ -40,6 +81,9 @@ class XlsxCell {
 
   /// An external link, when the cell has one that can be opened.
   final Uri? link;
+
+  /// The cell's font and fill.
+  final XlsxCellStyle style;
 
   /// An empty cell.
   static const XlsxCell empty = XlsxCell(text: '', start: 0, end: 0);
@@ -88,6 +132,12 @@ class XlsxWorkbook {
       _text(parts, 'xl/_rels/workbook.xml.rels'),
     );
     final shared = _sharedStrings(_text(parts, 'xl/sharedStrings.xml'));
+    final styles = _cellStyles(
+      _text(parts, _related(rels, 'styles') ?? 'xl/styles.xml'),
+      _themeColors(
+        _text(parts, _related(rels, 'theme') ?? 'xl/theme/theme1.xml'),
+      ),
+    );
     final sheets = <XlsxSheet>[];
     var cells = 0;
     for (final event in parseXml(workbook ?? '')) {
@@ -111,6 +161,7 @@ class XlsxWorkbook {
         xml,
         shared,
         links,
+        styles,
       );
       cells += sheet.rows.fold<int>(0, (sum, row) => sum + row.length);
       if (cells > xlsxMaxCells) {
@@ -133,12 +184,15 @@ XlsxSheet _sheet(
   String xml,
   List<String> shared,
   Map<String, Uri> links,
+  List<XlsxCellStyle> styles,
 ) {
-  final grid = <List<String>>[];
+  // Each cell is its text and its index into [styles].
+  final grid = <List<(String, int)>>[];
   var rowIndex = -1;
   var column = 0;
   String? ref;
   String? type;
+  var styleIndex = 0;
   var inValue = false;
   var inInline = false;
   var inText = false;
@@ -173,9 +227,9 @@ XlsxSheet _sheet(
     ensureRow(row);
     final rowCells = grid[row];
     while (rowCells.length <= col) {
-      rowCells.add('');
+      rowCells.add(('', 0));
     }
-    rowCells[col] = _cellValue(type, value.toString(), shared);
+    rowCells[col] = (_cellValue(type, value.toString(), shared), styleIndex);
     column = col + 1;
     value.clear();
     ref = null;
@@ -193,6 +247,7 @@ XlsxSheet _sheet(
           case 'c':
             ref = attributes['r'];
             type = attributes['t'];
+            styleIndex = int.tryParse(attributes['s'] ?? '') ?? 0;
             value.clear();
             if (closed) {
               commit();
@@ -224,20 +279,21 @@ XlsxSheet _sheet(
         }
     }
   }
-  return _withOffsets(name, grid, links);
+  return _withOffsets(name, grid, links, styles);
 }
 
 XlsxSheet _withOffsets(
   String name,
-  List<List<String>> grid,
+  List<List<(String, int)>> grid,
   Map<String, Uri> links,
+  List<XlsxCellStyle> styles,
 ) {
   final rows = <List<XlsxCell>>[];
   final buffer = StringBuffer();
   for (var row = 0; row < grid.length; row++) {
     final cells = <XlsxCell>[];
     for (var column = 0; column < grid[row].length; column++) {
-      final text = grid[row][column];
+      final (text, styleIndex) = grid[row][column];
       final start = buffer.length;
       buffer.write(text);
       cells.add(
@@ -246,6 +302,9 @@ XlsxSheet _withOffsets(
           start: start,
           end: buffer.length,
           link: links['${_columnName(column)}${row + 1}'],
+          style: styleIndex >= 0 && styleIndex < styles.length
+              ? styles[styleIndex]
+              : XlsxCellStyle.plain,
         ),
       );
       if (column + 1 < grid[row].length) {
@@ -438,3 +497,169 @@ const DocumentException _tooLarge = DocumentException(
   DocumentErrorCode.tooLarge,
   'The workbook expands beyond the size limit.',
 );
+
+/// The cell styles (`cellXfs`) of a styles part, by index.
+List<XlsxCellStyle> _cellStyles(String? xml, Map<int, Color> theme) {
+  if (xml == null) {
+    return const [];
+  }
+  final fonts = <_Font>[];
+  final fills = <Color?>[];
+  final formats = <(int, int, TextAlign?)>[];
+  String? section;
+  var inPattern = false;
+  var solid = false;
+  for (final event in parseXml(xml)) {
+    switch (event) {
+      case XmlStart(:final name, :final attributes, :final closed):
+        switch (name) {
+          case 'fonts' || 'fills' || 'cellXfs' || 'cellStyleXfs' || 'dxfs':
+            section = closed ? null : name;
+          case 'font' when section == 'fonts':
+            fonts.add(_Font());
+          case 'b' || 'i' when section == 'fonts' && fonts.isNotEmpty:
+            final on = !_off(attributes['val']);
+            if (name == 'b') {
+              fonts.last.bold = on;
+            } else {
+              fonts.last.italic = on;
+            }
+          case 'u' when section == 'fonts' && fonts.isNotEmpty:
+            fonts.last.underline = attributes['val'] != 'none';
+          case 'color' when section == 'fonts' && fonts.isNotEmpty:
+            fonts.last.color = _cellColor(attributes, theme);
+          case 'fill' when section == 'fills':
+            fills.add(null);
+          case 'patternFill' when section == 'fills':
+            solid = attributes['patternType'] == 'solid';
+            inPattern = !closed;
+          case 'fgColor' when inPattern && solid && fills.isNotEmpty:
+            fills.last = _cellColor(attributes, theme);
+          case 'xf' when section == 'cellXfs':
+            formats.add((
+              int.tryParse(attributes['fontId'] ?? '') ?? 0,
+              int.tryParse(attributes['fillId'] ?? '') ?? 0,
+              null,
+            ));
+          case 'alignment' when section == 'cellXfs' && formats.isNotEmpty:
+            final (font, fill, _) = formats.last;
+            formats.last = (font, fill, _horizontal(attributes['horizontal']));
+        }
+      case XmlEnd(:final name):
+        if (name == section) {
+          section = null;
+        } else if (name == 'patternFill') {
+          inPattern = false;
+        }
+      case XmlText():
+        break;
+    }
+  }
+  return [
+    for (final (font, fill, align) in formats)
+      XlsxCellStyle(
+        bold: font < fonts.length && fonts[font].bold,
+        italic: font < fonts.length && fonts[font].italic,
+        underline: font < fonts.length && fonts[font].underline,
+        color: font < fonts.length ? fonts[font].color : null,
+        fill: fill < fills.length ? fills[fill] : null,
+        align: align,
+      ),
+  ];
+}
+
+final class _Font {
+  bool bold = false;
+  bool italic = false;
+  bool underline = false;
+  Color? color;
+}
+
+bool _off(String? value) => value == '0' || value == 'false';
+
+TextAlign? _horizontal(String? value) => switch (value) {
+  'left' => TextAlign.left,
+  'center' || 'centerContinuous' => TextAlign.center,
+  'right' => TextAlign.right,
+  'justify' || 'distributed' => TextAlign.justify,
+  _ => null,
+};
+
+/// A color given as `rgb` (ARGB hex) or a `theme` index. Tints and the
+/// legacy `indexed` palette are not applied.
+Color? _cellColor(Map<String, String> attributes, Map<int, Color> theme) {
+  final rgb = attributes['rgb'];
+  if (rgb != null) {
+    final value = int.tryParse(rgb, radix: 16);
+    return value == null || (rgb.length != 6 && rgb.length != 8)
+        ? null
+        : Color(_opaque | value);
+  }
+  final index = int.tryParse(attributes['theme'] ?? '');
+  return index == null ? null : theme[index];
+}
+
+const int _opaque = 0xFF000000;
+
+/// Excel numbers theme colors light first: `lt1`, `dk1`, `lt2`, `dk2`,
+/// then the accents and links.
+const List<String> _themeOrder = [
+  'lt1',
+  'dk1',
+  'lt2',
+  'dk2',
+  'accent1',
+  'accent2',
+  'accent3',
+  'accent4',
+  'accent5',
+  'accent6',
+  'hlink',
+  'folHlink',
+];
+
+/// The theme colors of a theme part, by the index cell styles use.
+Map<int, Color> _themeColors(String? xml) {
+  final colors = <int, Color>{};
+  if (xml == null) {
+    return colors;
+  }
+  String? slot;
+  for (final event in parseXml(xml)) {
+    switch (event) {
+      case XmlStart(:final name, :final attributes):
+        final index = _themeOrder.indexOf(name);
+        if (index >= 0) {
+          slot = name;
+        } else if (slot != null && (name == 'srgbClr' || name == 'sysClr')) {
+          final hex = attributes[name == 'sysClr' ? 'lastClr' : 'val'];
+          final value = int.tryParse(hex ?? '', radix: 16);
+          if (value != null && hex!.length == 6) {
+            colors.putIfAbsent(
+              _themeOrder.indexOf(slot),
+              () => Color(_opaque | value),
+            );
+          }
+          slot = null;
+        }
+      case XmlEnd(:final name):
+        if (name == slot) {
+          slot = null;
+        }
+      case XmlText():
+        break;
+    }
+  }
+  return colors;
+}
+
+/// The target, from the workbook, of the first relationship mentioning
+/// [kind].
+String? _related(Map<String, String> rels, String kind) {
+  for (final target in rels.values) {
+    if (!target.contains('://') && target.contains(kind)) {
+      return resolveZipTarget('xl/workbook.xml', target);
+    }
+  }
+  return null;
+}

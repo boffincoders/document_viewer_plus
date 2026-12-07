@@ -432,6 +432,9 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   and scaled with the group; rotation and flips are not applied.
 - XLSX shows the cached value of a formula, not a recalculated result. Dates
   may appear as the serial number Excel stored. One worksheet is one page.
+  Bold, italic, underline, font colors, solid fills and horizontal alignment
+  are drawn; number formats, borders, merged cells, column widths and color
+  tints are not.
 - DOC (Word 97-2003) shows extracted text. A page is a stored page break, or
   40 lines when a page is longer than that. Images, tables and the printed
   layout are not reproduced. Word 6 and older are not supported.

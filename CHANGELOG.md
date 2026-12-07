@@ -10,6 +10,9 @@ All notable changes to this package are documented here. This project follows
   no longer overlap. Theme colors are resolved, backgrounds (colors and
   pictures) and the master's own shapes are drawn, text keeps its vertical
   anchor and insets, and line breaks inside a paragraph are kept.
+- Excel: cells show bold, italic and underlined text, font colors, solid
+  fills and horizontal alignment from the workbook's cell styles.
+
 ## 0.3.0
 
 - PowerPoint (`.pptx`): one page per slide, with text, solid fills, pictures

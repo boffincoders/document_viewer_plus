@@ -103,12 +103,25 @@ class XlsxOpenedDocument implements OpenedDocument {
             cellWidth - 2,
             cellHeight - 2,
           );
-          canvas.drawRect(rect, ui.Paint()..color = const ui.Color(0xFFF4F4F4));
-          final text =
+          final cell =
               row < sheet.rows.length && column < sheet.rows[row].length
-              ? sheet.rows[row][column].text
-              : '';
-          paintOfficeText(canvas, text, rect.deflate(3), fontSize: 10);
+              ? sheet.rows[row][column]
+              : XlsxCell.empty;
+          final style = cell.style;
+          canvas.drawRect(
+            rect,
+            ui.Paint()..color = style.fill ?? const ui.Color(0xFFF4F4F4),
+          );
+          paintOfficeText(
+            canvas,
+            cell.text,
+            rect.deflate(3),
+            fontSize: 10,
+            color: _textColor(cell),
+            bold: style.bold,
+            italic: style.italic,
+            textAlign: style.align ?? ui.TextAlign.left,
+          );
         }
       }
     });
@@ -370,6 +383,7 @@ class _SheetPageState extends State<_SheetPage> {
     final details = widget.details;
     final zoom = details.zoom;
     final cell = widget.sheet.rows[row][column];
+    final style = cell.style;
     final hit =
         !current &&
         officeHit(details.matches, details.index, cell.start, cell.end);
@@ -379,26 +393,33 @@ class _SheetPageState extends State<_SheetPage> {
           : hit
           ? const ValueKey('office-hit')
           : null,
-      alignment: Alignment.centerLeft,
+      alignment: switch (style.align) {
+        TextAlign.center => Alignment.center,
+        TextAlign.right => Alignment.centerRight,
+        _ => Alignment.centerLeft,
+      },
       padding: EdgeInsets.symmetric(horizontal: 4 * zoom),
       decoration: BoxDecoration(
         color: current
             ? details.activeHighlightColor
             : hit
             ? details.highlightColor
-            : null,
+            : style.fill,
         border: Border.all(color: const Color(0xFFE0E0E0)),
       ),
       child: Text(
         cell.text,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
+        textAlign: style.align,
         style: TextStyle(
           fontSize: _cellFont * zoom,
-          color: cell.link == null
-              ? const Color(0xFF222222)
-              : const Color(0xFF0563C1),
-          decoration: cell.link == null ? null : TextDecoration.underline,
+          color: _textColor(cell),
+          fontWeight: style.bold ? FontWeight.w700 : FontWeight.w400,
+          fontStyle: style.italic ? FontStyle.italic : FontStyle.normal,
+          decoration: cell.link != null || style.underline
+              ? TextDecoration.underline
+              : null,
         ),
       ),
     );
@@ -415,6 +436,14 @@ class _SheetPageState extends State<_SheetPage> {
     );
   }
 }
+
+/// A link's blue, otherwise the cell's own color or the default.
+Color _textColor(XlsxCell cell) =>
+    cell.link != null ? _linkColor : cell.style.color ?? _defaultTextColor;
+
+const Color _linkColor = Color(0xFF0563C1);
+
+const Color _defaultTextColor = Color(0xFF222222);
 
 Future<Uint8List> _bytes(LoadedDocument document) => switch (document) {
   LoadedBytes(:final bytes) => Future.value(bytes),
