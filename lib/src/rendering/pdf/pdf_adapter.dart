@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -26,6 +27,9 @@ const DocumentCapabilities pdfCapabilities = DocumentCapabilities(
 
 /// Opaque white, the background thumbnails are rendered on.
 const int _white = 0xFFFFFFFF;
+
+/// The PDF viewer's background when the app sets none: pdfrx's own grey.
+const Color pdfViewerBackground = Color(0xFF9E9E9E);
 
 /// Renders PDF documents with pdfrx (PDFium).
 class PdfRendererAdapter implements RendererAdapter {
@@ -265,6 +269,22 @@ class PdfOpenedDocument implements OpenedDocument {
 }
 
 /// Space kept around a search match scrolled into view, in document points.
+/// pdfrx's own zoom limits unless the app set [ViewerBinding.minZoom] or
+/// [ViewerBinding.maxZoom]. Without a minimum the page may shrink only until
+/// it fits the viewer.
+PdfViewerSizeDelegateProvider? pdfSizeDelegate(ViewerBinding binding) {
+  final min = binding.minZoom;
+  final max = binding.maxZoom;
+  if (min == null && max == null) {
+    return null;
+  }
+  return PdfViewerSizeDelegateProviderLegacy(
+    minScale: min,
+    maxScale: max == null || min == null ? max : math.max(max, min),
+    useAlternativeFitScaleAsMinScale: min == null,
+  );
+}
+
 const double _matchMargin = 48;
 
 class _PdfDocumentView extends StatefulWidget {
@@ -465,22 +485,15 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
       _ref,
       controller: _controller,
       initialPageNumber: widget.binding.initialPageIndex + 1,
-      params: background == null
-          ? PdfViewerParams(
-              onViewerReady: _onViewerReady,
-              onPageChanged: _onPageChanged,
-              pagePaintCallbacks: _paintCallbacks,
-              pageOverlaysBuilder: overlays,
-              linkHandlerParams: _linkHandler,
-            )
-          : PdfViewerParams(
-              backgroundColor: background,
-              onViewerReady: _onViewerReady,
-              onPageChanged: _onPageChanged,
-              pagePaintCallbacks: _paintCallbacks,
-              pageOverlaysBuilder: overlays,
-              linkHandlerParams: _linkHandler,
-            ),
+      params: PdfViewerParams(
+        backgroundColor: background ?? pdfViewerBackground,
+        sizeDelegateProvider: pdfSizeDelegate(widget.binding),
+        onViewerReady: _onViewerReady,
+        onPageChanged: _onPageChanged,
+        pagePaintCallbacks: _paintCallbacks,
+        pageOverlaysBuilder: overlays,
+        linkHandlerParams: _linkHandler,
+      ),
     );
   }
 }

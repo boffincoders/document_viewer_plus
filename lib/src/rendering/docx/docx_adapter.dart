@@ -281,6 +281,12 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
   }
 
   void _onZoom(double zoom) {
+    final allowed = widget.binding.clampZoom(zoom, docxMinZoom, docxMaxZoom);
+    if (mounted && allowed != zoom) {
+      // The page was fitted outside the app's limits: zoom to the nearest.
+      _session.setZoom(allowed);
+      return;
+    }
     _zoom = zoom;
     if (mounted) {
       widget.binding.onZoomChanged(zoom);
@@ -317,7 +323,7 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
 
   @override
   Future<void> setZoom(double zoom) => _ignoreClosed(
-    _session.setZoom(zoom.clamp(docxMinZoom, docxMaxZoom).toDouble()),
+    _session.setZoom(widget.binding.clampZoom(zoom, docxMinZoom, docxMaxZoom)),
   );
 
   @override

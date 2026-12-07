@@ -58,7 +58,15 @@ class DocumentViewer extends StatefulWidget {
     this.loadingBuilder,
     this.errorBuilder,
     this.semanticLabel,
-  }) : assert(initialPageIndex >= 0, 'initialPageIndex cannot be negative');
+    this.minZoom,
+    this.maxZoom,
+  }) : assert(initialPageIndex >= 0, 'initialPageIndex cannot be negative'),
+       assert(minZoom == null || minZoom > 0, 'minZoom must be positive'),
+       assert(maxZoom == null || maxZoom > 0, 'maxZoom must be positive'),
+       assert(
+         minZoom == null || maxZoom == null || minZoom <= maxZoom,
+         'minZoom cannot be larger than maxZoom',
+       );
 
   /// Displays the local file at [path].
   DocumentViewer.file({
@@ -78,6 +86,8 @@ class DocumentViewer extends StatefulWidget {
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
+    double? minZoom,
+    double? maxZoom,
   }) : this(
          key: key,
          source: DocumentSource.file(path),
@@ -95,6 +105,8 @@ class DocumentViewer extends StatefulWidget {
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
+         minZoom: minZoom,
+         maxZoom: maxZoom,
        );
 
   /// Displays a document held in memory. [name] helps format detection.
@@ -116,6 +128,8 @@ class DocumentViewer extends StatefulWidget {
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
+    double? minZoom,
+    double? maxZoom,
   }) : this(
          key: key,
          source: DocumentSource.bytes(bytes, name: name),
@@ -133,6 +147,8 @@ class DocumentViewer extends StatefulWidget {
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
+         minZoom: minZoom,
+         maxZoom: maxZoom,
        );
 
   /// Downloads and displays the document at [uri].
@@ -154,6 +170,8 @@ class DocumentViewer extends StatefulWidget {
     DocumentLoadingBuilder? loadingBuilder,
     DocumentErrorBuilder? errorBuilder,
     String? semanticLabel,
+    double? minZoom,
+    double? maxZoom,
   }) : this(
          key: key,
          source: DocumentSource.network(uri, headers: headers),
@@ -171,6 +189,8 @@ class DocumentViewer extends StatefulWidget {
          loadingBuilder: loadingBuilder,
          errorBuilder: errorBuilder,
          semanticLabel: semanticLabel,
+         minZoom: minZoom,
+         maxZoom: maxZoom,
        );
 
   /// Where the document comes from. Changing it loads the new document.
@@ -255,6 +275,25 @@ class DocumentViewer extends StatefulWidget {
   /// A label for screen readers, such as the document title.
   final String? semanticLabel;
 
+  /// The smallest zoom the user can reach with pinch or the zoom buttons,
+  /// or `null` for the format's default. 1 is the page's natural size:
+  /// for PDF one point per logical pixel, for PowerPoint, Excel and Word
+  /// 97-2003 the page fitted to the viewer's width, for DOCX one CSS pixel
+  /// per logical pixel.
+  ///
+  /// The defaults are 0.25 to 5 for PowerPoint, Excel, Word 97-2003 and
+  /// DOCX. PDF by default lets the page fit the viewer at the smallest and
+  /// zooms in to 8.
+  ///
+  /// ```dart
+  /// DocumentViewer(source: source, minZoom: 0.5, maxZoom: 3)
+  /// ```
+  final double? minZoom;
+
+  /// The largest zoom the user can reach, or `null` for the format's
+  /// default. See [minZoom].
+  final double? maxZoom;
+
   @override
   State<DocumentViewer> createState() => _DocumentViewerState();
 }
@@ -271,6 +310,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
   Color? _bindingActiveHighlight;
   bool _bindingHasPageOverlay = false;
   bool _bindingLinks = true;
+  double? _bindingMinZoom;
+  double? _bindingMaxZoom;
 
   DocumentController get _controller =>
       widget.controller ?? (_ownController ??= DocumentController());
@@ -385,7 +426,9 @@ class _DocumentViewerState extends State<DocumentViewer> {
         _bindingHighlight == widget.searchHighlightColor &&
         _bindingActiveHighlight == widget.activeSearchHighlightColor &&
         _bindingHasPageOverlay == (widget.pageOverlayBuilder != null) &&
-        _bindingLinks == widget.enableLinks) {
+        _bindingLinks == widget.enableLinks &&
+        _bindingMinZoom == widget.minZoom &&
+        _bindingMaxZoom == widget.maxZoom) {
       return current;
     }
     _bindingDocument = document;
@@ -394,6 +437,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
     _bindingActiveHighlight = widget.activeSearchHighlightColor;
     _bindingHasPageOverlay = widget.pageOverlayBuilder != null;
     _bindingLinks = widget.enableLinks;
+    _bindingMinZoom = widget.minZoom;
+    _bindingMaxZoom = widget.maxZoom;
     return _binding = controllerBinding(
       controller,
       backgroundColor: widget.backgroundColor,
@@ -401,6 +446,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
       activeSearchHighlightColor: widget.activeSearchHighlightColor,
       pageOverlayBuilder: _bindingHasPageOverlay ? _buildPageOverlay : null,
       onLinkTap: _bindingLinks ? _openLink : null,
+      minZoom: widget.minZoom,
+      maxZoom: widget.maxZoom,
     );
   }
 

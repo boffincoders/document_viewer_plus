@@ -5,6 +5,8 @@ All notable changes to this package are documented here. This project follows
 
 ## Unreleased
 
+- `DocumentViewer.minZoom` and `maxZoom` limit how far the user can zoom out
+  and in, for every format. Without them each format keeps its own limits.
 - Fixed "setState() or markNeedsBuild() called during build" when a
   `DocumentViewer` starts loading while another widget listens to the same
   `DocumentController`, for example a new viewer for each picked file, or a

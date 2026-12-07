@@ -157,6 +157,8 @@ void main() {
       DocumentPageOverlayBuilder? pageOverlayBuilder,
       DocumentLinkHandler? onLinkTap,
       bool enableLinks = true,
+      double? minZoom,
+      double? maxZoom,
     }) async {
       final controller = DocumentController();
       addTearDown(controller.dispose);
@@ -170,6 +172,8 @@ void main() {
             pageOverlayBuilder: pageOverlayBuilder,
             onLinkTap: onLinkTap,
             enableLinks: enableLinks,
+            minZoom: minZoom,
+            maxZoom: maxZoom,
           ),
         ),
       );
@@ -179,6 +183,22 @@ void main() {
     }
 
     FakeDocxSurface viewSurface() => surfaces.last;
+
+    testWidgets('keeps zoom within the limits the app sets', (tester) async {
+      final controller = await open(tester, minZoom: 0.8, maxZoom: 2);
+      final surface = viewSurface()..post({'event': 'zoom', 'zoom': 0.5});
+      await tester.pump();
+      expect(controller.zoom, isNot(0.5));
+      surface.post({'event': 'zoom', 'zoom': 0.8});
+      await tester.pump();
+      expect(controller.zoom, 0.8);
+      await controller.setZoom(100);
+      final zooms = [
+        for (final r in surface.requests)
+          if (r['call'] == 'setZoom') (r['args']! as Map)['zoom'],
+      ];
+      expect(zooms, [0.8, 2]);
+    });
 
     testWidgets('renders a visible copy and attaches to the controller', (
       tester,

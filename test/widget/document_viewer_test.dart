@@ -600,5 +600,38 @@ void main() {
       );
       expect(tapped, hasLength(2));
     });
+
+    testWidgets('passes zoom limits to the format viewer', (tester) async {
+      Widget viewer(double? max) => _host(
+        DocumentViewer.bytes(
+          bytes: _pdf,
+          name: 'sample.pdf',
+          minZoom: 0.5,
+          maxZoom: max,
+        ),
+      );
+      await tester.pumpWidget(viewer(2));
+      await tester.pump();
+      final state = adapter.documents.single.viewer!;
+      expect(state.widget.binding.minZoom, 0.5);
+      expect(state.widget.binding.maxZoom, 2);
+      await tester.pumpWidget(viewer(4));
+      expect(adapter.documents.single.viewer!.widget.binding.maxZoom, 4);
+      expect(
+        () => DocumentViewer.bytes(bytes: _pdf, minZoom: 3, maxZoom: 2),
+        throwsAssertionError,
+      );
+      expect(
+        () => DocumentViewer.file(path: 'a.pdf', minZoom: 0),
+        throwsAssertionError,
+      );
+      expect(
+        () => DocumentViewer.network(
+          uri: Uri.parse('https://example.com/a.pdf'),
+          maxZoom: -1,
+        ),
+        throwsAssertionError,
+      );
+    });
   });
 }

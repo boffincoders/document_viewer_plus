@@ -112,6 +112,7 @@ class _OfficePageViewState extends State<OfficePageView>
     final last = widget.pageCount - 1;
     final initial = widget.binding.initialPageIndex.clamp(0, last);
     _pages = PageController(initialPage: initial);
+    _zoom = _clamp(1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
@@ -171,8 +172,11 @@ class _OfficePageViewState extends State<OfficePageView>
     });
   }
 
+  double _clamp(double zoom) =>
+      widget.binding.clampZoom(zoom, officeMinZoom, officeMaxZoom);
+
   void _applyZoom(double zoom) {
-    final next = zoom.clamp(officeMinZoom, officeMaxZoom).toDouble();
+    final next = _clamp(zoom);
     if (!mounted || next == _zoom) {
       widget.binding.onZoomChanged(next);
       return;

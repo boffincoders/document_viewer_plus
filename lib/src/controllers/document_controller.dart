@@ -555,6 +555,8 @@ ViewerBinding controllerBinding(
   Color? activeSearchHighlightColor,
   DocumentPageOverlayBuilder? pageOverlayBuilder,
   void Function(Uri uri)? onLinkTap,
+  double? minZoom,
+  double? maxZoom,
 }) => ViewerBinding(
   initialPageIndex: controller._pageIndex,
   onAttach: controller._attach,
@@ -569,4 +571,6 @@ ViewerBinding controllerBinding(
       ViewerBinding.defaultActiveSearchHighlightColor,
   pageOverlayBuilder: pageOverlayBuilder,
   onLinkTap: onLinkTap,
+  minZoom: minZoom,
+  maxZoom: maxZoom,
 );

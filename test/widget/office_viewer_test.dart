@@ -119,6 +119,31 @@ void main() {
     expect(controller.zoom, closeTo(1.25, 0.001));
   });
 
+  testWidgets('zoom stays within the limits the app sets', (tester) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('sample.xlsx'),
+          name: 'sample.xlsx',
+          controller: controller,
+          minZoom: 1.5,
+          maxZoom: 2,
+        ),
+      ),
+    );
+    await _until(tester, find.text('Budget'));
+    await tester.pump();
+    expect(controller.zoom, 1.5);
+    await controller.setZoom(9);
+    await tester.pump();
+    expect(controller.zoom, 2);
+    await controller.setZoom(0.1);
+    await tester.pump();
+    expect(controller.zoom, 1.5);
+  });
+
   testWidgets('PPTX draws slides and follows a slide link', (tester) async {
     final uris = <Uri>[];
     final controller = DocumentController();

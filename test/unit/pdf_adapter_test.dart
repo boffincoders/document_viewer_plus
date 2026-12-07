@@ -6,9 +6,14 @@ import 'dart:ui' as ui;
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/rendering/cancellation.dart';
 import 'package:document_viewer_plus/src/rendering/pdf/pdf_adapter.dart';
+import 'package:document_viewer_plus/src/rendering/renderer_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pdfrx/pdfrx.dart' show PdfException, PdfPasswordException;
+import 'package:pdfrx/pdfrx.dart'
+    show
+        PdfException,
+        PdfPasswordException,
+        PdfViewerSizeDelegateProviderLegacy;
 
 import '../helpers.dart';
 
@@ -32,6 +37,43 @@ void main() {
   final loader = SourceLoader(const DocumentRendererConfig());
 
   Future<LoadedDocument> load(DocumentSource source) => loader.load(source);
+
+  group('zoom limits', () {
+    ViewerBinding binding({double? min, double? max}) => ViewerBinding(
+      initialPageIndex: 0,
+      onAttach: (_) {},
+      onDetach: (_) {},
+      onPageChanged: (_) {},
+      onZoomChanged: (_) {},
+      minZoom: min,
+      maxZoom: max,
+    );
+
+    test('keep pdfrx defaults when the app sets none', () {
+      expect(pdfSizeDelegate(binding()), isNull);
+    });
+
+    test('use the app limits', () {
+      final both =
+          pdfSizeDelegate(binding(min: 0.5, max: 3))!
+              as PdfViewerSizeDelegateProviderLegacy;
+      expect(both.minScale, 0.5);
+      expect(both.maxScale, 3);
+      expect(both.useAlternativeFitScaleAsMinScale, isFalse);
+
+      final maxOnly =
+          pdfSizeDelegate(binding(max: 2))!
+              as PdfViewerSizeDelegateProviderLegacy;
+      expect(maxOnly.maxScale, 2);
+      expect(maxOnly.useAlternativeFitScaleAsMinScale, isTrue);
+    });
+
+    test('clampZoom falls back to the format defaults', () {
+      expect(binding().clampZoom(9, 0.25, 5), 5);
+      expect(binding(min: 2).clampZoom(1, 0.25, 5), 2);
+      expect(binding(max: 0.1).clampZoom(1, 0.25, 5), 0.25);
+    });
+  });
 
   test('opens files and bytes and reports pages', () async {
     for (final source in [

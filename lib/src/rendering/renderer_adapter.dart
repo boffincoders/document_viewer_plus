@@ -93,6 +93,8 @@ class ViewerBinding {
     this.activeSearchHighlightColor = defaultActiveSearchHighlightColor,
     this.pageOverlayBuilder,
     this.onLinkTap,
+    this.minZoom,
+    this.maxZoom,
   });
 
   /// The default color of search matches: translucent yellow.
@@ -131,6 +133,20 @@ class ViewerBinding {
   /// Called when the user taps a link to another document or app, or `null`
   /// when such links are disabled. Links inside the document still work.
   final void Function(Uri uri)? onLinkTap;
+
+  /// The smallest zoom the user may reach, or `null` for the adapter's own.
+  final double? minZoom;
+
+  /// The largest zoom the user may reach, or `null` for the adapter's own.
+  final double? maxZoom;
+
+  /// [zoom] limited to [minZoom] and [maxZoom], or to [defaultMin] and
+  /// [defaultMax] where those are not set.
+  double clampZoom(double zoom, double defaultMin, double defaultMax) {
+    final low = minZoom ?? defaultMin;
+    final high = math.max(maxZoom ?? defaultMax, low);
+    return zoom.clamp(low, high).toDouble();
+  }
 }
 
 /// The largest size with the aspect ratio of [page] that fits inside
