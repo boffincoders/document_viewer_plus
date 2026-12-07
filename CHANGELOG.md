@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.1
 
 - PowerPoint: slide placeholders take their position, size, color, bold
   and alignment from the slide layout and master, so titles and subtitles
