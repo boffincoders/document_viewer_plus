@@ -11,7 +11,7 @@ import '../models/document_source.dart';
 import '../platform/download.dart';
 import '../platform/platform.dart';
 import 'cancellation.dart';
-import 'docx/docx_archive.dart';
+import 'office/office_format.dart';
 
 /// A document whose content is reachable locally and whose format is known.
 sealed class LoadedDocument {
@@ -61,8 +61,11 @@ final class LoadedBytes extends LoadedDocument {
 
 /// Resolves a [DocumentSource] to a [LoadedDocument].
 ///
-/// Files are not read into memory beyond their header. Network sources are
-/// downloaded into memory, bounded by [DocumentRendererConfig.maxDocumentBytes].
+/// PDF files are not read beyond their header. ZIP and OLE files are read
+/// in full, still bounded by [DocumentRendererConfig.maxDocumentBytes], so a
+/// mislabelled presentation, workbook or Word document is recognised from
+/// its contents. Network sources are downloaded into memory with the same
+/// bound.
 class SourceLoader {
   /// Creates a loader with the given limits.
   SourceLoader(this.config);
@@ -107,10 +110,14 @@ class SourceLoader {
     }
     final header = await readFileHeader(path, DocumentFormat.headerLength);
     cancellation?.throwIfCancelled();
+    final format = _needsPackageRead(header)
+        ? _detectInMemory(await readFileBytes(path), path)
+        : DocumentFormat.detect(header: header, name: path);
+    cancellation?.throwIfCancelled();
     return LoadedFile(
       path: path,
       name: path,
-      format: DocumentFormat.detect(header: header, name: path),
+      format: format,
       cacheKey: stat.cacheKey,
     );
   }
@@ -208,22 +215,35 @@ class SourceLoader {
   );
 }
 
-/// Detects the format of a document held in memory. A ZIP whose first bytes
-/// do not name a Word part is checked through its central directory, so
-/// unnamed DOCX bytes are recognised.
+/// Detects the format of a document held in memory.
+///
+/// The ZIP central directory or the OLE streams win over [name]. When those
+/// do not name a single format, [DocumentFormat.detect] uses the header and
+/// the extension. A short or damaged ZIP named `Letter.DOCX` therefore stays
+/// a DOCX.
 DocumentFormat _detectInMemory(Uint8List bytes, String? name) {
-  final format = DocumentFormat.detect(header: _header(bytes), name: name);
-  if (format == DocumentFormat.unknown &&
-      bytes.length > _zipSignature.length &&
-      bytes[0] == _zipSignature[0] &&
-      bytes[1] == _zipSignature[1] &&
-      isDocxArchive(bytes)) {
-    return DocumentFormat.docx;
+  final office = identifyOffice(bytes);
+  if (office != null) {
+    return office;
   }
-  return format;
+  return DocumentFormat.detect(header: _header(bytes), name: name);
 }
 
-const List<int> _zipSignature = [0x50, 0x4B]; // PK
+bool _needsPackageRead(Uint8List header) =>
+    _startsWith(header, const [0x50, 0x4B, 0x03, 0x04]) ||
+    _startsWith(header, const [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+
+bool _startsWith(Uint8List bytes, List<int> prefix) {
+  if (bytes.length < prefix.length) {
+    return false;
+  }
+  for (var i = 0; i < prefix.length; i++) {
+    if (bytes[i] != prefix[i]) {
+      return false;
+    }
+  }
+  return true;
+}
 
 Uint8List _header(Uint8List bytes) =>
     bytes.length <= DocumentFormat.headerLength

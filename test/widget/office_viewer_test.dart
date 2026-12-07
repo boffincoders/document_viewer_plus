@@ -1,0 +1,288 @@
+import 'dart:convert';
+
+import 'package:document_viewer_plus/document_viewer_plus.dart';
+import 'package:document_viewer_plus/src/rendering/doc/doc_adapter.dart';
+import 'package:document_viewer_plus/src/rendering/pptx/pptx_adapter.dart';
+import 'package:document_viewer_plus/src/rendering/rendering_engine.dart';
+import 'package:document_viewer_plus/src/rendering/source_loader.dart';
+import 'package:document_viewer_plus/src/rendering/xlsx/xlsx_adapter.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers.dart';
+
+Widget _host(Widget child) => MaterialApp(home: Scaffold(body: child));
+
+void main() {
+  setUp(() {
+    RenderingEngine.instance = testEngine(
+      adapters: const [
+        PptxRendererAdapter(),
+        XlsxRendererAdapter(),
+        DocRendererAdapter(),
+      ],
+      config: const DocumentRendererConfig(diskCacheBytes: 0),
+    );
+  });
+  tearDown(() => RenderingEngine.instance = null);
+
+  testWidgets('thumbnails are PNG images of the requested page', (
+    tester,
+  ) async {
+    final opened = await tester.runAsync(() async {
+      final xlsx = await const XlsxRendererAdapter().open(
+        LoadedBytes(
+          bytes: fixtureBytes('sample.xlsx'),
+          format: DocumentFormat.xlsx,
+          cacheKey: 'x',
+        ),
+      );
+      final pptx = await const PptxRendererAdapter().open(
+        LoadedBytes(
+          bytes: fixtureBytes('sample.pptx'),
+          format: DocumentFormat.pptx,
+          cacheKey: 'p',
+        ),
+      );
+      final doc = await const DocRendererAdapter().open(
+        LoadedBytes(
+          bytes: fixtureBytes('sample.doc'),
+          format: DocumentFormat.doc,
+          cacheKey: 'd',
+        ),
+      );
+      final pngs = [
+        for (final document in [xlsx, pptx, doc])
+          await document.renderThumbnail(
+            pageIndex: 1,
+            maxWidth: 160,
+            maxHeight: 120,
+          ),
+      ];
+      return (xlsx, pptx, doc, pngs);
+    });
+    final (xlsx, pptx, doc, pngs) = opened!;
+    addTearDown(xlsx.dispose);
+    addTearDown(pptx.dispose);
+    addTearDown(doc.dispose);
+    for (final png in pngs) {
+      expect(png.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]);
+    }
+  });
+
+  testWidgets('XLSX shows sheets, highlights, links and zoom', (tester) async {
+    final uris = <Uri>[];
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('sample.xlsx'),
+          name: 'sample.xlsx',
+          controller: controller,
+          onLinkTap: uris.add,
+          pageOverlayBuilder: (context, page) => Align(
+            alignment: Alignment.topLeft,
+            child: Text('stamp', key: ValueKey('stamp-${page.pageIndex}')),
+          ),
+        ),
+      ),
+    );
+    await _until(tester, find.text('Budget'));
+    await tester.pump();
+    expect(controller.info!.format, DocumentFormat.xlsx);
+    expect(controller.pageCount, 2);
+    expect(controller.zoom, 1);
+    expect(find.byKey(const ValueKey('stamp-0')), findsOneWidget);
+    expect(find.text('Pump'), findsOneWidget);
+    expect(find.text('240'), findsOneWidget);
+
+    // "water" matches the next sheet, which this page view has not built.
+    // "t" matches several cells on the visible sheet.
+    expect(await controller.search('t'), greaterThan(1));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('office-hit')), findsWidgets);
+
+    await tester.tap(find.text('Rainwater'));
+    await tester.pump();
+    expect(uris, [Uri.parse('https://example.com/water')]);
+    await tester.tap(find.text('Cost'));
+    await tester.pump();
+    expect(uris, hasLength(1));
+
+    await controller.goToPage(1);
+    await tester.pump();
+    await _until(tester, find.textContaining('filtration'));
+    expect(controller.pageIndex, 1);
+    await controller.zoomIn();
+    await tester.pump();
+    expect(controller.zoom, closeTo(1.25, 0.001));
+  });
+
+  testWidgets('PPTX draws slides and follows a slide link', (tester) async {
+    final uris = <Uri>[];
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('sample.pptx'),
+          name: 'sample.pptx',
+          controller: controller,
+          onLinkTap: uris.add,
+        ),
+      ),
+    );
+    await _until(tester, find.text('Rainwater Harvesting'));
+    await tester.pump();
+    expect(controller.zoom, 1);
+    expect(find.text('Grouped note'), findsOneWidget);
+    await tester.tap(find.text('Read more'));
+    await tester.pump();
+    expect(uris, [Uri.parse('https://example.com/water')]);
+    await tester.tap(find.text('Do not run'));
+    await tester.pump();
+    expect(uris, hasLength(1));
+
+    await controller.goToPage(1);
+    await tester.pump();
+    await _until(tester, find.textContaining('storage tank'));
+    await tester.tap(find.text('Back to start'));
+    await tester.pump();
+    expect(controller.pageIndex, 0);
+    expect(find.text('Rainwater Harvesting'), findsOneWidget);
+  });
+
+  testWidgets('DOC pages the extracted text and highlights a match', (
+    tester,
+  ) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('sample.doc'),
+          name: 'sample.doc',
+          controller: controller,
+        ),
+      ),
+    );
+    await _until(tester, find.textContaining('Rainwater harvesting'));
+    await tester.pump();
+    expect(controller.pageCount, 2);
+    expect(controller.zoom, 1);
+    expect(await controller.search('Maintenance'), 1);
+    await controller.goToPage(1);
+    await tester.pump();
+    await _until(tester, find.textContaining('Maintenance'));
+    expect(
+      find.byWidgetPredicate((widget) {
+        final text = widget is Text ? widget.style?.backgroundColor : null;
+        return text != null;
+      }),
+      findsOneWidget,
+    );
+  });
+  testWidgets('DOC pages are tall enough for wide characters', (tester) async {
+    final page = List.filled(120, '雨水收集系统把屋顶的雨水储存起来。').join();
+    const style = TextStyle(fontSize: 16, height: 1.4);
+    const view = Size(400, 300);
+    final size = docPageSize(page, style, TextScaler.noScaling, 1, view);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: size.width - 48,
+            child: Text(page, key: const Key('text'), style: style),
+          ),
+        ),
+      ),
+    );
+    final laidOut = tester.getSize(find.byKey(const Key('text'))).height;
+    expect(laidOut, greaterThan(view.height));
+    expect(size.height, greaterThanOrEqualTo(laidOut + 48));
+  });
+  testWidgets('XLSX builds only the cells in view of a large sheet', (
+    tester,
+  ) async {
+    final rows = StringBuffer();
+    for (var row = 1; row <= 2000; row++) {
+      rows.write('<row r="$row">');
+      for (var column = 0; column < 30; column++) {
+        rows.write('<c><v>${row * 100 + column}</v></c>');
+      }
+      rows.write('</row>');
+    }
+    rows.write(
+      '<row r="2001"><c t="inlineStr"><is><t>needle</t></is></c></row>',
+    );
+    final bytes = zipStored([
+      (
+        'xl/workbook.xml',
+        utf8.encode(
+          '<workbook><sheets><sheet name="Big" r:id="rId1"/></sheets>'
+          '</workbook>',
+        ),
+      ),
+      (
+        'xl/_rels/workbook.xml.rels',
+        utf8.encode(
+          '<Relationships><Relationship Id="rId1" '
+          'Target="worksheets/sheet1.xml"/></Relationships>',
+        ),
+      ),
+      (
+        'xl/worksheets/sheet1.xml',
+        utf8.encode('<worksheet><sheetData>$rows</sheetData></worksheet>'),
+      ),
+    ]);
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: bytes,
+          name: 'big.xlsx',
+          controller: controller,
+        ),
+      ),
+    );
+    await _until(tester, find.text('Big'));
+    await tester.pump();
+    expect(find.text('101'), findsOneWidget);
+    expect(find.byType(Text).evaluate().length, lessThan(1000));
+
+    await tester.drag(find.text('101'), const Offset(0, -600));
+    await tester.pump();
+    expect(find.text('101'), findsNothing);
+    expect(find.text('2001'), findsOneWidget);
+
+    expect(await controller.search('needle'), 1);
+    await tester.pump();
+    await tester.pump();
+    final needle = find.text('needle');
+    expect(needle, findsOneWidget);
+    expect(
+      tester
+          .getRect(needle)
+          .overlaps(
+            Offset.zero &
+                tester.view.physicalSize / tester.view.devicePixelRatio,
+          ),
+      isTrue,
+    );
+    expect(find.text('199901'), findsOneWidget);
+  });
+}
+
+Future<void> _until(WidgetTester tester, Finder finder) async {
+  for (var i = 0; i < 40; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+    if (finder.evaluate().isNotEmpty) {
+      return;
+    }
+  }
+  fail('Timed out waiting for $finder');
+}

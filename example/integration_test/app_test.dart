@@ -29,11 +29,17 @@ Future<void> settleRoute(WidgetTester tester) =>
 Future<void> openTile(WidgetTester tester, String title) async {
   await pumpUntil(tester, find.byType(GridView));
   final tile = find.byKey(ValueKey('tile-$title'));
+  // Center the tile. A tile that is only partly on screen has its
+  // center below the display, and the tap misses.
   await tester.scrollUntilVisible(
     tile,
     200,
     scrollable: find.byType(Scrollable).first,
   );
+  // scrollUntilVisible stops when any part of the tile is visible. Center
+  // it so the tap hits the tile instead of the area below the screen.
+  await Scrollable.ensureVisible(tile.evaluate().single, alignment: 0.5);
+  await tester.pump();
   await tester.tap(tile);
 }
 
@@ -59,7 +65,12 @@ void main() {
       find.byWidgetPredicate((_) => find.byType(Image).evaluate().length >= 3),
       timeout: const Duration(seconds: 90),
     );
-    expect(find.text('Locked'), findsOneWidget);
+    // The locked tile can finish after the first few thumbnails.
+    await pumpUntil(
+      tester,
+      find.text('Locked'),
+      timeout: const Duration(seconds: 90),
+    );
     await pumpUntil(tester, find.text('The file is damaged or invalid.'));
     // thumbnailBuilder decorates rendered thumbnails with a format badge.
     expect(find.byKey(const ValueKey('badge-sample.pdf')), findsOneWidget);
@@ -262,5 +273,48 @@ void main() {
       find.text('1 / 2'),
       timeout: const Duration(seconds: 60),
     );
+  });
+
+  testWidgets('PPTX, XLSX and DOC render pages and text', (tester) async {
+    final items = await loadGallery();
+    const expected = {
+      'sample.pptx': DocumentFormat.pptx,
+      'sample.xlsx': DocumentFormat.xlsx,
+      'sample.doc': DocumentFormat.doc,
+    };
+    for (final entry in expected.entries) {
+      for (final title in [entry.key, '${entry.key} (bytes)']) {
+        final source = items.firstWhere((item) => item.title == title).source;
+        final info = await DocumentRenderer.inspect(source);
+        expect(info.format, entry.value, reason: title);
+        expect(info.pageCount, 2, reason: title);
+        final png = await DocumentRenderer.thumbnail(source: source);
+        expect(png.sublist(0, 4), [137, 80, 78, 71], reason: title);
+      }
+    }
+    final deck = await DocumentRenderer.extractText(
+      items.firstWhere((item) => item.title == 'sample.pptx').source,
+    );
+    expect(deck.pages.first, contains('Rainwater Harvesting'));
+    expect(deck.pages.last, contains('storage tank'));
+    final book = await DocumentRenderer.extractText(
+      items.firstWhere((item) => item.title == 'sample.xlsx').source,
+    );
+    expect(book.pages.first, contains('240'));
+    expect(book.pages.last, contains('filtration'));
+    final doc = await DocumentRenderer.extractText(
+      items.firstWhere((item) => item.title == 'sample.doc').source,
+    );
+    expect(doc.pages.first, contains('Rainwater harvesting'));
+    expect(doc.pages.last, contains('Maintenance is simple.'));
+
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await openTile(tester, 'sample.xlsx');
+    await pumpUntil(tester, find.text('Budget'));
+    await pumpUntil(tester, find.text('1 / 2'));
+    await settleRoute(tester);
+    await tester.tap(find.byKey(const ValueKey('next-page')));
+    await pumpUntil(tester, find.textContaining('filtration'));
+    expect(indicator(tester), '2 / 2');
   });
 }

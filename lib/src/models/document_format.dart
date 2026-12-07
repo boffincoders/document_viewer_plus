@@ -14,6 +14,24 @@ enum DocumentFormat {
   /// and iOS, iframe on the web); layout fidelity depends on the document.
   docx,
 
+  /// Office Open XML presentation (`.pptx`).
+  ///
+  /// One slide is one page. The viewer draws text, solid fills, pictures
+  /// and links. Charts, SmartArt and animations are omitted.
+  pptx,
+
+  /// Office Open XML workbook (`.xlsx`).
+  ///
+  /// One worksheet is one page. Formulas show the cached value stored in
+  /// the file.
+  xlsx,
+
+  /// Word 97-2003 document (`.doc`).
+  ///
+  /// Pages are reading pages of the extracted text, not the layout Word
+  /// would print.
+  doc,
+
   /// A format the package does not recognise.
   unknown;
 
@@ -23,8 +41,14 @@ enum DocumentFormat {
   /// Detects the format from the first bytes of a document and, as a
   /// fallback, from the extension of [name] (a file name, path or URL).
   ///
-  /// Content wins over the extension, so a PDF saved as `report.bin` is
-  /// still a PDF.
+  /// PDF content wins over the extension, so a PDF saved as `report.bin`
+  /// is still a PDF. A ZIP is a Word document, a presentation or a workbook
+  /// when this header contains that package's main part, and otherwise when
+  /// the extension is `.docx`, `.pptx` or `.xlsx`. An OLE compound file is a
+  /// Word 97-2003 document when the header contains `WordDocument` or the
+  /// extension is `.doc`. When the whole file is available, the loader
+  /// prefers the ZIP central directory or the compound-file streams over
+  /// the extension.
   ///
   /// ```dart
   /// final format = DocumentFormat.detect(header: bytes, name: 'report.pdf');
@@ -36,19 +60,22 @@ enum DocumentFormat {
         return DocumentFormat.pdf;
       }
       if (_startsWith(header, _zipMagic)) {
-        // DOCX is a ZIP container; other ZIP-based formats share the magic.
-        return extension == 'docx' || _contains(header, _wordPartName)
-            ? DocumentFormat.docx
-            : DocumentFormat.unknown;
+        final fromParts = _zipFormat(header);
+        if (fromParts != null) {
+          return fromParts;
+        }
+        return _fromOfficeExtension(extension) ?? DocumentFormat.unknown;
+      }
+      if (_startsWith(header, _oleMagic)) {
+        if (_contains(header, _wordDocumentName)) {
+          return DocumentFormat.doc;
+        }
+        return _fromOleExtension(extension) ?? DocumentFormat.unknown;
       }
       // Content was provided and did not match a known signature.
       return DocumentFormat.unknown;
     }
-    return switch (extension) {
-      'pdf' => DocumentFormat.pdf,
-      'docx' => DocumentFormat.docx,
-      _ => DocumentFormat.unknown,
-    };
+    return _fromExtension(extension);
   }
 }
 
@@ -56,10 +83,64 @@ enum DocumentFormat {
 const int _pdfSearchWindow = 1024;
 const List<int> _pdfMagic = [0x25, 0x50, 0x44, 0x46, 0x2D]; // %PDF-
 const List<int> _zipMagic = [0x50, 0x4B, 0x03, 0x04]; // PK\x03\x04
+const List<int> _oleMagic = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const List<int> _wordPartName = [
-  // word/
-  0x77, 0x6F, 0x72, 0x64, 0x2F,
+  // word/document.xml
+  0x77, 0x6F, 0x72, 0x64, 0x2F, 0x64, 0x6F, 0x63, 0x75, 0x6D, 0x65, 0x6E, //
+  0x74, 0x2E, 0x78, 0x6D, 0x6C,
 ];
+const List<int> _presentationPartName = [
+  // ppt/presentation.xml
+  0x70, 0x70, 0x74, 0x2F, 0x70, 0x72, 0x65, 0x73, 0x65, 0x6E, 0x74, 0x61, //
+  0x74, 0x69, 0x6F, 0x6E, 0x2E, 0x78, 0x6D, 0x6C,
+];
+const List<int> _workbookPartName = [
+  // xl/workbook.xml
+  0x78, 0x6C, 0x2F, 0x77, 0x6F, 0x72, 0x6B, 0x62, 0x6F, 0x6F, 0x6B, 0x2E, //
+  0x78, 0x6D, 0x6C,
+];
+const List<int> _wordDocumentName = [
+  // WordDocument
+  0x57, 0x6F, 0x72, 0x64, 0x44, 0x6F, 0x63, 0x75, 0x6D, 0x65, 0x6E, 0x74,
+];
+
+DocumentFormat? _zipFormat(Uint8List header) {
+  final found = <DocumentFormat>[
+    if (_contains(header, _wordPartName)) DocumentFormat.docx,
+    if (_contains(header, _presentationPartName)) DocumentFormat.pptx,
+    if (_contains(header, _workbookPartName)) DocumentFormat.xlsx,
+  ];
+  if (found.length == 1) {
+    return found.single;
+  }
+  return null;
+}
+
+DocumentFormat _fromExtension(String? extension) => switch (extension) {
+  'pdf' => DocumentFormat.pdf,
+  'docx' => DocumentFormat.docx,
+  'pptx' => DocumentFormat.pptx,
+  'xlsx' => DocumentFormat.xlsx,
+  'doc' => DocumentFormat.doc,
+  _ => DocumentFormat.unknown,
+};
+
+/// A ZIP extension, or null when [extension] is not an Office Open XML name.
+DocumentFormat? _fromOfficeExtension(String? extension) => switch (extension) {
+  'docx' => DocumentFormat.docx,
+  'pptx' => DocumentFormat.pptx,
+  'xlsx' => DocumentFormat.xlsx,
+  _ => null,
+};
+
+/// An extension that may name an OLE package, including an encrypted one.
+DocumentFormat? _fromOleExtension(String? extension) => switch (extension) {
+  'doc' => DocumentFormat.doc,
+  'docx' => DocumentFormat.docx,
+  'pptx' => DocumentFormat.pptx,
+  'xlsx' => DocumentFormat.xlsx,
+  _ => null,
+};
 
 bool _isPdf(Uint8List bytes) {
   final limit = bytes.length < _pdfSearchWindow

@@ -1,0 +1,440 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import '../../models/document_exception.dart';
+import '../../widgets/document_links.dart';
+import '../office/office_format.dart';
+import '../ooxml/xml_events.dart';
+import '../ooxml/zip_package.dart';
+
+/// The most rows kept from one worksheet.
+const int xlsxMaxRows = 10000;
+
+/// The most columns kept from one worksheet.
+const int xlsxMaxColumns = 256;
+
+/// The most cells kept from one workbook.
+const int xlsxMaxCells = 200000;
+
+/// The most significant digits shown for a number, as in Excel.
+const int xlsxSignificantDigits = 15;
+
+/// A cell in a worksheet.
+class XlsxCell {
+  /// Creates a cell whose text occupies [start, end) in the sheet text.
+  const XlsxCell({
+    required this.text,
+    required this.start,
+    required this.end,
+    this.link,
+  });
+
+  /// The displayed value. Formulas use the cached result stored in the file.
+  final String text;
+
+  /// The start of [text] in [XlsxSheet.text].
+  final int start;
+
+  /// The end of [text] in [XlsxSheet.text], exclusive.
+  final int end;
+
+  /// An external link, when the cell has one that can be opened.
+  final Uri? link;
+
+  /// An empty cell.
+  static const XlsxCell empty = XlsxCell(text: '', start: 0, end: 0);
+}
+
+/// One worksheet, which the viewer treats as a page.
+class XlsxSheet {
+  /// Creates a sheet.
+  const XlsxSheet({required this.name, required this.rows, required this.text});
+
+  /// The sheet name.
+  final String name;
+
+  /// The used rows. Each row is dense from column A.
+  final List<List<XlsxCell>> rows;
+
+  /// The sheet text, one line per row and a tab between cells.
+  final String text;
+}
+
+/// A workbook parsed from an XLSX package.
+class XlsxWorkbook {
+  /// Creates a workbook.
+  const XlsxWorkbook(this.sheets);
+
+  /// The sheets, in workbook order.
+  final List<XlsxSheet> sheets;
+
+  /// Parses [bytes].
+  ///
+  /// Dates are left as the number Excel stored. Calculated formulas show the
+  /// cached value from the file; they are not calculated again.
+  static XlsxWorkbook parse(Uint8List bytes) {
+    requireOfficeZip(bytes, 'Excel workbook');
+    final listing = listZip(bytes);
+    if (listing == null ||
+        !listing.names.any((name) => _same(name, 'xl/workbook.xml'))) {
+      throw _invalid;
+    }
+    if (listing.tooLarge) {
+      throw _tooLarge;
+    }
+    final parts = readZipParts(bytes, 'Excel workbook');
+    final workbook = _text(parts, 'xl/workbook.xml');
+    final rels = relationshipTargets(
+      _text(parts, 'xl/_rels/workbook.xml.rels'),
+    );
+    final shared = _sharedStrings(_text(parts, 'xl/sharedStrings.xml'));
+    final sheets = <XlsxSheet>[];
+    var cells = 0;
+    for (final event in parseXml(workbook ?? '')) {
+      if (event is! XmlStart || event.name != 'sheet') {
+        continue;
+      }
+      final target = rels[event.attributes['id']];
+      if (target == null || target.contains('://')) {
+        continue;
+      }
+      final part = resolveZipTarget('xl/workbook.xml', target);
+      final xml = _text(parts, part);
+      if (xml == null) {
+        continue;
+      }
+      final sheetRels = relationshipTargets(_text(parts, _relsPart(part)));
+      final links = _links(xml, sheetRels, part);
+      final name = event.attributes['name'];
+      final sheet = _sheet(
+        name == null || name.isEmpty ? 'Sheet ${sheets.length + 1}' : name,
+        xml,
+        shared,
+        links,
+      );
+      cells += sheet.rows.fold<int>(0, (sum, row) => sum + row.length);
+      if (cells > xlsxMaxCells) {
+        throw const DocumentException(
+          DocumentErrorCode.tooLarge,
+          'The workbook has too many cells.',
+        );
+      }
+      sheets.add(sheet);
+    }
+    if (sheets.isEmpty) {
+      throw _invalid;
+    }
+    return XlsxWorkbook(sheets);
+  }
+}
+
+XlsxSheet _sheet(
+  String name,
+  String xml,
+  List<String> shared,
+  Map<String, Uri> links,
+) {
+  final grid = <List<String>>[];
+  var rowIndex = -1;
+  var column = 0;
+  String? ref;
+  String? type;
+  var inValue = false;
+  var inInline = false;
+  var inText = false;
+  final value = StringBuffer();
+
+  void ensureRow(int index) {
+    if (index >= xlsxMaxRows) {
+      throw const DocumentException(
+        DocumentErrorCode.tooLarge,
+        'The worksheet has too many rows.',
+      );
+    }
+    while (grid.length <= index) {
+      grid.add([]);
+    }
+  }
+
+  void commit() {
+    if (ref == null && rowIndex < 0) {
+      value.clear();
+      return;
+    }
+    final position = ref == null ? null : _cellRef(ref!);
+    final row = position?.$2 ?? (rowIndex < 0 ? 0 : rowIndex);
+    final col = position?.$1 ?? column;
+    if (col >= xlsxMaxColumns) {
+      throw const DocumentException(
+        DocumentErrorCode.tooLarge,
+        'The worksheet has too many columns.',
+      );
+    }
+    ensureRow(row);
+    final rowCells = grid[row];
+    while (rowCells.length <= col) {
+      rowCells.add('');
+    }
+    rowCells[col] = _cellValue(type, value.toString(), shared);
+    column = col + 1;
+    value.clear();
+    ref = null;
+    type = null;
+  }
+
+  for (final event in parseXml(xml)) {
+    switch (event) {
+      case XmlStart(:final name, :final attributes, :final closed):
+        switch (name) {
+          case 'row':
+            final stated = int.tryParse(attributes['r'] ?? '');
+            rowIndex = stated == null || stated < 1 ? rowIndex + 1 : stated - 1;
+            column = 0;
+          case 'c':
+            ref = attributes['r'];
+            type = attributes['t'];
+            value.clear();
+            if (closed) {
+              commit();
+            }
+          case 'v':
+            inValue = true;
+          case 'is':
+            inInline = true;
+          case 't' when inInline:
+            inText = true;
+          case 'f':
+            inValue = false;
+        }
+      case XmlEnd(:final name):
+        switch (name) {
+          case 'c':
+            commit();
+            inInline = false;
+          case 'v':
+            inValue = false;
+          case 'is':
+            inInline = false;
+          case 't':
+            inText = false;
+        }
+      case XmlText(:final text):
+        if (inValue || inText) {
+          value.write(text);
+        }
+    }
+  }
+  return _withOffsets(name, grid, links);
+}
+
+XlsxSheet _withOffsets(
+  String name,
+  List<List<String>> grid,
+  Map<String, Uri> links,
+) {
+  final rows = <List<XlsxCell>>[];
+  final buffer = StringBuffer();
+  for (var row = 0; row < grid.length; row++) {
+    final cells = <XlsxCell>[];
+    for (var column = 0; column < grid[row].length; column++) {
+      final text = grid[row][column];
+      final start = buffer.length;
+      buffer.write(text);
+      cells.add(
+        XlsxCell(
+          text: text,
+          start: start,
+          end: buffer.length,
+          link: links['${_columnName(column)}${row + 1}'],
+        ),
+      );
+      if (column + 1 < grid[row].length) {
+        buffer.write('\t');
+      }
+    }
+    buffer.writeln();
+    rows.add(cells);
+  }
+  return XlsxSheet(name: name, rows: rows, text: buffer.toString());
+}
+
+String _cellValue(String? type, String raw, List<String> shared) {
+  switch (type) {
+    case 's':
+      final index = int.tryParse(raw);
+      if (index == null || index < 0 || index >= shared.length) {
+        return '';
+      }
+      return shared[index];
+    case 'inlineStr' || 'str':
+      return raw;
+    case 'b':
+      return raw == '1' ? 'TRUE' : 'FALSE';
+    case 'e':
+      // The stored error text, such as #DIV/0!.
+      return raw;
+    default:
+      return _number(raw);
+  }
+}
+
+String _number(String raw) {
+  final value = num.tryParse(raw);
+  if (value == null) {
+    return raw;
+  }
+  if (value is int) {
+    return value.toString();
+  }
+  if (!value.isFinite) {
+    return raw;
+  }
+  // Excel shows at most 15 significant digits, so binary noise such as
+  // 0.30000000000000004 reads as 0.3.
+  final precise = value.toStringAsPrecision(xlsxSignificantDigits);
+  final exponent = precise.indexOf('e');
+  if (exponent < 0) {
+    return _trimZeros(precise);
+  }
+  return '${_trimZeros(precise.substring(0, exponent))}'
+      '${precise.substring(exponent)}';
+}
+
+String _trimZeros(String number) {
+  if (!number.contains('.')) {
+    return number;
+  }
+  var end = number.length;
+  while (number.codeUnitAt(end - 1) == 0x30) {
+    end--;
+  }
+  if (number.codeUnitAt(end - 1) == 0x2E) {
+    end--;
+  }
+  return number.substring(0, end);
+}
+
+List<String> _sharedStrings(String? xml) {
+  if (xml == null) {
+    return const [];
+  }
+  final strings = <String>[];
+  final buffer = StringBuffer();
+  var inItem = false;
+  var inPhonetic = false;
+  var inText = false;
+  for (final event in parseXml(xml)) {
+    switch (event) {
+      case XmlStart(:final name):
+        switch (name) {
+          case 'si':
+            inItem = true;
+            buffer.clear();
+          case 'rPh' || 'phoneticPr':
+            inPhonetic = true;
+          case 't' when inItem && !inPhonetic:
+            inText = true;
+        }
+      case XmlEnd(:final name):
+        switch (name) {
+          case 'si':
+            strings.add(buffer.toString());
+            inItem = false;
+          case 'rPh' || 'phoneticPr':
+            inPhonetic = false;
+          case 't':
+            inText = false;
+        }
+      case XmlText(:final text):
+        if (inText) {
+          buffer.write(text);
+        }
+    }
+  }
+  return strings;
+}
+
+Map<String, Uri> _links(
+  String xml,
+  Map<String, String> rels,
+  String sheetPart,
+) {
+  final links = <String, Uri>{};
+  for (final event in parseXml(xml)) {
+    if (event is! XmlStart || event.name != 'hyperlink') {
+      continue;
+    }
+    final ref = event.attributes['ref'];
+    final id = event.attributes['id'];
+    if (ref == null || id == null) {
+      continue;
+    }
+    final target = rels[id];
+    if (target == null) {
+      continue;
+    }
+    final resolved = target.contains('://')
+        ? target
+        : resolveZipTarget(sheetPart, target);
+    final uri = Uri.tryParse(resolved);
+    if (uri != null && isOpenableLink(uri)) {
+      links[ref.split(':').first.toUpperCase()] = uri;
+    }
+  }
+  return links;
+}
+
+(int, int)? _cellRef(String ref) {
+  final match = RegExp(r'^([A-Za-z]+)(\d+)$').firstMatch(ref);
+  if (match == null) {
+    return null;
+  }
+  var column = 0;
+  for (final code in match.group(1)!.toUpperCase().codeUnits) {
+    column = column * 26 + code - 64;
+  }
+  final row = int.tryParse(match.group(2)!);
+  if (row == null || row < 1 || column < 1) {
+    return null;
+  }
+  return (column - 1, row - 1);
+}
+
+String _columnName(int index) {
+  var number = index + 1;
+  final codes = <int>[];
+  while (number > 0) {
+    number--;
+    codes.add(65 + number % 26);
+    number ~/= 26;
+  }
+  return String.fromCharCodes(codes.reversed);
+}
+
+String? _text(Map<String, Uint8List> parts, String name) {
+  final bytes = zipPart(parts, name);
+  if (bytes == null) {
+    return null;
+  }
+  return utf8.decode(bytes, allowMalformed: true);
+}
+
+String _relsPart(String part) {
+  final slash = part.lastIndexOf('/');
+  final directory = slash < 0 ? '' : part.substring(0, slash + 1);
+  final file = slash < 0 ? part : part.substring(slash + 1);
+  return '${directory}_rels/$file.rels';
+}
+
+bool _same(String left, String right) =>
+    left.toLowerCase() == right.toLowerCase();
+
+const DocumentException _invalid = DocumentException(
+  DocumentErrorCode.invalidFile,
+  'The file is not a valid Excel workbook or is damaged.',
+);
+
+const DocumentException _tooLarge = DocumentException(
+  DocumentErrorCode.tooLarge,
+  'The workbook expands beyond the size limit.',
+);

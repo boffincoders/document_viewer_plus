@@ -82,6 +82,58 @@ void main() {
       );
     });
 
+    test('a whole Office package wins over a misleading name', () async {
+      final deck = fixtureBytes('sample.pptx');
+      final loaded = await loader.load(
+        DocumentSource.bytes(deck, name: 'notes.docx'),
+      );
+      expect(loaded.format, DocumentFormat.pptx);
+      expect(
+        (await loader.load(DocumentSource.bytes(deck))).format,
+        DocumentFormat.pptx,
+      );
+      final zip = Uint8List.fromList([0x50, 0x4B, 0x03, 0x04, 0, 0]);
+      expect(
+        (await loader.load(DocumentSource.bytes(zip, name: 'Letter.DOCX')))
+            .format,
+        DocumentFormat.docx,
+      );
+      final ambiguous = zipStored([
+        ('word/document.xml', [1]),
+        ('xl/workbook.xml', [1]),
+      ]);
+      expect(
+        (await loader.load(DocumentSource.bytes(ambiguous, name: 'deck.pptx')))
+            .format,
+        DocumentFormat.pptx,
+      );
+      expect(
+        (await loader.load(DocumentSource.bytes(ambiguous))).format,
+        DocumentFormat.unknown,
+      );
+      final pdf = fixtureBytes('sample.pdf');
+      expect(
+        (await loader.load(DocumentSource.bytes(pdf, name: 'slides.pptx')))
+            .format,
+        DocumentFormat.pdf,
+      );
+    });
+
+    test('a ZIP or OLE file is recognised from its contents', () async {
+      final dir = Directory.systemTemp.createTempSync('dvp_office_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/report.bin';
+      File(path).writeAsBytesSync(fixtureBytes('sample.xlsx'));
+      final loaded = await loader.load(DocumentSource.file(path));
+      expect(loaded, isA<LoadedFile>());
+      expect(loaded.format, DocumentFormat.xlsx);
+      File(path).writeAsBytesSync(fixtureBytes('sample.doc'));
+      expect(
+        (await loader.load(DocumentSource.file(path))).format,
+        DocumentFormat.doc,
+      );
+    });
+
     test('empty and oversized bytes fail', () async {
       await expectLater(
         loader.load(DocumentSource.bytes(Uint8List(0))),

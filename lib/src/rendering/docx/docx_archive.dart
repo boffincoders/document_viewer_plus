@@ -79,18 +79,6 @@ int checkDocxArchive(
   return total;
 }
 
-/// Whether [bytes] is a ZIP archive containing [docxMainPart], judged from
-/// its central directory. Used when the first bytes are not enough.
-bool isDocxArchive(Uint8List bytes) {
-  try {
-    checkDocxArchive(bytes, maxExpandedBytes: null);
-    return true;
-  } on DocumentException catch (error) {
-    // Too large is still a DOCX; the size check fails it later.
-    return error.code == DocumentErrorCode.tooLarge;
-  }
-}
-
 int _findEndRecord(ByteData data) {
   final last = data.lengthInBytes - _endRecordLength;
   final first = last - _maxCommentLength;

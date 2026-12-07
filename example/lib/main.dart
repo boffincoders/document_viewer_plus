@@ -16,6 +16,9 @@ const List<String> bundledDocuments = [
   'corrupt.pdf',
   'article.pdf',
   'sample.docx',
+  'sample.pptx',
+  'sample.xlsx',
+  'sample.doc',
 ];
 
 /// A gallery of thumbnails that opens each document in a full viewer.
@@ -80,7 +83,13 @@ Future<List<GalleryItem>> loadGallery() async {
     items.add(GalleryItem(name, DocumentSource.file(file.path)));
   }
   // In-memory sources, as an app gets them from a database or an API.
-  for (final name in ['sample.pdf', 'sample.docx']) {
+  for (final name in [
+    'sample.pdf',
+    'sample.docx',
+    'sample.pptx',
+    'sample.xlsx',
+    'sample.doc',
+  ]) {
     final bytes = await rootBundle.load('assets/documents/$name');
     items.add(
       GalleryItem(
@@ -253,7 +262,16 @@ class _FormatBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final label = title.contains('.docx') ? 'DOCX' : 'PDF';
+    final lower = title.toLowerCase();
+    final label = lower.contains('.pptx')
+        ? 'PPTX'
+        : lower.contains('.xlsx')
+        ? 'XLSX'
+        : lower.contains('.docx')
+        ? 'DOCX'
+        : lower.contains('.doc')
+        ? 'DOC'
+        : 'PDF';
     return DecoratedBox(
       key: ValueKey('badge-$title'),
       decoration: BoxDecoration(
@@ -307,11 +325,26 @@ class _ViewerPageState extends State<ViewerPage> {
       body: DocumentViewer(
         source: widget.source,
         controller: _controller,
-        // The built-in toolbar: document name, page, zoom, search and
-        // summary. Turn controls off with showZoom, showSearch, ...
+        // The built-in toolbar, plus one app action. Turn controls off
+        // with showZoom, showSearch, and so on.
         toolbar: DocumentToolbarOptions(
           title: widget.title,
           summarySentences: 4,
+          actions: [
+            DocumentToolbarAction(
+              icon: Icons.info_outline,
+              tooltip: 'About this document',
+              onPressed: () {
+                final info = _controller.info;
+                final message = info == null
+                    ? 'Still opening ${widget.title}'
+                    : '${info.format.name.toUpperCase()} · '
+                          '${info.pageCount} pages';
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(message)));
+              },
+            ),
+          ],
         ),
         // A stamp on every page; it moves and scales with the page.
         pageOverlayBuilder: _overlays

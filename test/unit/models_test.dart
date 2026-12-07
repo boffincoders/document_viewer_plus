@@ -57,11 +57,69 @@ void main() {
       );
     });
 
+    test('recognises presentations, workbooks and Word 97 documents', () {
+      expect(
+        DocumentFormat.detect(header: zip, name: 'deck.pptx'),
+        DocumentFormat.pptx,
+      );
+      expect(
+        DocumentFormat.detect(header: zip, name: 'book.xlsx'),
+        DocumentFormat.xlsx,
+      );
+      final presentation = Uint8List.fromList([
+        ...zip,
+        ...'ppt/presentation.xml'.codeUnits,
+      ]);
+      final workbook = Uint8List.fromList([
+        ...zip,
+        ...'xl/workbook.xml'.codeUnits,
+      ]);
+      expect(DocumentFormat.detect(header: presentation), DocumentFormat.pptx);
+      expect(DocumentFormat.detect(header: workbook), DocumentFormat.xlsx);
+      final both = Uint8List.fromList([
+        ...zip,
+        ...'word/document.xml'.codeUnits,
+        ...'xl/workbook.xml'.codeUnits,
+      ]);
+      expect(
+        DocumentFormat.detect(header: both, name: 'book.xlsx'),
+        DocumentFormat.xlsx,
+      );
+      expect(DocumentFormat.detect(header: both), DocumentFormat.unknown);
+      final ole = Uint8List.fromList([
+        0xD0,
+        0xCF,
+        0x11,
+        0xE0,
+        0xA1,
+        0xB1,
+        0x1A,
+        0xE1,
+      ]);
+      expect(
+        DocumentFormat.detect(header: ole, name: 'a.doc'),
+        DocumentFormat.doc,
+      );
+      expect(
+        DocumentFormat.detect(header: ole, name: 'a.xlsx'),
+        DocumentFormat.xlsx,
+      );
+      expect(DocumentFormat.detect(header: ole), DocumentFormat.unknown);
+      final named = Uint8List.fromList([...ole, ...'WordDocument'.codeUnits]);
+      expect(DocumentFormat.detect(header: named), DocumentFormat.doc);
+    });
+
     test('falls back to the extension without content', () {
       expect(DocumentFormat.detect(name: 'x.pdf'), DocumentFormat.pdf);
       expect(
         DocumentFormat.detect(name: 'https://a.com/f.docx?t=1#p'),
         DocumentFormat.docx,
+      );
+      expect(DocumentFormat.detect(name: 'slides.pptx'), DocumentFormat.pptx);
+      expect(DocumentFormat.detect(name: 'book.xlsx'), DocumentFormat.xlsx);
+      expect(
+        DocumentFormat.detect(name: r'C:\docs\old.DOC'),
+        DocumentFormat.doc,
       );
       expect(DocumentFormat.detect(name: r'C:\docs\x.Pdf'), DocumentFormat.pdf);
       expect(DocumentFormat.detect(name: '.pdf'), DocumentFormat.unknown);

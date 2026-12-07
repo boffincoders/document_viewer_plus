@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/rendering/docx/docx_archive.dart';
+import 'package:document_viewer_plus/src/rendering/office/office_format.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers.dart';
@@ -13,7 +14,7 @@ void main() {
   test('accepts the DOCX fixture and reports its expanded size', () {
     final bytes = fixtureBytes('sample.docx');
     expect(checkDocxArchive(bytes), greaterThan(bytes.length));
-    expect(isDocxArchive(bytes), isTrue);
+    expect(identifyOffice(bytes), DocumentFormat.docx);
   });
 
   test('rejects data that is not a ZIP archive', () {
@@ -25,7 +26,7 @@ void main() {
       () => checkDocxArchive(Uint8List(4)),
       _throwsCode(DocumentErrorCode.invalidFile),
     );
-    expect(isDocxArchive(fixtureBytes('sample.pdf')), isFalse);
+    expect(identifyOffice(fixtureBytes('sample.pdf')), isNull);
   });
 
   test('rejects ZIP archives without a Word document part', () {
@@ -36,7 +37,7 @@ void main() {
       () => checkDocxArchive(zip),
       _throwsCode(DocumentErrorCode.invalidFile),
     );
-    expect(isDocxArchive(zip), isFalse);
+    expect(identifyOffice(zip), DocumentFormat.xlsx);
   });
 
   test('rejects archives that expand beyond the limit', () {
@@ -79,6 +80,6 @@ void main() {
       () => checkDocxArchive(zip),
       _throwsCode(DocumentErrorCode.tooLarge),
     );
-    expect(isDocxArchive(zip), isTrue);
+    expect(identifyOffice(zip), DocumentFormat.docx);
   });
 }

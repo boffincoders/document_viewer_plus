@@ -14,10 +14,13 @@ import '../models/document_text.dart';
 import '../platform/platform.dart';
 import '../summary/document_summarizer.dart';
 import 'cancellation.dart';
+import 'doc/doc_adapter.dart';
 import 'docx/docx_adapter.dart';
 import 'pdf/pdf_adapter.dart';
+import 'pptx/pptx_adapter.dart';
 import 'renderer_adapter.dart';
 import 'source_loader.dart';
+import 'xlsx/xlsx_adapter.dart';
 
 /// Loads, opens and renders documents; owns the thumbnail caches.
 ///
@@ -29,6 +32,9 @@ class RenderingEngine {
     List<RendererAdapter> adapters = const [
       PdfRendererAdapter(),
       DocxRendererAdapter(),
+      PptxRendererAdapter(),
+      XlsxRendererAdapter(),
+      DocRendererAdapter(),
     ],
     DocumentRendererConfig config = const DocumentRendererConfig(),
     ThumbnailStore? diskCache,
