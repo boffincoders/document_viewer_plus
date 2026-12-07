@@ -79,6 +79,10 @@ class SourceLoader {
     CancellationToken? cancellation,
   }) {
     return switch (source) {
+      FileDocumentSource(:final path) when _isBlobUrl(path) => _loadNetwork(
+        NetworkDocumentSource(Uri.parse(path)),
+        cancellation,
+      ),
       FileDocumentSource() => _loadFile(source, cancellation),
       BytesDocumentSource() => Future.sync(() => _loadBytes(source)),
       NetworkDocumentSource() => _loadNetwork(source, cancellation),
@@ -92,6 +96,9 @@ class SourceLoader {
   /// re-rendered.
   Future<String> cacheKeyOf(DocumentSource source) async {
     return switch (source) {
+      FileDocumentSource(:final path) when _isBlobUrl(path) => _networkKey(
+        NetworkDocumentSource(Uri.parse(path)),
+      ),
       FileDocumentSource(:final path) => (await statFile(path)).cacheKey,
       BytesDocumentSource() => _bytesKey(source),
       NetworkDocumentSource() => _networkKey(source),
@@ -146,10 +153,13 @@ class SourceLoader {
     CancellationToken? cancellation,
   ) async {
     final uri = source.uri;
-    if (uri.scheme != 'http' && uri.scheme != 'https') {
+    if (uri.scheme != 'http' &&
+        uri.scheme != 'https' &&
+        !_isBlobUrl(uri.toString())) {
       throw DocumentException(
         DocumentErrorCode.network,
-        'Only http and https URLs are supported, got "${uri.scheme}".',
+        'Only http and https URLs (and blob: URLs on the web) are supported, '
+        'got "${uri.scheme}".',
       );
     }
     final stop = Completer<void>();
@@ -253,6 +263,10 @@ Uint8List _header(Uint8List bytes) =>
 String _bytesKey(BytesDocumentSource source) => source.id != null
     ? 'id:${source.id}'
     : 'sha256:${sha256.convert(source.bytes)}';
+
+/// Whether [path] is a `blob:` URL this platform can read. On the web, a
+/// picked file's path is one, so it is fetched instead of read from disk.
+bool _isBlobUrl(String path) => supportsBlobUrls && path.startsWith('blob:');
 
 String _networkKey(NetworkDocumentSource source) {
   final headers = source.headers.entries.toList()

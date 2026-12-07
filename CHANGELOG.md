@@ -3,6 +3,14 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Web: a picked file's `blob:` URL (for example `XFile.path` from
+  `file_selector` or `image_picker`) now opens with `DocumentSource.file`
+  and `DocumentSource.network`. Before, both refused it: file paths are not
+  available on the web, and network sources accepted only `http` and
+  `https`.
+
 ## 0.3.1
 
 - PowerPoint: slide placeholders take their position, size, color, bold

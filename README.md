@@ -360,7 +360,7 @@ print('${info.format.name}: ${info.pageCount} pages');
 | --- | --- |
 | Android | Supported |
 | iOS 15+ | Supported |
-| Web (JavaScript and WebAssembly builds) | Supported; no local file paths |
+| Web (JavaScript and WebAssembly builds) | Supported; files as bytes or `blob:` URLs |
 | macOS, Windows, Linux | Not supported yet |
 
 Check support at runtime with `DocumentRenderer.isSupported(format)` and
@@ -411,10 +411,20 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   an App Transport Security exception.
 - Reading files only needs access to the path you pass; the package does not
   request storage permissions.
-- **Web**: `DocumentSource.file` is not available (browsers have no file
-  paths); use `DocumentSource.bytes` (for example from a file picker) or
-  `DocumentSource.network`. Network documents are fetched by the browser, so
-  the server must allow your site's origin (CORS).
+- **Web**: browsers have no file paths. Pass a picked file's bytes with
+  `DocumentSource.bytes` (with its file name), or its `blob:` URL, such as
+  the `XFile.path` from `file_selector` or `image_picker`, to
+  `DocumentSource.file` or `DocumentSource.network`. Other file paths fail
+  with `fileNotFound`. Network documents are fetched by the browser, so the
+  server must allow your site's origin (CORS).
+
+  ```dart
+  // Web: a file picked with file_selector.
+  final file = await openFile();
+  if (file != null) {
+    DocumentViewer.bytes(bytes: await file.readAsBytes(), name: file.name);
+  }
+  ```
 
 ## Known limitations
 

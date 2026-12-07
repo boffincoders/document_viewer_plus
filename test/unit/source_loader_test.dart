@@ -261,6 +261,15 @@ void main() {
         loader.load(DocumentSource.network(Uri.parse('ftp://x/y.pdf'))),
         throwsA(_code(DocumentErrorCode.network)),
       );
+      // blob: URLs exist only in a browser (see test/web/blob_url_test.dart).
+      await expectLater(
+        loader.load(DocumentSource.network(Uri.parse('blob:http://x/1'))),
+        throwsA(_code(DocumentErrorCode.network)),
+      );
+      await expectLater(
+        loader.load(const DocumentSource.file('blob:http://x/1')),
+        throwsA(_code(DocumentErrorCode.fileNotFound)),
+      );
       final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       final port = closed.port;
       await closed.close();

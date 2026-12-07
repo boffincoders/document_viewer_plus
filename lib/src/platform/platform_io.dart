@@ -18,6 +18,9 @@ const String thumbnailCacheFolder = 'document_viewer_plus_thumbnails';
 /// Whether local file paths can be read on this platform.
 const bool supportsLocalFiles = true;
 
+/// Whether `blob:` URLs can be read; they exist only in a browser.
+const bool supportsBlobUrls = false;
+
 /// The size of the regular file at [path] and a cache key that changes when
 /// the file changes (path, size and modification time).
 Future<({int size, String cacheKey})> statFile(String path) async {

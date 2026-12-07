@@ -14,10 +14,14 @@ import 'download.dart';
 /// Whether local file paths can be read on this platform.
 const bool supportsLocalFiles = false;
 
+/// Whether `blob:` URLs can be read. A web file picker's path (such as
+/// `XFile.path`) is one, and the browser can fetch it.
+const bool supportsBlobUrls = true;
+
 const DocumentException _noFiles = DocumentException(
   DocumentErrorCode.fileNotFound,
   'Local file paths are not available on the web; use '
-  'DocumentSource.bytes or DocumentSource.network.',
+  'DocumentSource.bytes, DocumentSource.network or a blob: URL.',
 );
 
 /// Local files cannot be read on the web.

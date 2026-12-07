@@ -17,6 +17,11 @@ sealed class DocumentSource {
   const DocumentSource._();
 
   /// A document stored in a local file at [path].
+  ///
+  /// The web has no local files. There, [path] may be a `blob:` URL, such
+  /// as the `XFile.path` of a file picked with `file_selector` or
+  /// `image_picker`; it is read like [DocumentSource.network]. Other paths
+  /// fail with [DocumentErrorCode.fileNotFound].
   const factory DocumentSource.file(String path) = FileDocumentSource;
 
   /// A document already in memory.
@@ -33,7 +38,8 @@ sealed class DocumentSource {
 
   /// A document downloaded from [uri] with optional HTTP [headers].
   ///
-  /// Only `http` and `https` URLs are accepted.
+  /// `http` and `https` URLs are accepted, and on the web also `blob:` URLs
+  /// (for example a picked file's `XFile.path`).
   const factory DocumentSource.network(Uri uri, {Map<String, String> headers}) =
       NetworkDocumentSource;
 
