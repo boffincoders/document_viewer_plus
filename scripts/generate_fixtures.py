@@ -8,6 +8,12 @@ Writes to test/fixtures/ and example/assets/documents/:
   article.pdf    three pages of wrapped prose, for text search and summaries
   sample.docx    two DOCX pages with styled text, a table, an image, an
                  external link and a javascript: link (must be neutralised)
+  sample.pptx    two slides: title, grouped text, a picture, an external
+                 link, a javascript: link and a link to the other slide
+  sample.xlsx    two sheets: cached formula, shared strings, an inline
+                 string, an external link and a javascript: link
+  sample.doc     Word 97-2003 text with a page break (reading pages)
+  encrypted.xlsx an OLE package with EncryptedPackage, named like a workbook
   encrypted.pdf  sample.pdf encrypted with the user password "secret"
                  (needs qpdf; kept when it exists, since qpdf output varies;
                  delete it to regenerate)
@@ -305,6 +311,292 @@ def build_docx():
     return buffer.getvalue()
 
 
+NS_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+NS_OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+CT = "http://schemas.openxmlformats.org/package/2006/content-types"
+
+
+def _zip(parts):
+    fixed = (1980, 1, 1, 0, 0, 0)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in parts:
+            info = zipfile.ZipInfo(name, fixed)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, data if isinstance(data, bytes) else data.encode())
+    return buffer.getvalue()
+
+
+def _rels(pairs):
+    body = "".join(
+        f'<Relationship Id="{rid}" Type="{NS_OFFICE}/{kind}" Target="{target}"'
+        + (' TargetMode="External"' if external else "")
+        + "/>"
+        for rid, kind, target, external in pairs
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<Relationships xmlns="{NS_REL}">{body}</Relationships>'
+    )
+
+
+def build_xlsx():
+    shared = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="3" uniqueCount="3">'
+        "<si><t>Rainwater</t></si><si><t>Cost</t></si><si><t>Tank</t></si></sst>"
+    )
+    workbook = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        f'xmlns:r="{NS_OFFICE}"><sheets>'
+        '<sheet name="Budget" sheetId="1" r:id="rId1"/>'
+        '<sheet name="Notes" sheetId="2" r:id="rId2"/>'
+        "</sheets></workbook>"
+    )
+    budget = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        f'xmlns:r="{NS_OFFICE}"><sheetData>'
+        '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>'
+        '<row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>120</v></c></row>'
+        '<row r="3"><c r="A3" t="inlineStr"><is><t>Pump</t></is></c>'
+        "<c r=\"B3\"><f>B2*2</f><v>240</v></c></row>"
+        "</sheetData><hyperlinks>"
+        '<hyperlink ref="A1" r:id="rIdLink"/>'
+        '<hyperlink ref="B1" r:id="rIdJs"/>'
+        "</hyperlinks></worksheet>"
+    )
+    notes = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<sheetData><row r="1"><c r="A1" t="inlineStr"><is>'
+        "<t>Drinking water needs filtration.</t></is></c></row></sheetData></worksheet>"
+    )
+    types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<Types xmlns="{CT}">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        "</Types>"
+    )
+    return _zip([
+        ("[Content_Types].xml", types),
+        ("_rels/.rels", _rels([("rId1", "officeDocument", "xl/workbook.xml", False)])),
+        ("xl/workbook.xml", workbook),
+        ("xl/sharedStrings.xml", shared),
+        ("xl/_rels/workbook.xml.rels", _rels([
+            ("rId1", "worksheet", "worksheets/sheet1.xml", False),
+            ("rId2", "worksheet", "worksheets/sheet2.xml", False),
+        ])),
+        ("xl/worksheets/sheet1.xml", budget),
+        ("xl/worksheets/sheet2.xml", notes),
+        ("xl/worksheets/_rels/sheet1.xml.rels", _rels([
+            ("rIdLink", "hyperlink", "https://example.com/water", True),
+            ("rIdJs", "hyperlink", "javascript:alert(1)", True),
+        ])),
+    ])
+
+
+A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+
+
+def _shape(text, x, y, cx, cy, extra="", link=None):
+    click = f'<a:hlinkClick r:id="{link}"/>' if link else ""
+    return (
+        "<p:sp><p:spPr><a:xfrm>"
+        f'<a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/>'
+        "</a:xfrm><a:solidFill><a:srgbClr val=\"1F4E79\"/></a:solidFill></p:spPr>"
+        "<p:txBody><a:p><a:r>"
+        f'<a:rPr sz="2400" b="1">{click}<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:rPr>'
+        f"<a:t>{text}</a:t></a:r></a:p></p:txBody>{extra}</p:sp>"
+    )
+
+
+def build_pptx():
+    slide_cx, slide_cy = 12192000, 6858000
+    presentation = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<p:presentation xmlns:p="{P}" xmlns:r="{NS_OFFICE}" xmlns:a="{A}">'
+        f'<p:sldSz cx="{slide_cx}" cy="{slide_cy}"/>'
+        '<p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst>'
+        "</p:presentation>"
+    )
+    picture = (
+        "<p:pic><p:nvPicPr><p:cNvPr id=\"4\" name=\"dot\"/></p:nvPicPr>"
+        '<p:blipFill><a:blip r:embed="rIdImg"/></p:blipFill><p:spPr><a:xfrm>'
+        '<a:off x="1828800" y="3657600"/><a:ext cx="9525" cy="9525"/>'
+        "</a:xfrm></p:spPr></p:pic>"
+    )
+    group = (
+        "<p:grpSp><p:grpSpPr><a:xfrm>"
+        '<a:off x="8000000" y="1905000"/><a:ext cx="4000000" cy="800000"/>'
+        '<a:chOff x="0" y="0"/><a:chExt cx="4000000" cy="800000"/>'
+        "</a:xfrm></p:grpSpPr>"
+        + _shape("Grouped note", 0, 0, 3000000, 600000)
+        + "</p:grpSp>"
+    )
+    slide1 = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<p:sld xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{NS_OFFICE}"><p:cSld>'
+        '<p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></p:bgPr></p:bg>'
+        "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/></p:nvGrpSpPr><p:grpSpPr/>"
+        + _shape("Rainwater Harvesting", 457200, 365760, 9144000, 1200000)
+        + _shape("Read more", 457200, 1800000, 3000000, 600000, link="rIdWeb")
+        + _shape("Do not run", 457200, 2500000, 3000000, 600000, link="rIdJs")
+        + group
+        + picture
+        + "</p:spTree></p:cSld></p:sld>"
+    )
+    slide2 = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<p:sld xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{NS_OFFICE}"><p:cSld>'
+        "<p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/></p:nvGrpSpPr><p:grpSpPr/>"
+        + _shape("A storage tank holds the water.", 457200, 457200, 9144000, 1200000)
+        + _shape("Back to start", 457200, 2000000, 3000000, 600000, link="rIdBack")
+        + "</p:spTree></p:cSld></p:sld>"
+    )
+    types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<Types xmlns="{CT}">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Default Extension="png" ContentType="image/png"/>'
+        '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
+        "</Types>"
+    )
+    return _zip([
+        ("[Content_Types].xml", types),
+        ("_rels/.rels", _rels([("rId1", "officeDocument", "ppt/presentation.xml", False)])),
+        ("ppt/presentation.xml", presentation),
+        ("ppt/_rels/presentation.xml.rels", _rels([
+            ("rId1", "slide", "slides/slide1.xml", False),
+            ("rId2", "slide", "slides/slide2.xml", False),
+        ])),
+        ("ppt/slides/slide1.xml", slide1),
+        ("ppt/slides/slide2.xml", slide2),
+        ("ppt/slides/_rels/slide1.xml.rels", _rels([
+            ("rIdWeb", "hyperlink", "https://example.com/water", True),
+            ("rIdJs", "hyperlink", "javascript:alert(1)", True),
+            ("rIdImg", "image", "../media/dot.png", False),
+        ])),
+        ("ppt/slides/_rels/slide2.xml.rels", _rels([
+            ("rIdBack", "slide", "slide1.xml", False),
+        ])),
+        ("ppt/media/dot.png", docx_png(1, 1, (31, 78, 121))),
+    ])
+
+
+def _ole_entry(name, kind, start, size):
+    data = bytearray(128)
+    encoded = (name + "\0").encode("utf-16le")
+    data[: len(encoded)] = encoded
+    struct.pack_into("<H", data, 0x40, len(encoded))
+    data[0x42] = kind
+    for offset in (0x44, 0x48, 0x4C):
+        struct.pack_into("<I", data, offset, 0xFFFFFFFF)
+    struct.pack_into("<I", data, 0x74, start & 0xFFFFFFFF)
+    struct.pack_into("<I", data, 0x78, size & 0xFFFFFFFF)
+    return data
+
+
+def compound_file(streams):
+    """A CFB v3 file whose streams are each smaller than the mini cutoff."""
+    mini = 64
+    sector = 512
+    end = 0xFFFFFFFE
+    free = 0xFFFFFFFF
+    mini_blob = bytearray()
+    locations = []
+    for name, payload in streams:
+        if len(payload) >= 4096:
+            raise ValueError(f"{name} must stay in the mini stream")
+        if not payload:
+            locations.append((name, end, 0))
+            continue
+        start = len(mini_blob) // mini
+        pad = (mini - len(payload) % mini) % mini
+        mini_blob.extend(payload)
+        mini_blob.extend(bytes(pad))
+        locations.append((name, start, len(payload)))
+    logical = len(mini_blob)
+    if logical % sector:
+        mini_blob.extend(bytes(sector - logical % sector))
+    data_sectors = len(mini_blob) // sector
+    fat = [free] * (sector // 4)
+    fat[0] = end
+    fat[1] = end
+    fat[2] = end
+    for index in range(data_sectors):
+        fat[3 + index] = end if index == data_sectors - 1 else 4 + index
+    mini_fat = [free] * (sector // 4)
+    for _name, start, size in locations:
+        if size <= 0:
+            continue
+        count = (size + mini - 1) // mini
+        for index in range(count - 1):
+            mini_fat[start + index] = start + index + 1
+        mini_fat[start + count - 1] = end
+    directory = bytearray(sector)
+    root_start = 3 if data_sectors else end
+    entries = [_ole_entry("Root Entry", 5, root_start, logical)]
+    entries.extend(_ole_entry(name, 2, start, size) for name, start, size in locations)
+    for index, entry in enumerate(entries):
+        directory[index * 128 : (index + 1) * 128] = entry
+    header = bytearray(512)
+    header[0:8] = bytes([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])
+    struct.pack_into("<H", header, 0x18, 0x003E)
+    struct.pack_into("<H", header, 0x1A, 0x0003)
+    struct.pack_into("<H", header, 0x1C, 0xFFFE)
+    struct.pack_into("<H", header, 0x1E, 9)
+    struct.pack_into("<H", header, 0x20, 6)
+    struct.pack_into("<I", header, 0x2C, 1)
+    struct.pack_into("<I", header, 0x30, 1)
+    struct.pack_into("<I", header, 0x38, 4096)
+    struct.pack_into("<I", header, 0x3C, 2)
+    struct.pack_into("<I", header, 0x40, 1)
+    struct.pack_into("<I", header, 0x44, end)
+    struct.pack_into("<I", header, 0x4C, 0)
+    for index in range(1, 109):
+        struct.pack_into("<I", header, 0x4C + index * 4, free)
+
+    def sector_bytes(values):
+        return b"".join(struct.pack("<I", value) for value in values)
+
+    return bytes(header) + sector_bytes(fat) + bytes(directory) + sector_bytes(mini_fat) + bytes(mini_blob)
+
+
+def build_doc():
+    text = (
+        "Rainwater harvesting\r"
+        "A storage tank collects runoff.\r\f"
+        "Maintenance is simple.\r"
+    )
+    ccp = len(text)
+    word = bytearray(1024 + ccp * 2)
+    struct.pack_into("<H", word, 0, 0xA5EC)
+    struct.pack_into("<H", word, 2, 0x00C1)
+    struct.pack_into("<H", word, 0x0A, 0x1200)  # fWhichTblStm | fExtChar
+    struct.pack_into("<H", word, 0x0C, 0x00BF)
+    struct.pack_into("<H", word, 32, 0x000E)
+    struct.pack_into("<H", word, 62, 0x0016)
+    struct.pack_into("<i", word, 76, ccp)
+    struct.pack_into("<H", word, 152, 0x005D)
+    struct.pack_into("<I", word, 418, 0)
+    struct.pack_into("<I", word, 422, 21)
+    encoded = text.encode("utf-16le")
+    word[1024 : 1024 + len(encoded)] = encoded
+    clx = bytearray(25)
+    clx[0] = 2
+    struct.pack_into("<I", clx, 1, 16)
+    struct.pack_into("<i", clx, 5, 0)
+    struct.pack_into("<i", clx, 9, ccp)
+    struct.pack_into("<I", clx, 15, 1024)
+    return compound_file([("WordDocument", bytes(word)), ("1Table", bytes(clx))])
+
+
 def main():
     sample = build_pdf(
         [
@@ -317,6 +609,10 @@ def main():
     corrupt = b"%PDF-1.4\n" + bytes(range(256)) * 4
     article = build_text_pdf(article_pages())
     docx = build_docx()
+    pptx = build_pptx()
+    xlsx = build_xlsx()
+    doc = build_doc()
+    encrypted_xlsx = compound_file([("EncryptedPackage", b"\x00")])
 
     for directory in OUTPUTS:
         directory.mkdir(parents=True, exist_ok=True)
@@ -325,6 +621,10 @@ def main():
         (directory / "corrupt.pdf").write_bytes(corrupt)
         (directory / "article.pdf").write_bytes(article)
         (directory / "sample.docx").write_bytes(docx)
+        (directory / "sample.pptx").write_bytes(pptx)
+        (directory / "sample.xlsx").write_bytes(xlsx)
+        (directory / "sample.doc").write_bytes(doc)
+        (directory / "encrypted.xlsx").write_bytes(encrypted_xlsx)
         encrypted = directory / "encrypted.pdf"
         # qpdf uses a random salt, so keep an existing file to avoid churn.
         if encrypted.exists():
