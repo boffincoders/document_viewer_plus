@@ -317,4 +317,38 @@ void main() {
     await pumpUntil(tester, find.textContaining('filtration'));
     expect(indicator(tester), '2 / 2');
   });
+
+  testWidgets('layout menu switches direction and paper size', (tester) async {
+    Future<void> choose(String label) async {
+      await tester.tap(find.byKey(DocumentToolbar.layoutKey));
+      await pumpUntil(tester, find.text(label));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text(label));
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await openTile(tester, 'sample.pdf');
+    await pumpUntil(tester, find.text('1 / 3'));
+    await settleRoute(tester);
+    await choose('Scroll horizontally');
+    expect(find.byIcon(Icons.view_week_outlined), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('next-page')));
+    await pumpUntil(tester, find.text('2 / 3'));
+    await choose('Scroll vertically');
+    await tester.pump(const Duration(seconds: 1));
+    expect(indicator(tester), '2 / 3');
+    await goBack(tester);
+    await pumpUntil(tester, find.text('Documents'));
+
+    await openTile(tester, 'sample.xlsx');
+    await pumpUntil(tester, find.text('Budget'));
+    await settleRoute(tester);
+    await choose('A4');
+    await pumpUntil(tester, find.text('Budget'));
+    expect(indicator(tester), '1 / 2');
+    await choose('Scroll vertically');
+    await pumpUntil(tester, find.byType(ListView));
+    expect(find.text('Budget'), findsOneWidget);
+  });
 }
