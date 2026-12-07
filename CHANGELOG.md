@@ -21,6 +21,8 @@ All notable changes to this package are documented here. This project follows
 - The toolbar has a layout menu for the scroll direction and paper size
   (`DocumentToolbarOptions.showLayout` and `pageSizes`).
 - `DocumentCapabilities` gains `scrollDirection` and `pageSize`.
+- Web: menus, dialogs and the summary sheet over a DOCX document now get
+  their taps; before, the document's frame could take them.
 - Fixed "setState() or markNeedsBuild() called during build" when a
   `DocumentViewer` starts loading while another widget listens to the same
   `DocumentController`, for example a new viewer for each picked file, or a

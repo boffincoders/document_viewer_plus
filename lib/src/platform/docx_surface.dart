@@ -23,6 +23,11 @@ abstract class DocxSurface {
   /// The visible page. Build it at most once per surface.
   Widget buildView();
 
+  /// Whether the visible page takes taps and scrolling. The viewer turns it
+  /// off while a menu, dialog or sheet covers it: on the web the page is an
+  /// iframe, which would otherwise take the taps meant for them.
+  set interactive(bool value);
+
   /// Releases the page. Safe to call more than once.
   Future<void> dispose();
 }

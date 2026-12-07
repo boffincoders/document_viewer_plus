@@ -86,6 +86,13 @@ class IframeDocxSurface implements DocxSurface {
   }
 
   @override
+  set interactive(bool value) {
+    if (visible) {
+      _frame.style.pointerEvents = value ? 'auto' : 'none';
+    }
+  }
+
+  @override
   Widget buildView() {
     final viewType = 'document_viewer_plus-docx-${_nextViewId++}';
     ui_web.platformViewRegistry.registerViewFactory(

@@ -359,6 +359,12 @@ class FakeDocxSurface implements DocxSurface {
   }
 
   @override
+  set interactive(bool value) => interactiveValues.add(value);
+
+  /// Every value given to [interactive], in order.
+  final List<bool> interactiveValues = [];
+
+  @override
   Widget buildView() {
     views++;
     return const SizedBox.expand(key: ValueKey('fake-docx-view'));

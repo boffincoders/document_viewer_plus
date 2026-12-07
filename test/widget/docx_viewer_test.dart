@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
@@ -198,6 +199,26 @@ void main() {
       await tester.pump();
       expect(directions(), [true, false]);
       expect(surface.views, 1);
+    });
+
+    testWidgets('routes above the viewer get its taps', (tester) async {
+      await open(tester);
+      final surface = viewSurface();
+      expect(surface.interactiveValues.last, isTrue);
+      final context = tester.element(
+        find.byKey(const ValueKey('fake-docx-view')),
+      );
+      unawaited(
+        showDialog<void>(
+          context: context,
+          builder: (_) => const Text('dialog'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(surface.interactiveValues.last, isFalse);
+      Navigator.of(context).pop();
+      await tester.pumpAndSettle();
+      expect(surface.interactiveValues.last, isTrue);
     });
 
     testWidgets('keeps zoom within the limits the app sets', (tester) async {

@@ -61,6 +61,10 @@ class WebViewDocxSurface implements DocxSurface {
   @override
   Widget buildView() => WebViewWidget(controller: _controller);
 
+  // Flutter draws routes over the WebView and sends their taps to them.
+  @override
+  set interactive(bool value) {}
+
   @override
   Future<void> dispose() async {
     if (_disposed) {

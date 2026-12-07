@@ -255,6 +255,14 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A route above this one (the toolbar's menus, the summary sheet, a
+    // dialog) gets the taps over the page.
+    _session.surface.interactive = ModalRoute.of(context)?.isCurrent ?? true;
+  }
+
+  @override
   void didUpdateWidget(_DocxDocumentView oldWidget) {
     super.didUpdateWidget(oldWidget);
     final binding = widget.binding;
