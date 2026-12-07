@@ -178,6 +178,67 @@ void main() {
     expect(controller.isReady, isTrue);
   });
 
+  testWidgets(
+    'a new viewer may reuse a controller another viewer still holds',
+    (tester) async {
+      // An app that shows a fresh viewer for each picked file, keyed by file,
+      // with one controller: the new viewer starts loading while the old one
+      // is still mounted and listening.
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      Widget page(int file) => _host(
+        DocumentViewer.bytes(
+          key: ValueKey(file),
+          bytes: file == 0 ? _pdf : Uint8List.fromList(_pdf),
+          name: 'file$file.pdf',
+          controller: controller,
+        ),
+      );
+      await tester.pumpWidget(page(0));
+      await tester.pump();
+      expect(controller.isReady, isTrue);
+
+      await tester.pumpWidget(page(1));
+      expect(tester.takeException(), isNull);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(controller.isReady, isTrue);
+      expect(adapter.documents.first.disposed, isTrue);
+    },
+  );
+
+  testWidgets('widgets built before the viewer may listen to its controller', (
+    tester,
+  ) async {
+    // A page title that follows the controller, above a viewer that appears
+    // once a file is chosen.
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    Widget page({required bool open}) => _host(
+      Column(
+        children: [
+          ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => Text('state ${controller.state.name}'),
+          ),
+          if (open)
+            Expanded(
+              child: DocumentViewer.bytes(bytes: _pdf, controller: controller),
+            ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(page(open: false));
+    expect(find.text('state idle'), findsOneWidget);
+
+    await tester.pumpWidget(page(open: true));
+    expect(tester.takeException(), isNull);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('state ready'), findsOneWidget);
+  });
+
   testWidgets('swapping controllers moves the document', (tester) async {
     final a = DocumentController();
     final b = DocumentController();

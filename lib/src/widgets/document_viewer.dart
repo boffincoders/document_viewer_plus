@@ -288,7 +288,7 @@ class _DocumentViewerState extends State<DocumentViewer> {
     final oldController = oldWidget.controller ?? _ownController!;
     if (widget.controller != oldWidget.controller) {
       oldController.removeListener(_onControllerChanged);
-      controllerRelease(oldController);
+      controllerRelease(oldController, owner: this);
       if (widget.controller != null) {
         _ownController?.dispose();
         _ownController = null;
@@ -307,7 +307,7 @@ class _DocumentViewerState extends State<DocumentViewer> {
     if (_ownController != null) {
       _ownController!.dispose();
     } else {
-      controllerRelease(_controller);
+      controllerRelease(_controller, owner: this);
     }
     super.dispose();
   }
@@ -319,6 +319,11 @@ class _DocumentViewerState extends State<DocumentViewer> {
         widget.source,
         password: widget.password,
         initialPageIndex: widget.initialPageIndex,
+        owner: this,
+        // Called from initState and didUpdateWidget, during a build: other
+        // widgets listening to the controller rebuild after this frame.
+        deferNotify: (notify) =>
+            WidgetsBinding.instance.addPostFrameCallback((_) => notify()),
       ),
     );
   }

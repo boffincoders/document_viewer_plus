@@ -3,6 +3,17 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Fixed "setState() or markNeedsBuild() called during build" when a
+  `DocumentViewer` starts loading while another widget listens to the same
+  `DocumentController`, for example a new viewer for each picked file, or a
+  title built from the controller. The viewer now tells listeners about the
+  loading state after the frame.
+- A viewer leaving the tree no longer closes a document that a newer viewer
+  has since loaded into the same controller; before, the new viewer could
+  stay on its loading indicator.
+
 ## 0.3.2
 
 - Web: a picked file's `blob:` URL (for example `XFile.path` from

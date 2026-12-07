@@ -64,6 +64,10 @@ class DocumentController extends ChangeNotifier {
   int? _pendingPage;
   CancellationToken? _loading;
   int _generation = 0;
+
+  /// The viewer that loaded the current document, so that only it releases
+  /// the controller when it goes away.
+  Object? _owner;
   DocumentSource? _source;
   String? _password;
   RenderingEngine? _engine;
@@ -348,11 +352,16 @@ class DocumentController extends ChangeNotifier {
     return count;
   }
 
+  /// Loads [source]. Listeners hear about the loading state at once, or,
+  /// with [deferNotify], when it runs the callback it is given: a viewer
+  /// that loads while widgets are building passes one that waits for the
+  /// end of the frame, since a listener may not rebuild during a build.
   Future<void> _load(
     RenderingEngine engine,
     DocumentSource source,
-    String? password,
-  ) async {
+    String? password, {
+    void Function(VoidCallback notify)? deferNotify,
+  }) async {
     _assertNotDisposed();
     _engine = engine;
     _source = source;
@@ -365,7 +374,19 @@ class DocumentController extends ChangeNotifier {
     _info = null;
     _error = null;
     _zoom = null;
-    notifyListeners();
+    if (deferNotify == null) {
+      notifyListeners();
+    } else {
+      deferNotify(() {
+        // Skip it if the load has finished, failed or been replaced since:
+        // that change notified listeners already.
+        if (!_disposed &&
+            generation == _generation &&
+            _state == DocumentLoadState.loading) {
+          notifyListeners();
+        }
+      });
+    }
     try {
       final opened = await engine.open(
         source,
@@ -454,6 +475,7 @@ class DocumentController extends ChangeNotifier {
   }
 
   void _release() {
+    _owner = null;
     _generation++;
     _loading?.cancel();
     _loading = null;
@@ -486,20 +508,40 @@ class DocumentController extends ChangeNotifier {
 
 // Internal hooks for DocumentViewer. Not exported from the package library.
 
-/// Starts loading [source] into [controller], starting at [initialPageIndex].
+/// Starts loading [source] into [controller], starting at [initialPageIndex],
+/// on behalf of [owner] (the viewer). See [DocumentController._load] for
+/// [deferNotify].
 Future<void> controllerLoad(
   DocumentController controller,
   DocumentSource source, {
   String? password,
   int initialPageIndex = 0,
   RenderingEngine? engine,
+  Object? owner,
+  void Function(VoidCallback notify)? deferNotify,
 }) {
-  controller._pageIndex = initialPageIndex;
-  return controller._load(engine ?? RenderingEngine.instance, source, password);
+  controller
+    .._pageIndex = initialPageIndex
+    .._owner = owner;
+  return controller._load(
+    engine ?? RenderingEngine.instance,
+    source,
+    password,
+    deferNotify: deferNotify,
+  );
 }
 
 /// Closes the document and returns [controller] to idle without notifying.
-void controllerRelease(DocumentController controller) => controller._release();
+///
+/// With an [owner], does nothing unless that viewer loaded the current
+/// document: a viewer leaving the tree must not close the document a newer
+/// viewer has since loaded into the same controller.
+void controllerRelease(DocumentController controller, {Object? owner}) {
+  if (owner != null && controller._owner != owner) {
+    return;
+  }
+  controller._release();
+}
 
 /// The open document of [controller], or `null`.
 OpenedDocument? controllerDocument(DocumentController controller) =>
