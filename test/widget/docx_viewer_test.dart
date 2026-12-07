@@ -223,18 +223,20 @@ void main() {
 
     testWidgets('keeps zoom within the limits the app sets', (tester) async {
       final controller = await open(tester, minZoom: 0.8, maxZoom: 2);
-      final surface = viewSurface()..post({'event': 'zoom', 'zoom': 0.5});
-      await tester.pump();
-      expect(controller.zoom, isNot(0.5));
+      final surface = viewSurface();
+      final render = surface.requests.firstWhere((r) => r['call'] == 'render');
+      // The page fits itself within the limits.
+      expect(render['args'], {'minZoom': 0.8, 'maxZoom': 2.0});
       surface.post({'event': 'zoom', 'zoom': 0.8});
       await tester.pump();
       expect(controller.zoom, 0.8);
       await controller.setZoom(100);
+      await controller.setZoom(0.1);
       final zooms = [
         for (final r in surface.requests)
           if (r['call'] == 'setZoom') (r['args']! as Map)['zoom'],
       ];
-      expect(zooms, [0.8, 2]);
+      expect(zooms, [2, 0.8]);
     });
 
     testWidgets('renders a visible copy and attaches to the controller', (

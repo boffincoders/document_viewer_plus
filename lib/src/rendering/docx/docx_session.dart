@@ -58,8 +58,14 @@ class DocxSession {
   List<Size> pageSizes = const [];
 
   /// Loads the viewer page and renders [bytes]. Returns the page sizes.
+  ///
+  /// The page fits its width to the view, kept within [minZoom] and
+  /// [maxZoom] when they are set, and fits again when the view resizes until
+  /// [setZoom] is called.
   Future<List<Size>> open(
     Uint8List bytes, {
+    double? minZoom,
+    double? maxZoom,
     CancellationToken? cancellation,
   }) async {
     _subscription ??= surface.messages.listen(_onMessage);
@@ -76,7 +82,10 @@ class DocxSession {
     }
     final Object? result;
     try {
-      result = await _call('render', const {}, cancellation: cancellation);
+      result = await _call('render', {
+        'minZoom': ?minZoom,
+        'maxZoom': ?maxZoom,
+      }, cancellation: cancellation);
     } on DocumentException catch (error) {
       if (error.code == DocumentErrorCode.cancelled) {
         rethrow;

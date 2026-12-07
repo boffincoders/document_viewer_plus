@@ -227,7 +227,11 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
 
   Future<void> _open() async {
     try {
-      await _session.open(widget.opened.bytes);
+      await _session.open(
+        widget.opened.bytes,
+        minZoom: widget.binding.minZoom ?? docxMinZoom,
+        maxZoom: widget.binding.maxZoom ?? docxMaxZoom,
+      );
       if (!mounted) {
         return;
       }
@@ -304,12 +308,6 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
   }
 
   void _onZoom(double zoom) {
-    final allowed = widget.binding.clampZoom(zoom, docxMinZoom, docxMaxZoom);
-    if (mounted && allowed != zoom) {
-      // The page was fitted outside the app's limits: zoom to the nearest.
-      _session.setZoom(allowed);
-      return;
-    }
     _zoom = zoom;
     if (mounted) {
       widget.binding.onZoomChanged(zoom);

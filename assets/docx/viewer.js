@@ -12,6 +12,8 @@
   var pageWidth = 0;
   var pageHeight = 0;
   var horizontal = false;
+  var minZoom = 0;
+  var maxZoom = Infinity;
   var zoom = 1;
   var fitted = true;
   var currentPage = -1;
@@ -180,7 +182,9 @@
     if (horizontal && pageHeight) {
       scale = Math.min(scale, (window.innerHeight - 2 * PAGE_GAP) / pageHeight);
     }
-    return Math.min(1, scale);
+    // The minimum applies to the user's zoom, not to fitting: on iOS the
+    // first fit can run before the view has its final width.
+    return Math.min(maxZoom, 1, scale);
   }
 
   function scrollToPage(page) {
@@ -257,6 +261,8 @@
     },
 
     render: function (args) {
+      if (typeof args.minZoom === 'number') { minZoom = args.minZoom; }
+      if (typeof args.maxZoom === 'number') { maxZoom = args.maxZoom; }
       var body = document.getElementById('body');
       var styles = document.getElementById('styles');
       return docx.renderAsync(bytesFromChunks(), body, styles, {
