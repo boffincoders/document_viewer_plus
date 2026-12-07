@@ -34,9 +34,10 @@ schema: article
       <tr><td><code>DocumentSource.network(uri, headers:)</code></td><td>HTTP(S)</td><td>Downloaded into memory up to <code>maxDocumentBytes</code>. Headers are never logged.</td></tr>
     </tbody>
   </table>
-  <p>The format is detected from the content, not the name, so DOCX bytes need no file name. PDF and, from
-  0.2.0, DOCX are supported. DOCX renders on the device with the bundled docx-preview library in a local page
-  without network access: a WebView on Android and iOS, an iframe on the web.</p>
+  <p>The format is detected from the content when the whole file is available, so Office bytes need no file
+  name. PDF, and from 0.2.0 DOCX, PPTX, XLSX and DOC (Word 97-2003), are supported. DOCX renders on the device
+  with the bundled docx-preview library in a local page without network access: a WebView on Android and iOS,
+  an iframe on the web. PPTX and XLSX are drawn as Flutter pages. DOC shows extracted text on reading pages.</p>
 
   <h2 id="viewer">DocumentViewer</h2>
   <table>
@@ -69,6 +70,7 @@ schema: article
       <tr><td><code>showSearch</code></td><td><code>true</code></td><td>Search field, match count, previous and next.</td></tr>
       <tr><td><code>showSummary</code></td><td><code>true</code></td><td>On-device summary sheet.</td></tr>
       <tr><td><code>summarySentences</code> / <code>summarizer</code></td><td>5 / default</td><td>How the summary is made.</td></tr>
+      <tr><td><code>actions</code></td><td>none</td><td>App buttons (<code>DocumentToolbarAction</code>) after the built-in controls.</td></tr>
     </tbody>
   </table>
   <p>Build <code>DocumentToolbar(controller:, options:)</code> to place it yourself. Its controls have
@@ -149,9 +151,11 @@ schema: article
   <h2 id="limitations">Known limitations</h2>
   <ul>
     <li>DOCX layout may differ from Microsoft Word; pages follow the breaks saved in the file. Comments and
-    tracked changes are not shown. Password-protected DOCX files are not supported.</li>
-    <li>DOCX zoom uses the toolbar or the controller; pinch zoom is PDF only. DOCX page overlays can trail
-    the page by a frame while scrolling.</li>
+    tracked changes are not shown. Password-protected DOCX, PPTX, XLSX and DOC files are not decrypted.</li>
+    <li>DOCX zoom uses the toolbar or the controller. PPTX, XLSX and DOC also pinch-zoom. DOCX page overlays
+    can trail the page by a frame while scrolling.</li>
+    <li>PPTX omits charts, SmartArt, animations and theme colors. XLSX shows cached formula values. DOC pages
+    are reading pages (a page break, then 40 lines), not Word's printed layout.</li>
     <li>Search and summaries need a text layer; OCR is not included.</li>
     <li>Summaries are extractive and use English stop words by default.</li>
     <li>Text selection, annotations and form filling are not exposed yet.</li>

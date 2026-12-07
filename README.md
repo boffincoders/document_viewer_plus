@@ -1,26 +1,39 @@
-# Document Viewer Plus — Flutter PDF & DOCX Viewer, Search & Thumbnails
+# Document Viewer Plus — Flutter PDF, Word, PowerPoint & Excel Viewer
 
 [![pub package](https://img.shields.io/pub/v/document_viewer_plus.svg)](https://pub.dev/packages/document_viewer_plus)
 [![CI](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml/badge.svg)](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-One small API to **display, search and summarise PDF and Word (DOCX)
-documents** in a Flutter app and to **generate thumbnails** (PNG preview
-images) on **Android, iOS and the web**, offline, without an external app or
-a backend.
+One small API to **display, search and summarise PDF, Word (DOC and DOCX),
+PowerPoint (PPTX) and Excel (XLSX) documents** in a Flutter app and to
+**generate thumbnails** (PNG preview images) on **Android, iOS and the web**,
+offline, without an external app or a backend.
 
 **[Live demo](https://boffincoders.github.io/document_viewer_plus/demo/)** ·
 **[Website and guides](https://boffincoders.github.io/document_viewer_plus/)** ·
 **[API reference](https://pub.dev/documentation/document_viewer_plus/latest/)**
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-thumbnail-gallery.png" alt="Flutter PDF thumbnail gallery" width="200">
-  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-search.png" alt="Flutter PDF viewer with highlighted search matches" width="200">
-  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-summary.png" alt="On-device PDF summary with page numbers and keywords" width="200">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/demo.gif" alt="Flutter document viewer opening PowerPoint, Excel, Word 97-2003 and Word DOCX files" width="260">
 </p>
 
-- `DocumentViewer` — scrolling PDF and DOCX viewer with zoom and page
-  navigation, and an optional toolbar (document name, zoom, search, summary).
+<p align="center">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pptx-viewer.png" alt="Flutter PowerPoint PPTX viewer" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/xlsx-viewer.png" alt="Flutter Excel XLSX viewer" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/doc-viewer.png" alt="Flutter Word 97-2003 DOC viewer" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/docx-viewer.png" alt="Flutter Word DOCX viewer" width="160">
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-thumbnail-gallery.png" alt="Flutter PDF thumbnail gallery" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-search.png" alt="Flutter PDF viewer with highlighted search matches" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-summary.png" alt="On-device PDF summary with page numbers and keywords" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/office-gallery.png" alt="Thumbnails of PDF, Word, PowerPoint and Excel documents with format badges" width="160">
+</p>
+
+- `DocumentViewer` — scrolling viewer for PDF, Word, PowerPoint and Excel,
+  with zoom, page navigation and an optional toolbar (document name, zoom,
+  search, summary).
 - Overlays: a widget on every page (stamps, watermarks, signature boxes) and
   a layer over the whole viewer (badges, custom controls).
 - Links in documents open in the default browser, mail or phone app, or in
@@ -37,8 +50,9 @@ a backend.
 
 > DOCX is rendered on the device by the bundled
 > [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) library in a
-> local page with no network access. Layout is close to Microsoft Word but
-> not identical; see [Known limitations](#known-limitations).
+> local page with no network access. PPTX and XLSX are drawn by the package
+> itself. DOC shows the document's text on reading pages. None of these is a
+> pixel-perfect Office layout; see [Known limitations](#known-limitations).
 
 ## Installation
 
@@ -52,9 +66,9 @@ rendering uses [PDFium](https://pdfium.googlesource.com/pdfium/) through the
 [pdfrx](https://pub.dev/packages/pdfrx) package (WebAssembly on the web; both
 the JavaScript and the `--wasm` web builds work). DOCX renders in a
 [WebView](https://pub.dev/packages/webview_flutter) on Android and iOS and in
-an iframe on the web.
+an iframe on the web. PPTX, XLSX and DOC are drawn with Flutter widgets.
 
-## Flutter PDF and DOCX viewer
+## Flutter document viewer
 
 ```dart
 import 'package:document_viewer_plus/document_viewer_plus.dart';
@@ -94,6 +108,10 @@ DocumentViewer.file(
   ),
 );
 ```
+
+`actions` adds the app's own buttons after the built-in ones. Each
+`DocumentToolbarAction` has an icon, a tooltip and an `onPressed` callback.
+A null callback leaves the button disabled.
 
 Without `toolbar` (the default) the viewer shows the document alone, so you
 can build your own controls on `DocumentController`. To place the toolbar
@@ -176,7 +194,8 @@ DocumentViewer.file(
 ```
 
 On DOCX the page positions come from the page that renders the document, so
-page overlays can trail the page by a frame while scrolling.
+page overlays can trail the page by a frame while scrolling. PPTX, XLSX and
+DOC overlays use the page's on-screen size.
 
 ### Links
 
@@ -272,7 +291,7 @@ final summary = await DocumentRenderer.summarize(
 Scanned PDFs without a text layer have no text: search finds nothing and
 `summarize` throws `DocumentErrorCode.noText`. OCR is not included.
 
-## PDF and DOCX thumbnail generation
+## Thumbnail generation
 
 As a widget (rendered at the device pixel ratio, cached, and cancelled when it
 scrolls out of a list):
@@ -324,18 +343,18 @@ print('${info.format.name}: ${info.pageCount} pages');
 
 ## Capability matrix
 
-| Feature | PDF | DOCX |
-| --- | --- | --- |
-| Viewer with scrolling | Yes | Yes |
-| Zoom | Pinch and controls | Controls (toolbar or controller) |
-| Page count and page navigation | Yes | Yes (pages as laid out) |
-| Thumbnail of any page | Yes | Yes |
-| Page and viewer overlays | Yes | Yes |
-| Links open in the browser, mail or phone app | Yes | Yes |
-| Password-protected documents | Yes | No |
-| Text search with highlights | Yes | Yes |
-| Text extraction and on-device summary | Yes | Yes |
-| Local file, bytes, HTTP(S) URL | Yes | Yes (no local files on the web) |
+| Feature | PDF | DOCX | PPTX | XLSX | DOC |
+| --- | --- | --- | --- | --- | --- |
+| Viewer with scrolling | Yes | Yes | Yes | Yes | Yes (text) |
+| Zoom | Pinch and controls | Controls | Pinch and controls | Pinch and controls | Pinch and controls |
+| Page count and navigation | Yes | Yes (laid out) | Yes (one slide) | Yes (one sheet) | Yes (reading pages) |
+| Thumbnail of any page | Yes | Yes | Yes | Yes | Yes |
+| Page and viewer overlays | Yes | Yes | Yes | Yes | Yes |
+| Links | Yes | Yes | Yes, including other slides | Yes | No |
+| Password-protected documents | Yes | No | No | No | No |
+| Text search with highlights | Yes | Yes | Yes | Yes | Yes |
+| Text extraction and on-device summary | Yes | Yes | Yes | Yes | Yes |
+| Local file, bytes, HTTP(S) URL | Yes | Yes | Yes | Yes | Yes |
 
 | Platform | Status |
 | --- | --- |
@@ -403,9 +422,21 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   Word saved in the file and explicit breaks; documents saved without them
   show the content up to the next break as one page. Comments and tracked
   changes are not shown, and embedded HTML parts are skipped.
-- DOCX zoom uses the toolbar or the controller; pinch zoom is PDF only.
-- Password-protected DOCX files are not supported. DOCX archives that would
-  expand beyond 256 MiB fail with `tooLarge`.
+- DOCX zoom uses the toolbar or the controller; pinch zoom is not available
+  for DOCX. PPTX, XLSX and DOC support pinch zoom.
+- PPTX is a preview of text, solid fills, pictures and links. Charts,
+  SmartArt, animations and theme colors are omitted. Grouped shapes are
+  placed and scaled with the group; rotation and flips are not applied.
+- XLSX shows the cached value of a formula, not a recalculated result. Dates
+  may appear as the serial number Excel stored. One worksheet is one page.
+- DOC (Word 97-2003) shows extracted text. A page is a stored page break, or
+  40 lines when a page is longer than that. Images, tables and the printed
+  layout are not reproduced. Word 6 and older are not supported.
+- Password-protected DOCX, PPTX, XLSX and DOC files are not decrypted. They
+  fail with `passwordRequired`. Supplying a password and reloading fails
+  again, because the password is never checked. Office Open XML archives
+  that would expand beyond 256 MiB, or contain more than 10,000 parts, fail
+  with `tooLarge`.
 - Text selection, annotations and form filling are not exposed by this
   package's API yet.
 - Search and summaries need a text layer; scanned PDFs need OCR, which is
@@ -419,10 +450,10 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
 
 ## Example
 
-The [example app](example/) shows a thumbnail gallery of PDF and DOCX files
-(from files and from bytes) with format badges, a full viewer with page
-navigation, zoom and an overlay toggle, a password prompt, error states and
-opening a URL.
+The [example app](example/) shows a thumbnail gallery of PDF, DOCX, PPTX,
+XLSX and DOC files (from files and from bytes) with format badges, a full
+viewer with page navigation, zoom and an overlay toggle, a password prompt,
+error states and opening a URL.
 
 ## License
 
@@ -430,3 +461,5 @@ MIT. PDF rendering uses PDFium (BSD-3-Clause and Apache-2.0) through pdfrx
 (MIT); their notices are shipped with those packages. DOCX rendering bundles
 docx-preview (Apache-2.0), JSZip (MIT) and html2canvas (MIT); see
 [assets/docx/THIRD_PARTY_NOTICES.md](assets/docx/THIRD_PARTY_NOTICES.md).
+PPTX and XLSX packages are read with the `archive` package (MIT). DOC is
+read by this package.

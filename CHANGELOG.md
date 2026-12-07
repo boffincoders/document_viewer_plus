@@ -3,6 +3,33 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- PowerPoint (`.pptx`): one page per slide, with text, solid fills, pictures
+  and links, pinch zoom, thumbnails, search and on-device summaries.
+  Charts, SmartArt, animations and theme colors are not drawn. Shapes inside
+  groups are placed and scaled with the group's transform.
+- Excel (`.xlsx`): one page per worksheet. Formulas show the cached value
+  stored in the file. Shared strings, inline strings and `http`, `https`,
+  `mailto` and `tel` links are read. Error cells show their error text, and
+  numbers show at most 15 significant digits, as in Excel. Dates may appear
+  as serial numbers. Only the cells near the visible part of a sheet are
+  built, so large sheets scroll smoothly.
+- Word 97-2003 (`.doc`): extracted text on reading pages (a page break, then
+  40 lines). Images and tables are not laid out. Documents older than Word
+  97 are refused.
+- A whole ZIP or OLE file is recognised from its contents, so a presentation
+  saved as `slides.bin` is still a presentation. PDF files are still
+  recognised from the header alone.
+- Password-protected `.doc`, `.pptx` and `.xlsx` files fail with
+  `passwordRequired`. The password is not used to decrypt them, so entering
+  one and reloading fails again.
+- `DocumentToolbarOptions.actions` adds the app's own buttons
+  (`DocumentToolbarAction`: icon, tooltip, `onPressed`) after the built-in
+  controls.
+- The `archive` package is now a direct dependency, used to read Office Open
+  XML packages.
+
 ## 0.2.0
 
 - DOCX (Word) documents: viewer, page count and navigation, zoom, thumbnails
