@@ -72,6 +72,97 @@ void main() {
     expect(controller.isReady, isTrue);
   });
 
+  testWidgets('style sets colors, text styles and size', (tester) async {
+    const style = DocumentToolbarStyle(
+      backgroundColor: Color(0xFF123456),
+      foregroundColor: Color(0xFFFFFFFF),
+      iconColor: Color(0xFFFFEE00),
+      titleTextStyle: TextStyle(fontSize: 22),
+      pageIndicatorTextStyle: TextStyle(fontStyle: FontStyle.italic),
+      elevation: 3,
+      height: 72,
+    );
+    await pump(
+      tester,
+      const DocumentToolbarOptions(title: 'Styled', style: style),
+    );
+    await tester.pumpAndSettle();
+    final bar = tester.widget<Material>(
+      find
+          .ancestor(of: find.text('Styled'), matching: find.byType(Material))
+          .first,
+    );
+    expect(bar.color, style.backgroundColor);
+    expect(bar.elevation, 3);
+    final title = tester.widget<Text>(find.text('Styled'));
+    expect(title.style!.color, style.foregroundColor);
+    expect(title.style!.fontSize, 22);
+    final page = tester.widget<Text>(find.text('1 / 3'));
+    expect(page.style!.fontStyle, FontStyle.italic);
+    expect(page.style!.color, style.foregroundColor);
+    expect(
+      tester.getSize(find.byKey(DocumentToolbar.zoomInKey)).height,
+      lessThanOrEqualTo(72),
+    );
+    final row = find.ancestor(
+      of: find.byKey(DocumentToolbar.zoomInKey),
+      matching: find.byType(SizedBox),
+    );
+    expect(
+      tester.widgetList<SizedBox>(row).any((box) => box.height == 72),
+      isTrue,
+    );
+    final icon = tester.widget<RichText>(
+      find.descendant(
+        of: find.byKey(DocumentToolbar.zoomInKey),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(icon.text.style!.color, style.iconColor);
+
+    await tester.tap(find.byKey(DocumentToolbar.searchButtonKey));
+    await tester.pump();
+    final field = tester.widget<TextField>(
+      find.byKey(DocumentToolbar.searchFieldKey),
+    );
+    expect(field.style!.color, style.foregroundColor);
+    expect(
+      style,
+      const DocumentToolbarStyle(
+        backgroundColor: Color(0xFF123456),
+        foregroundColor: Color(0xFFFFFFFF),
+        iconColor: Color(0xFFFFEE00),
+        titleTextStyle: TextStyle(fontSize: 22),
+        pageIndicatorTextStyle: TextStyle(fontStyle: FontStyle.italic),
+        elevation: 3,
+        height: 72,
+      ),
+    );
+    expect(style.hashCode, isNot(const DocumentToolbarStyle().hashCode));
+    expect(
+      const DocumentToolbarOptions(style: style),
+      isNot(const DocumentToolbarOptions()),
+    );
+  });
+
+  testWidgets('foreground color also colors the icons', (tester) async {
+    await pump(
+      tester,
+      const DocumentToolbarOptions(
+        style: DocumentToolbarStyle(foregroundColor: Color(0xFF00AA00)),
+      ),
+    );
+    // Buttons animate from disabled to enabled once the document is ready.
+    await tester.pumpAndSettle();
+    final icon = tester.widget<RichText>(
+      find.descendant(
+        of: find.byKey(DocumentToolbar.zoomInKey),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(icon.text.style!.color, const Color(0xFF00AA00));
+  });
+
   testWidgets('app actions are shown and run', (tester) async {
     var taps = 0;
     await pump(

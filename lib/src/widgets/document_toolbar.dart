@@ -45,6 +45,82 @@ class DocumentToolbarAction {
   int get hashCode => Object.hash(icon, tooltip, onPressed);
 }
 
+/// Colors, text styles and size of the built-in toolbar.
+///
+/// Every value is optional: unset values follow the app's theme.
+///
+/// ```dart
+/// DocumentToolbarOptions(
+///   title: 'Annual report',
+///   style: DocumentToolbarStyle(
+///     backgroundColor: Colors.indigo,
+///     foregroundColor: Colors.white,
+///     elevation: 2,
+///   ),
+/// )
+/// ```
+@immutable
+class DocumentToolbarStyle {
+  /// Creates a toolbar style.
+  const DocumentToolbarStyle({
+    this.backgroundColor,
+    this.foregroundColor,
+    this.iconColor,
+    this.titleTextStyle,
+    this.pageIndicatorTextStyle,
+    this.elevation,
+    this.height,
+  }) : assert(elevation == null || elevation >= 0, 'elevation is negative'),
+       assert(height == null || height > 0, 'height must be positive');
+
+  /// The toolbar's fill. Defaults to the theme's `surfaceContainer`.
+  final Color? backgroundColor;
+
+  /// The color of the title, page indicator, search text and icons.
+  /// Defaults to the theme's `onSurface`.
+  final Color? foregroundColor;
+
+  /// The color of the buttons' icons. Defaults to [foregroundColor], or the
+  /// theme's icon button color when that is unset too. Disabled buttons use
+  /// it at reduced opacity.
+  final Color? iconColor;
+
+  /// The title's text style, merged over the theme's `titleMedium`.
+  final TextStyle? titleTextStyle;
+
+  /// The "page / pages" text style, merged over the theme's `bodyMedium`.
+  final TextStyle? pageIndicatorTextStyle;
+
+  /// The toolbar's elevation. Defaults to 0.
+  final double? elevation;
+
+  /// The height of the row of buttons, without the search row. Defaults to
+  /// the Material toolbar height, 56.
+  final double? height;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DocumentToolbarStyle &&
+      other.backgroundColor == backgroundColor &&
+      other.foregroundColor == foregroundColor &&
+      other.iconColor == iconColor &&
+      other.titleTextStyle == titleTextStyle &&
+      other.pageIndicatorTextStyle == pageIndicatorTextStyle &&
+      other.elevation == elevation &&
+      other.height == height;
+
+  @override
+  int get hashCode => Object.hash(
+    backgroundColor,
+    foregroundColor,
+    iconColor,
+    titleTextStyle,
+    pageIndicatorTextStyle,
+    elevation,
+    height,
+  );
+}
+
 /// Which controls the built-in toolbar shows, and its title.
 ///
 /// Pass it to `DocumentViewer.toolbar` to show a toolbar above the document,
@@ -83,6 +159,7 @@ class DocumentToolbarOptions {
     this.summarySentences = DocumentSummarizer.defaultMaxSentences,
     this.summarizer = const DocumentSummarizer(),
     this.actions = const [],
+    this.style = const DocumentToolbarStyle(),
   }) : assert(summarySentences > 0, 'summarySentences must be positive');
 
   /// The name shown at the start of the toolbar, such as the file name.
@@ -114,6 +191,9 @@ class DocumentToolbarOptions {
   /// Buttons added after the built-in controls, in this order.
   final List<DocumentToolbarAction> actions;
 
+  /// The toolbar's colors, text styles and size.
+  final DocumentToolbarStyle style;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentToolbarOptions &&
@@ -125,6 +205,7 @@ class DocumentToolbarOptions {
       other.showSummary == showSummary &&
       other.summarySentences == summarySentences &&
       other.summarizer == summarizer &&
+      other.style == style &&
       _sameActions(other.actions);
 
   bool _sameActions(List<DocumentToolbarAction> other) {
@@ -150,6 +231,7 @@ class DocumentToolbarOptions {
     summarySentences,
     summarizer,
     Object.hashAll(actions),
+    style,
   );
 }
 
@@ -229,6 +311,12 @@ const double _sheetRadius = 28;
 
 /// How long the summary sheet takes to slide in.
 const Duration _sheetTransition = Duration(milliseconds: 250);
+
+/// The opacity of a disabled button's icon, as in Material 3.
+const double _disabledIconOpacity = 0.38;
+
+/// The opacity of the search hint relative to the toolbar's text.
+const double _hintOpacity = 0.6;
 
 /// The scrim behind the summary sheet.
 const Color _barrierColor = Color(0x8A000000);
@@ -350,99 +438,129 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
     ThemeData theme,
     bool canPop,
   ) {
-    return Material(
-      color: theme.colorScheme.surfaceContainer,
-      child: SafeArea(
-        bottom: false,
-        child: ListenableBuilder(
-          listenable: _controller,
-          builder: (context, _) {
-            final count = _controller.pageCount;
-            final ready = _controller.isReady;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: kToolbarHeight,
-                  child: Row(
-                    children: [
-                      if (options.showBackButton && canPop)
-                        IconButton(
-                          tooltip: 'Back',
-                          icon: const Icon(Icons.arrow_back),
-                          onPressed: () => Navigator.maybePop(context),
-                        )
-                      else
-                        const SizedBox(width: 16),
-                      Expanded(
+    final style = options.style;
+    final foreground = style.foregroundColor;
+    final iconColor = style.iconColor ?? foreground;
+    Widget bar = SafeArea(
+      bottom: false,
+      child: ListenableBuilder(
+        listenable: _controller,
+        builder: (context, _) {
+          final count = _controller.pageCount;
+          final ready = _controller.isReady;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                height: style.height ?? kToolbarHeight,
+                child: Row(
+                  children: [
+                    if (options.showBackButton && canPop)
+                      IconButton(
+                        tooltip: 'Back',
+                        icon: const Icon(Icons.arrow_back),
+                        onPressed: () => Navigator.maybePop(context),
+                      )
+                    else
+                      const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        options.title ?? '',
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(color: foreground)
+                            .merge(style.titleTextStyle),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (options.showPageIndicator && count != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
                         child: Text(
-                          options.title ?? '',
-                          style: theme.textTheme.titleMedium,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          '${_controller.pageIndex + 1} / $count',
+                          key: DocumentToolbar.pageIndicatorKey,
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(color: foreground)
+                              .merge(style.pageIndicatorTextStyle),
                         ),
                       ),
-                      if (options.showPageIndicator && count != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Text(
-                            '${_controller.pageIndex + 1} / $count',
-                            key: DocumentToolbar.pageIndicatorKey,
-                          ),
-                        ),
-                      if (options.showZoom) ...[
-                        IconButton(
-                          key: DocumentToolbar.zoomOutKey,
-                          tooltip: 'Zoom out',
-                          icon: const Icon(Icons.zoom_out),
-                          onPressed: ready ? _controller.zoomOut : null,
-                        ),
-                        IconButton(
-                          key: DocumentToolbar.zoomInKey,
-                          tooltip: 'Zoom in',
-                          icon: const Icon(Icons.zoom_in),
-                          onPressed: ready ? _controller.zoomIn : null,
-                        ),
-                      ],
-                      if (options.showSearch)
-                        IconButton(
-                          key: DocumentToolbar.searchButtonKey,
-                          tooltip: _searchOpen ? 'Close search' : 'Search',
-                          icon: Icon(
-                            _searchOpen ? Icons.search_off : Icons.search,
-                          ),
-                          onPressed: _hasText || _searchOpen
-                              ? _toggleSearch
-                              : null,
-                        ),
-                      if (options.showSummary)
-                        IconButton(
-                          key: DocumentToolbar.summaryButtonKey,
-                          tooltip: 'Summary',
-                          icon: const Icon(Icons.summarize_outlined),
-                          onPressed: _hasText ? _showSummary : null,
-                        ),
-                      for (final action in options.actions)
-                        IconButton(
-                          tooltip: action.tooltip,
-                          icon: Icon(action.icon),
-                          onPressed: action.onPressed,
-                        ),
-                      const SizedBox(width: 4),
+                    if (options.showZoom) ...[
+                      IconButton(
+                        key: DocumentToolbar.zoomOutKey,
+                        tooltip: 'Zoom out',
+                        icon: const Icon(Icons.zoom_out),
+                        onPressed: ready ? _controller.zoomOut : null,
+                      ),
+                      IconButton(
+                        key: DocumentToolbar.zoomInKey,
+                        tooltip: 'Zoom in',
+                        icon: const Icon(Icons.zoom_in),
+                        onPressed: ready ? _controller.zoomIn : null,
+                      ),
                     ],
-                  ),
+                    if (options.showSearch)
+                      IconButton(
+                        key: DocumentToolbar.searchButtonKey,
+                        tooltip: _searchOpen ? 'Close search' : 'Search',
+                        icon: Icon(
+                          _searchOpen ? Icons.search_off : Icons.search,
+                        ),
+                        onPressed: _hasText || _searchOpen
+                            ? _toggleSearch
+                            : null,
+                      ),
+                    if (options.showSummary)
+                      IconButton(
+                        key: DocumentToolbar.summaryButtonKey,
+                        tooltip: 'Summary',
+                        icon: const Icon(Icons.summarize_outlined),
+                        onPressed: _hasText ? _showSummary : null,
+                      ),
+                    for (final action in options.actions)
+                      IconButton(
+                        tooltip: action.tooltip,
+                        icon: Icon(action.icon),
+                        onPressed: action.onPressed,
+                      ),
+                    const SizedBox(width: 4),
+                  ],
                 ),
-                if (options.showSearch && _searchOpen)
-                  _SearchRow(
-                    controller: _controller,
-                    query: _query,
-                    onSubmitted: _search,
-                  ),
-              ],
-            );
-          },
-        ),
+              ),
+              if (options.showSearch && _searchOpen)
+                _SearchRow(
+                  controller: _controller,
+                  query: _query,
+                  onSubmitted: _search,
+                  textColor: foreground,
+                ),
+            ],
+          );
+        },
       ),
+    );
+    if (foreground != null) {
+      bar = DefaultTextStyle.merge(
+        style: TextStyle(color: foreground),
+        child: bar,
+      );
+    }
+    if (iconColor != null) {
+      bar = IconButtonTheme(
+        data: IconButtonThemeData(
+          style: IconButton.styleFrom(
+            foregroundColor: iconColor,
+            disabledForegroundColor: iconColor.withValues(
+              alpha: _disabledIconOpacity,
+            ),
+          ),
+        ),
+        child: bar,
+      );
+    }
+    return Material(
+      color: style.backgroundColor ?? theme.colorScheme.surfaceContainer,
+      elevation: style.elevation ?? 0,
+      child: bar,
     );
   }
 }
@@ -452,11 +570,13 @@ class _SearchRow extends StatelessWidget {
     required this.controller,
     required this.query,
     required this.onSubmitted,
+    this.textColor,
   });
 
   final DocumentController controller;
   final TextEditingController query;
   final ValueChanged<String> onSubmitted;
+  final Color? textColor;
 
   String get _status {
     final matches = controller.searchMatches;
@@ -485,8 +605,15 @@ class _SearchRow extends StatelessWidget {
               controller: query,
               autofocus: true,
               textInputAction: TextInputAction.search,
-              decoration: const InputDecoration(
+              style: textColor == null ? null : TextStyle(color: textColor),
+              cursorColor: textColor,
+              decoration: InputDecoration(
                 hintText: 'Search the document',
+                hintStyle: textColor == null
+                    ? null
+                    : TextStyle(
+                        color: textColor!.withValues(alpha: _hintOpacity),
+                      ),
                 isDense: true,
               ),
               onSubmitted: onSubmitted,

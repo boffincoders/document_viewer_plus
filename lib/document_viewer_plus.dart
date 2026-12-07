@@ -41,7 +41,11 @@ export 'src/widgets/document_links.dart' show DocumentLinkHandler;
 export 'src/widgets/document_thumbnail.dart'
     show DocumentThumbnail, DocumentThumbnailBuilder;
 export 'src/widgets/document_toolbar.dart'
-    show DocumentToolbar, DocumentToolbarAction, DocumentToolbarOptions;
+    show
+        DocumentToolbar,
+        DocumentToolbarAction,
+        DocumentToolbarOptions,
+        DocumentToolbarStyle;
 export 'src/widgets/document_viewer.dart'
     show
         DocumentErrorBuilder,
