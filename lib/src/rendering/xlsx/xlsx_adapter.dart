@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
 import '../../models/document_info.dart';
+import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
 import '../../platform/platform.dart';
 import '../cancellation.dart';
@@ -23,12 +24,17 @@ const DocumentCapabilities xlsxCapabilities = DocumentCapabilities(
   thumbnails: true,
   anyPageThumbnail: true,
   text: true,
+  scrollDirection: Axis.horizontal,
+  pageSize: true,
 );
 
 const double _cellWidth = 112;
 const double _cellHeight = 32;
 const double _titleHeight = 36;
 const double _cellFont = 13;
+
+/// The blank border around the cells of a paper page, in points.
+const double _paperMargin = 24;
 
 /// Renders XLSX workbooks. Each sheet is a page. Formulas show the cached
 /// value stored in the file.
@@ -54,15 +60,29 @@ class XlsxRendererAdapter implements RendererAdapter {
 
 /// An open workbook.
 class XlsxOpenedDocument implements OpenedDocument {
-  /// Creates an open workbook.
-  XlsxOpenedDocument(this.workbook)
+  /// Creates an open workbook, one page per sheet, or split into pages of
+  /// [pageSize] when that is set.
+  XlsxOpenedDocument(XlsxWorkbook source, {DocumentPageSize? pageSize})
+    : this._(
+        source,
+        pageSize,
+        pageSize == null ? source : _paperPages(source, pageSize),
+      );
+
+  XlsxOpenedDocument._(this.source, this.pageSize, this.workbook)
     : info = DocumentInfo(
         format: DocumentFormat.xlsx,
         pageCount: workbook.sheets.length,
         capabilities: xlsxCapabilities,
       );
 
-  /// The parsed workbook.
+  /// The parsed workbook, one sheet per sheet in the file.
+  final XlsxWorkbook source;
+
+  /// The paper size of the pages, or null for one page per sheet.
+  final DocumentPageSize? pageSize;
+
+  /// The pages: [source], or its sheets split to fit [pageSize].
   final XlsxWorkbook workbook;
 
   @override
@@ -147,8 +167,14 @@ class XlsxOpenedDocument implements OpenedDocument {
   );
 
   @override
+  OpenedDocument withPageSize(DocumentPageSize? pageSize) =>
+      pageSize == this.pageSize
+      ? this
+      : XlsxOpenedDocument(source, pageSize: pageSize);
+
+  @override
   Widget buildViewer(ViewerBinding binding) =>
-      _XlsxView(workbook: workbook, binding: binding);
+      _XlsxView(workbook: workbook, paper: pageSize, binding: binding);
 
   @override
   Future<void> dispose() async {}
@@ -164,14 +190,48 @@ class XlsxOpenedDocument implements OpenedDocument {
   }
 }
 
+/// [workbook] split into pages that fit [paper] inside its margins.
+XlsxWorkbook _paperPages(XlsxWorkbook workbook, DocumentPageSize paper) =>
+    xlsxPages(
+      workbook,
+      math.max(1, (paper.width - 2 * _paperMargin) ~/ _cellWidth),
+      math.max(
+        1,
+        (paper.height - 2 * _paperMargin - _titleHeight) ~/ _cellHeight,
+      ),
+    );
+
 class _XlsxView extends StatelessWidget {
-  const _XlsxView({required this.workbook, required this.binding});
+  const _XlsxView({
+    required this.workbook,
+    required this.paper,
+    required this.binding,
+  });
 
   final XlsxWorkbook workbook;
+  final DocumentPageSize? paper;
   final ViewerBinding binding;
 
   @override
   Widget build(BuildContext context) {
+    final paper = this.paper;
+    if (paper != null) {
+      return OfficePageView(
+        binding: binding,
+        pageCount: workbook.sheets.length,
+        pageSize: (index, zoom, view) => officePaperSize(paper, view, zoom),
+        pageBuilder: (context, details) => officePaperPage(
+          paper,
+          Padding(
+            padding: const EdgeInsets.all(_paperMargin),
+            child: _SheetPage(
+              sheet: workbook.sheets[details.index],
+              details: details.atZoom(1),
+            ),
+          ),
+        ),
+      );
+    }
     return OfficePageView(
       binding: binding,
       pageCount: workbook.sheets.length,

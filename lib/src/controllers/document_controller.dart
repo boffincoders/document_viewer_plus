@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../models/document_exception.dart';
 import '../models/document_info.dart';
 import '../models/document_overlay.dart';
+import '../models/document_page_size.dart';
 import '../models/document_source.dart';
 import '../models/document_text.dart';
 import '../rendering/cancellation.dart';
@@ -58,6 +59,9 @@ class DocumentController extends ChangeNotifier {
   int _pageIndex = 0;
   double? _zoom;
   bool _disposed = false;
+  Axis? _scrollDirection;
+  DocumentPageSize? _pageSize;
+  bool _caseSensitive = false;
 
   OpenedDocument? _opened;
   ViewerDelegate? _delegate;
@@ -102,6 +106,99 @@ class DocumentController extends ChangeNotifier {
   /// per logical pixel), or `null` before the viewer is laid out.
   double? get zoom => _zoom;
 
+  /// The direction pages follow each other in: the one set with
+  /// [setScrollDirection] or `DocumentViewer.scrollDirection`, else the
+  /// open format's default ([DocumentCapabilities.scrollDirection]):
+  /// vertical for PDF and Word, horizontal, one page at a time, for
+  /// PowerPoint, Excel and Word 97-2003.
+  Axis get scrollDirection =>
+      _scrollDirection ?? _info?.capabilities.scrollDirection ?? Axis.vertical;
+
+  /// Makes pages follow each other in [direction], keeping the current page
+  /// in view. The choice stays for later documents opened with this
+  /// controller.
+  ///
+  /// ```dart
+  /// controller.setScrollDirection(Axis.horizontal);
+  /// ```
+  void setScrollDirection(Axis direction) {
+    _assertNotDisposed();
+    final before = scrollDirection;
+    _scrollDirection = direction;
+    if (direction != before) {
+      notifyListeners();
+    }
+  }
+
+  /// The paper size of the pages of formats the viewer lays out itself, or
+  /// `null` for their screen layout. See [DocumentPageSize] and
+  /// [DocumentCapabilities.pageSize].
+  DocumentPageSize? get pageSize => _pageSize;
+
+  /// Lays the pages out on [pageSize] paper, or back to the screen layout
+  /// when it is `null`. The choice stays for later documents opened with
+  /// this controller.
+  ///
+  /// Excel and Word 97-2003 documents are laid out again: the page count
+  /// changes, the viewer moves to the page with the same share of the
+  /// document, and a [search] runs again, highlighting its matches without
+  /// moving. Other formats keep their pages.
+  ///
+  /// ```dart
+  /// await controller.setPageSize(DocumentPageSize.a4);
+  /// ```
+  Future<void> setPageSize(DocumentPageSize? pageSize) async {
+    _assertNotDisposed();
+    if (pageSize == _pageSize) {
+      return;
+    }
+    _pageSize = pageSize;
+    final query = _applyPageSize();
+    notifyListeners();
+    if (query != null) {
+      await _searchAgain(query);
+    }
+  }
+
+  /// Lays the open document out for [_pageSize]. Returns the search query
+  /// to run again when the pages changed, or null.
+  String? _applyPageSize() {
+    final opened = _opened;
+    if (opened == null) {
+      return null;
+    }
+    final next = opened.withPageSize(_pageSize);
+    if (identical(next, opened)) {
+      return null;
+    }
+    final before = opened.info.pageCount ?? 1;
+    final after = next.info.pageCount ?? 1;
+    _opened = next;
+    _info = next.info;
+    _pageIndex = (_pageIndex * after ~/ before).clamp(0, after - 1);
+    _pendingPage = null;
+    _delegate = null;
+    final query = _searchQuery;
+    _resetSearch();
+    return query;
+  }
+
+  void _notifyUnlessDisposed() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  Future<void> _searchAgain(String query) async {
+    try {
+      await _search(query, caseSensitive: _caseSensitive, navigate: false);
+    } on DocumentException {
+      // The search failed before; the toolbar shows no matches.
+    } on StateError {
+      // The document closed in the meantime.
+    }
+  }
+
   /// Whether [goToPage] can move further.
   bool get hasNextPage => pageCount != null && _pageIndex < pageCount! - 1;
 
@@ -135,7 +232,15 @@ class DocumentController extends ChangeNotifier {
   ///   // Tell the user nothing was found.
   /// }
   /// ```
-  Future<int> search(String query, {bool caseSensitive = false}) async {
+  Future<int> search(String query, {bool caseSensitive = false}) =>
+      _search(query, caseSensitive: caseSensitive, navigate: true);
+
+  /// Runs [search]; scrolls to a match only when [navigate].
+  Future<int> _search(
+    String query, {
+    required bool caseSensitive,
+    required bool navigate,
+  }) async {
     final opened = _requireText();
     if (query.trim().isEmpty) {
       clearSearch();
@@ -145,6 +250,7 @@ class DocumentController extends ChangeNotifier {
     _searching?.cancel();
     final token = _searching = CancellationToken();
     _searchQuery = query;
+    _caseSensitive = caseSensitive;
     _isSearching = true;
     notifyListeners();
     final List<DocumentSearchMatch> matches;
@@ -174,10 +280,10 @@ class DocumentController extends ChangeNotifier {
     _isSearching = false;
     _matches = List.unmodifiable(matches);
     _currentMatch = null;
-    if (matches.isEmpty) {
-      _delegate?.showSearchMatches(const [], null);
+    if (matches.isEmpty || !navigate) {
+      _delegate?.showSearchMatches(_matches, null);
       notifyListeners();
-      return 0;
+      return matches.length;
     }
     final next = matches.indexWhere((match) => match.pageIndex >= _pageIndex);
     await goToMatch(next < 0 ? 0 : next);
@@ -400,6 +506,9 @@ class DocumentController extends ChangeNotifier {
       _opened = opened;
       _info = opened.info;
       _state = DocumentLoadState.ready;
+      if (_pageSize != null) {
+        _applyPageSize();
+      }
       final count = opened.info.pageCount;
       if (count != null && _pageIndex >= count) {
         _pageIndex = count - 1;
@@ -531,6 +640,39 @@ Future<void> controllerLoad(
   );
 }
 
+/// Sets the scroll direction a viewer asks for, without notifying
+/// listeners: the viewer calls it while building.
+void controllerSetScrollDirection(
+  DocumentController controller,
+  Axis? scrollDirection,
+) => controller._scrollDirection = scrollDirection;
+
+/// Sets the page size a viewer asks for, without notifying listeners: the
+/// viewer calls it while building. A document already open is laid out
+/// again, and a search runs again after the frame.
+void controllerSetPageSize(
+  DocumentController controller,
+  DocumentPageSize? pageSize,
+) {
+  controller._pageSize = pageSize;
+  final query = controller._applyPageSize();
+  if (query != null) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!controller._disposed) {
+        unawaited(controller._searchAgain(query));
+      }
+    });
+  }
+}
+
+/// Tells [controller]'s listeners about changes made while building, after
+/// the frame.
+void controllerNotifyAfterFrame(DocumentController controller) {
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => controller._notifyUnlessDisposed(),
+  );
+}
+
 /// Closes the document and returns [controller] to idle without notifying.
 ///
 /// With an [owner], does nothing unless that viewer loaded the current
@@ -558,6 +700,7 @@ ViewerBinding controllerBinding(
   double? minZoom,
   double? maxZoom,
 }) => ViewerBinding(
+  scrollDirection: controller.scrollDirection,
   initialPageIndex: controller._pageIndex,
   onAttach: controller._attach,
   onDetach: controller._detach,

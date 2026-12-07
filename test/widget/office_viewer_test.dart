@@ -144,6 +144,178 @@ void main() {
     expect(controller.zoom, 1.5);
   });
 
+  testWidgets('office pages scroll vertically one after another', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 300)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('sample.doc'),
+          name: 'sample.doc',
+          controller: controller,
+          scrollDirection: Axis.vertical,
+          initialPageIndex: 1,
+          // Tall pages, so the list scrolls.
+          minZoom: 3,
+        ),
+      ),
+    );
+    await _until(tester, find.byType(ListView));
+    await tester.pump();
+    expect(controller.scrollDirection, Axis.vertical);
+    expect(find.byType(PageView), findsNothing);
+    expect(controller.pageIndex, 1);
+    final list = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(list.position.pixels, greaterThan(0));
+
+    await controller.goToPage(0);
+    await tester.pump();
+    expect(list.position.pixels, 0);
+    expect(controller.pageIndex, 0);
+
+    // Scrolling down to the next page reports it.
+    list.position.jumpTo(list.position.maxScrollExtent);
+    await tester.pump();
+    expect(controller.pageIndex, 1);
+
+    // Zooming keeps the page in view.
+    await controller.zoomIn();
+    await tester.pump();
+    await tester.pump();
+    expect(controller.pageIndex, 1);
+
+    // Switching to horizontal brings the same page into the pager.
+    controller.setScrollDirection(Axis.horizontal);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(PageView), findsOneWidget);
+    expect(tester.widget<PageView>(find.byType(PageView)).controller!.page, 1);
+    expect(controller.pageIndex, 1);
+
+    controller.setScrollDirection(Axis.vertical);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(ListView), findsOneWidget);
+    expect(controller.pageIndex, 1);
+  });
+
+  testWidgets('XLSX in a vertical list builds cells and finds matches', (
+    tester,
+  ) async {
+    final controller = DocumentController()..setScrollDirection(Axis.vertical);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('sample.xlsx'),
+          name: 'sample.xlsx',
+          controller: controller,
+          pageOverlayBuilder: (context, page) =>
+              Text('p${page.pageIndex}', key: ValueKey('p${page.pageIndex}')),
+        ),
+      ),
+    );
+    await _until(tester, find.text('Budget'));
+    await tester.pump();
+    expect(find.byType(ListView), findsOneWidget);
+    expect(find.byKey(const ValueKey('p0')), findsOneWidget);
+    expect(await controller.search('filtration'), greaterThan(0));
+    await tester.pump();
+    await tester.pump();
+    expect(controller.pageIndex, 1);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => '${widget.key}'.contains('office-current-match'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a paper size lays sheets out on fixed pages', (tester) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    Widget viewer(DocumentPageSize? size) => _host(
+      DocumentViewer.bytes(
+        bytes: fixtureBytes('sample.xlsx'),
+        name: 'sample.xlsx',
+        controller: controller,
+        pageSize: size,
+      ),
+    );
+    const paper = DocumentPageSize(170, 150);
+    await tester.pumpWidget(viewer(paper));
+    await _until(tester, find.textContaining('Budget'));
+    await tester.pump();
+    expect(controller.pageSize, paper);
+    final pages = controller.pageCount!;
+    expect(pages, greaterThan(2));
+    expect(find.byType(FittedBox), findsWidgets);
+
+    // Searching, then going back to the screen layout, searches again.
+    expect(await controller.search('pump'), 1);
+    await controller.goToPage(pages - 1);
+    await tester.pump();
+    await controller.setPageSize(null);
+    await tester.pump();
+    await tester.pump();
+    expect(controller.pageCount, 2);
+    expect(controller.pageIndex, 1);
+    expect(controller.searchQuery, 'pump');
+    expect(controller.searchMatches, hasLength(1));
+    expect(controller.currentMatchIndex, isNull);
+
+    // A new size from the widget replaces the controller's choice.
+    await tester.pumpWidget(viewer(DocumentPageSize.a4));
+    await tester.pump();
+    expect(controller.pageSize, DocumentPageSize.a4);
+    expect(controller.pageCount, 2);
+    await tester.pumpWidget(viewer(null));
+    await tester.pump();
+    expect(controller.pageSize, isNull);
+  });
+
+  testWidgets('a paper size lays Word 97-2003 text out on fixed pages', (
+    tester,
+  ) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('sample.doc'),
+          name: 'sample.doc',
+          controller: controller,
+          pageSize: DocumentPageSize.a5,
+        ),
+      ),
+    );
+    await _until(tester, find.textContaining('Rainwater', findRichText: true));
+    await tester.pump();
+    expect(controller.pageCount, greaterThanOrEqualTo(2));
+    expect(find.byType(FittedBox), findsWidgets);
+    expect(await controller.search('tank'), greaterThan(0));
+    await tester.pump();
+    expect(
+      find.byWidgetPredicate(
+        (widget) => '${widget.key}'.contains('office-current-match'),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('PPTX draws slides and follows a slide link', (tester) async {
     final uris = <Uri>[];
     final controller = DocumentController();

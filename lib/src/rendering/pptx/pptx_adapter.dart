@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
 import '../../models/document_info.dart';
+import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
 import '../../platform/platform.dart';
 import '../cancellation.dart';
@@ -23,6 +24,7 @@ const DocumentCapabilities pptxCapabilities = DocumentCapabilities(
   thumbnails: true,
   anyPageThumbnail: true,
   text: true,
+  scrollDirection: Axis.horizontal,
 );
 
 /// Renders PPTX presentations. Each slide is a page.
@@ -174,6 +176,9 @@ class PptxOpenedDocument implements OpenedDocument {
     caseSensitive: caseSensitive,
     maxMatches: maxMatches,
   );
+
+  @override
+  OpenedDocument withPageSize(DocumentPageSize? pageSize) => this;
 
   @override
   Widget buildViewer(ViewerBinding binding) =>

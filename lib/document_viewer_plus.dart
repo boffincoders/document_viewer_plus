@@ -23,6 +23,7 @@ export 'src/models/document_format.dart' show DocumentFormat;
 export 'src/models/document_info.dart' show DocumentCapabilities, DocumentInfo;
 export 'src/models/document_overlay.dart'
     show DocumentPageOverlay, DocumentPageOverlayBuilder;
+export 'src/models/document_page_size.dart' show DocumentPageSize;
 export 'src/models/document_renderer_config.dart' show DocumentRendererConfig;
 export 'src/models/document_source.dart'
     show

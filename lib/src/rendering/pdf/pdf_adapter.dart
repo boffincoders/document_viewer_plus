@@ -10,6 +10,7 @@ import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
 import '../../models/document_info.dart';
 import '../../models/document_overlay.dart';
+import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
 import '../../platform/platform.dart';
 import '../cancellation.dart';
@@ -253,6 +254,9 @@ class PdfOpenedDocument implements OpenedDocument {
   }
 
   @override
+  OpenedDocument withPageSize(DocumentPageSize? pageSize) => this;
+
+  @override
   Widget buildViewer(ViewerBinding binding) =>
       _PdfDocumentView(opened: this, binding: binding);
 
@@ -338,6 +342,16 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
     if (!identical(oldWidget.binding, widget.binding) && _attached) {
       oldWidget.binding.onDetach(this);
       widget.binding.onAttach(this);
+    }
+    if (oldWidget.binding.scrollDirection != widget.binding.scrollDirection &&
+        _controller.isReady) {
+      // pdfrx lays the pages out again: bring the page back into view.
+      final page = _controller.pageNumber;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && page != null && _controller.isReady) {
+          unawaited(_controller.goToPage(pageNumber: page));
+        }
+      });
     }
   }
 
@@ -487,6 +501,9 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
       initialPageNumber: widget.binding.initialPageIndex + 1,
       params: PdfViewerParams(
         backgroundColor: background ?? pdfViewerBackground,
+        layoutStrategy: SequentialPagesLayout(
+          scrollDirection: widget.binding.scrollDirection,
+        ),
         sizeDelegateProvider: pdfSizeDelegate(widget.binding),
         onViewerReady: _onViewerReady,
         onPageChanged: _onPageChanged,

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../controllers/document_controller.dart';
 import '../models/document_exception.dart';
 import '../models/document_overlay.dart';
+import '../models/document_page_size.dart';
 import '../models/document_source.dart';
 import '../rendering/renderer_adapter.dart';
 import 'default_states.dart';
@@ -60,6 +61,8 @@ class DocumentViewer extends StatefulWidget {
     this.semanticLabel,
     this.minZoom,
     this.maxZoom,
+    this.scrollDirection,
+    this.pageSize,
   }) : assert(initialPageIndex >= 0, 'initialPageIndex cannot be negative'),
        assert(minZoom == null || minZoom > 0, 'minZoom must be positive'),
        assert(maxZoom == null || maxZoom > 0, 'maxZoom must be positive'),
@@ -88,6 +91,8 @@ class DocumentViewer extends StatefulWidget {
     String? semanticLabel,
     double? minZoom,
     double? maxZoom,
+    Axis? scrollDirection,
+    DocumentPageSize? pageSize,
   }) : this(
          key: key,
          source: DocumentSource.file(path),
@@ -107,6 +112,8 @@ class DocumentViewer extends StatefulWidget {
          semanticLabel: semanticLabel,
          minZoom: minZoom,
          maxZoom: maxZoom,
+         scrollDirection: scrollDirection,
+         pageSize: pageSize,
        );
 
   /// Displays a document held in memory. [name] helps format detection.
@@ -130,6 +137,8 @@ class DocumentViewer extends StatefulWidget {
     String? semanticLabel,
     double? minZoom,
     double? maxZoom,
+    Axis? scrollDirection,
+    DocumentPageSize? pageSize,
   }) : this(
          key: key,
          source: DocumentSource.bytes(bytes, name: name),
@@ -149,6 +158,8 @@ class DocumentViewer extends StatefulWidget {
          semanticLabel: semanticLabel,
          minZoom: minZoom,
          maxZoom: maxZoom,
+         scrollDirection: scrollDirection,
+         pageSize: pageSize,
        );
 
   /// Downloads and displays the document at [uri].
@@ -172,6 +183,8 @@ class DocumentViewer extends StatefulWidget {
     String? semanticLabel,
     double? minZoom,
     double? maxZoom,
+    Axis? scrollDirection,
+    DocumentPageSize? pageSize,
   }) : this(
          key: key,
          source: DocumentSource.network(uri, headers: headers),
@@ -191,6 +204,8 @@ class DocumentViewer extends StatefulWidget {
          semanticLabel: semanticLabel,
          minZoom: minZoom,
          maxZoom: maxZoom,
+         scrollDirection: scrollDirection,
+         pageSize: pageSize,
        );
 
   /// Where the document comes from. Changing it loads the new document.
@@ -294,6 +309,31 @@ class DocumentViewer extends StatefulWidget {
   /// default. See [minZoom].
   final double? maxZoom;
 
+  /// The direction pages follow each other in, or `null` for the format's
+  /// default: vertical for PDF and Word, horizontal, one page at a time,
+  /// for PowerPoint, Excel and Word 97-2003.
+  ///
+  /// The toolbar's layout menu and `DocumentController.setScrollDirection`
+  /// change it while the viewer is shown; a new value here replaces their
+  /// choice.
+  ///
+  /// ```dart
+  /// DocumentViewer.file(path: path, scrollDirection: Axis.horizontal)
+  /// ```
+  final Axis? scrollDirection;
+
+  /// The paper size of the pages of Excel and Word 97-2003 documents, or
+  /// `null` for their screen layout. Other formats keep their own pages.
+  /// See [DocumentPageSize].
+  ///
+  /// The toolbar's layout menu and `DocumentController.setPageSize` change
+  /// it while the viewer is shown; a new value here replaces their choice.
+  ///
+  /// ```dart
+  /// DocumentViewer.file(path: path, pageSize: DocumentPageSize.a4)
+  /// ```
+  final DocumentPageSize? pageSize;
+
   @override
   State<DocumentViewer> createState() => _DocumentViewerState();
 }
@@ -312,6 +352,7 @@ class _DocumentViewerState extends State<DocumentViewer> {
   bool _bindingLinks = true;
   double? _bindingMinZoom;
   double? _bindingMaxZoom;
+  Axis _bindingDirection = Axis.vertical;
 
   DocumentController get _controller =>
       widget.controller ?? (_ownController ??= DocumentController());
@@ -319,8 +360,20 @@ class _DocumentViewerState extends State<DocumentViewer> {
   @override
   void initState() {
     super.initState();
+    _configure(_controller);
     _controller.addListener(_onControllerChanged);
     _load();
+  }
+
+  /// Gives [controller] the layout this widget asks for, keeping its own
+  /// choices where the widget asks for none.
+  void _configure(DocumentController controller) {
+    if (widget.scrollDirection != null) {
+      controllerSetScrollDirection(controller, widget.scrollDirection);
+    }
+    if (widget.pageSize != null) {
+      controllerSetPageSize(controller, widget.pageSize);
+    }
   }
 
   @override
@@ -334,11 +387,27 @@ class _DocumentViewerState extends State<DocumentViewer> {
         _ownController?.dispose();
         _ownController = null;
       }
+      _configure(_controller);
       _controller.addListener(_onControllerChanged);
       _load();
-    } else if (widget.source != oldWidget.source ||
+      return;
+    }
+    var changed = false;
+    if (widget.scrollDirection != oldWidget.scrollDirection) {
+      controllerSetScrollDirection(_controller, widget.scrollDirection);
+      changed = true;
+    }
+    if (widget.pageSize != oldWidget.pageSize) {
+      controllerSetPageSize(_controller, widget.pageSize);
+      changed = true;
+    }
+    if (widget.source != oldWidget.source ||
         widget.password != oldWidget.password) {
       _load();
+    } else if (changed) {
+      // This widget rebuilds anyway; other listeners, such as a toolbar
+      // elsewhere, hear about it after the frame.
+      controllerNotifyAfterFrame(_controller);
     }
   }
 
@@ -428,7 +497,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
         _bindingHasPageOverlay == (widget.pageOverlayBuilder != null) &&
         _bindingLinks == widget.enableLinks &&
         _bindingMinZoom == widget.minZoom &&
-        _bindingMaxZoom == widget.maxZoom) {
+        _bindingMaxZoom == widget.maxZoom &&
+        _bindingDirection == controller.scrollDirection) {
       return current;
     }
     _bindingDocument = document;
@@ -439,6 +509,7 @@ class _DocumentViewerState extends State<DocumentViewer> {
     _bindingLinks = widget.enableLinks;
     _bindingMinZoom = widget.minZoom;
     _bindingMaxZoom = widget.maxZoom;
+    _bindingDirection = controller.scrollDirection;
     return _binding = controllerBinding(
       controller,
       backgroundColor: widget.backgroundColor,

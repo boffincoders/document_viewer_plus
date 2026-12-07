@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Axis;
 
 import 'document_format.dart';
 
@@ -16,6 +17,8 @@ class DocumentCapabilities {
     required this.thumbnails,
     required this.anyPageThumbnail,
     this.text = false,
+    this.scrollDirection = Axis.vertical,
+    this.pageSize = false,
   });
 
   /// No capabilities, used for unsupported formats.
@@ -25,6 +28,13 @@ class DocumentCapabilities {
     thumbnails: false,
     anyPageThumbnail: false,
   );
+
+  /// The direction the viewer scrolls unless the app or the user picks
+  /// another with `DocumentController.setScrollDirection`.
+  final Axis scrollDirection;
+
+  /// Whether a `DocumentPageSize` changes how the pages are laid out.
+  final bool pageSize;
 
   /// Whether text can be extracted, searched and summarised.
   final bool text;
@@ -49,17 +59,27 @@ class DocumentCapabilities {
       other.zoom == zoom &&
       other.thumbnails == thumbnails &&
       other.anyPageThumbnail == anyPageThumbnail &&
-      other.text == text;
+      other.text == text &&
+      other.scrollDirection == scrollDirection &&
+      other.pageSize == pageSize;
 
   @override
-  int get hashCode =>
-      Object.hash(pagination, zoom, thumbnails, anyPageThumbnail, text);
+  int get hashCode => Object.hash(
+    pagination,
+    zoom,
+    thumbnails,
+    anyPageThumbnail,
+    text,
+    scrollDirection,
+    pageSize,
+  );
 
   @override
   String toString() =>
       'DocumentCapabilities(pagination: $pagination, zoom: $zoom, '
       'thumbnails: $thumbnails, anyPageThumbnail: $anyPageThumbnail, '
-      'text: $text)';
+      'text: $text, scrollDirection: ${scrollDirection.name}, '
+      'pageSize: $pageSize)';
 }
 
 /// Facts about an opened document.

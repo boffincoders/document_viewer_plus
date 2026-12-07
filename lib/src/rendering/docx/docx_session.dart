@@ -160,6 +160,11 @@ class DocxSession {
   /// Sets the zoom level (1.0 is one CSS pixel per logical pixel).
   Future<void> setZoom(double zoom) => _call('setZoom', {'zoom': zoom});
 
+  /// Lays the pages out side by side when [horizontal], else one above the
+  /// other, keeping the current page in view.
+  Future<void> setDirection({required bool horizontal}) =>
+      _call('setDirection', {'horizontal': horizontal});
+
   /// Turns [onLayout] reports on or off.
   Future<void> trackLayout({required bool enabled}) =>
       _call('trackLayout', {'enabled': enabled});

@@ -633,5 +633,75 @@ void main() {
         throwsAssertionError,
       );
     });
+
+    testWidgets('scroll direction and page size from the widget and API', (
+      tester,
+    ) async {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      expect(controller.scrollDirection, Axis.vertical);
+      var notified = 0;
+      controller.addListener(() => notified++);
+      controller.setScrollDirection(Axis.vertical);
+      expect(notified, 0);
+      await controller.setPageSize(DocumentPageSize.a4);
+      expect(controller.pageSize, DocumentPageSize.a4);
+      expect(notified, 1);
+      await controller.setPageSize(DocumentPageSize.a4);
+      expect(notified, 1);
+
+      Widget viewer(Axis? direction, DocumentPageSize? size) => _host(
+        DocumentViewer.bytes(
+          bytes: _pdf,
+          name: 'sample.pdf',
+          controller: controller,
+          scrollDirection: direction,
+          pageSize: size,
+        ),
+      );
+      await tester.pumpWidget(viewer(Axis.horizontal, null));
+      await tester.pump();
+      // A widget without a page size keeps the controller's.
+      expect(controller.pageSize, DocumentPageSize.a4);
+      expect(controller.scrollDirection, Axis.horizontal);
+      final first = adapter.documents.single.viewer!;
+      expect(first.widget.binding.scrollDirection, Axis.horizontal);
+
+      // The user's choice holds until the widget asks for something else.
+      controller.setScrollDirection(Axis.vertical);
+      await tester.pump();
+      expect(
+        adapter.documents.single.viewer!.widget.binding.scrollDirection,
+        Axis.vertical,
+      );
+      await tester.pumpWidget(viewer(Axis.horizontal, null));
+      expect(controller.scrollDirection, Axis.vertical);
+
+      final before = notified;
+      await tester.pumpWidget(viewer(null, DocumentPageSize.letter));
+      expect(controller.pageSize, DocumentPageSize.letter);
+      // The format's default once the widget stops asking.
+      expect(controller.scrollDirection, Axis.vertical);
+      await tester.pump();
+      expect(notified, greaterThan(before));
+      // PDF keeps its own pages.
+      expect(controller.pageCount, 3);
+
+      // A new controller gets the widget's layout.
+      final other = DocumentController();
+      addTearDown(other.dispose);
+      await tester.pumpWidget(
+        _host(
+          DocumentViewer.bytes(
+            bytes: _pdf,
+            controller: other,
+            scrollDirection: Axis.horizontal,
+            pageSize: DocumentPageSize.legal,
+          ),
+        ),
+      );
+      expect(other.scrollDirection, Axis.horizontal);
+      expect(other.pageSize, DocumentPageSize.legal);
+    });
   });
 }

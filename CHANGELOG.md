@@ -10,6 +10,17 @@ All notable changes to this package are documented here. This project follows
 - `DocumentToolbarOptions.style` takes a `DocumentToolbarStyle`, which sets
   the toolbar's background, text and icon colors, title and page indicator
   text styles, elevation and height.
+- `DocumentViewer.scrollDirection` and `DocumentController.setScrollDirection`
+  make pages follow each other vertically or horizontally, for every format.
+  PowerPoint, Excel and Word 97-2003 can now scroll vertically through all
+  pages. Without a direction each format keeps its own.
+- `DocumentViewer.pageSize` and `DocumentController.setPageSize` lay Excel
+  and Word 97-2003 pages out on paper: `DocumentPageSize.a4`, `letter`,
+  `legal`, `a3`, `a5` or a size of your own. Sheets split across pages and
+  text flows from page to page.
+- The toolbar has a layout menu for the scroll direction and paper size
+  (`DocumentToolbarOptions.showLayout` and `pageSizes`).
+- `DocumentCapabilities` gains `scrollDirection` and `pageSize`.
 - Fixed "setState() or markNeedsBuild() called during build" when a
   `DocumentViewer` starts loading while another widget listens to the same
   `DocumentController`, for example a new viewer for each picked file, or a

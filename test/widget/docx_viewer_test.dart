@@ -159,6 +159,7 @@ void main() {
       bool enableLinks = true,
       double? minZoom,
       double? maxZoom,
+      Axis? scrollDirection,
     }) async {
       final controller = DocumentController();
       addTearDown(controller.dispose);
@@ -174,6 +175,7 @@ void main() {
             enableLinks: enableLinks,
             minZoom: minZoom,
             maxZoom: maxZoom,
+            scrollDirection: scrollDirection,
           ),
         ),
       );
@@ -183,6 +185,20 @@ void main() {
     }
 
     FakeDocxSurface viewSurface() => surfaces.last;
+
+    testWidgets('lays pages side by side when horizontal', (tester) async {
+      final controller = await open(tester, scrollDirection: Axis.horizontal);
+      final surface = viewSurface();
+      List<Object?> directions() => [
+        for (final r in surface.requests)
+          if (r['call'] == 'setDirection') (r['args']! as Map)['horizontal'],
+      ];
+      expect(directions(), [true]);
+      controller.setScrollDirection(Axis.vertical);
+      await tester.pump();
+      expect(directions(), [true, false]);
+      expect(surface.views, 1);
+    });
 
     testWidgets('keeps zoom within the limits the app sets', (tester) async {
       final controller = await open(tester, minZoom: 0.8, maxZoom: 2);

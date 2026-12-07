@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/document_controller.dart';
 import '../models/document_exception.dart';
+import '../models/document_page_size.dart';
 import '../summary/document_summarizer.dart';
 import 'default_states.dart';
 
@@ -160,6 +162,8 @@ class DocumentToolbarOptions {
     this.summarizer = const DocumentSummarizer(),
     this.actions = const [],
     this.style = const DocumentToolbarStyle(),
+    this.showLayout = true,
+    this.pageSizes = DocumentPageSize.common,
   }) : assert(summarySentences > 0, 'summarySentences must be positive');
 
   /// The name shown at the start of the toolbar, such as the file name.
@@ -194,6 +198,15 @@ class DocumentToolbarOptions {
   /// The toolbar's colors, text styles and size.
   final DocumentToolbarStyle style;
 
+  /// Whether to show the layout button. Its menu switches between vertical
+  /// and horizontal scrolling and, for Excel and Word 97-2003 documents,
+  /// picks a paper size from [pageSizes] or the screen layout.
+  final bool showLayout;
+
+  /// The paper sizes the layout menu offers for formats that use one. Empty
+  /// to offer none.
+  final List<DocumentPageSize> pageSizes;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentToolbarOptions &&
@@ -206,6 +219,8 @@ class DocumentToolbarOptions {
       other.summarySentences == summarySentences &&
       other.summarizer == summarizer &&
       other.style == style &&
+      other.showLayout == showLayout &&
+      listEquals(other.pageSizes, pageSizes) &&
       _sameActions(other.actions);
 
   bool _sameActions(List<DocumentToolbarAction> other) {
@@ -232,6 +247,8 @@ class DocumentToolbarOptions {
     summarizer,
     Object.hashAll(actions),
     style,
+    showLayout,
+    Object.hashAll(pageSizes),
   );
 }
 
@@ -274,6 +291,10 @@ class DocumentToolbar extends StatefulWidget {
 
   /// The key of the zoom out button.
   static const Key zoomOutKey = ValueKey('document_viewer_plus.zoomOut');
+
+  /// The key of the layout button, whose menu sets the scroll direction and
+  /// page size.
+  static const Key layoutKey = ValueKey('document_viewer_plus.layout');
 
   /// The key of the search text field.
   static const Key searchFieldKey = ValueKey('document_viewer_plus.query');
@@ -498,6 +519,11 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
                         onPressed: ready ? _controller.zoomIn : null,
                       ),
                     ],
+                    if (options.showLayout)
+                      _LayoutButton(
+                        controller: _controller,
+                        pageSizes: options.pageSizes,
+                      ),
                     if (options.showSearch)
                       IconButton(
                         key: DocumentToolbar.searchButtonKey,
@@ -561,6 +587,94 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       color: style.backgroundColor ?? theme.colorScheme.surfaceContainer,
       elevation: style.elevation ?? 0,
       child: bar,
+    );
+  }
+}
+
+/// A choice in the layout menu.
+sealed class _Layout {
+  const _Layout();
+}
+
+final class _Direction extends _Layout {
+  const _Direction(this.axis);
+
+  final Axis axis;
+}
+
+final class _Paper extends _Layout {
+  const _Paper(this.size);
+
+  /// The paper size, or null for the screen layout.
+  final DocumentPageSize? size;
+}
+
+/// The layout button: scroll direction and, where the format uses one,
+/// the page size.
+class _LayoutButton extends StatelessWidget {
+  const _LayoutButton({required this.controller, required this.pageSizes});
+
+  final DocumentController controller;
+  final List<DocumentPageSize> pageSizes;
+
+  bool get _paper =>
+      pageSizes.isNotEmpty && (controller.info?.capabilities.pageSize ?? false);
+
+  void _choose(_Layout choice) {
+    if (!controller.isReady) {
+      return;
+    }
+    switch (choice) {
+      case _Direction(:final axis):
+        controller.setScrollDirection(axis);
+      case _Paper(:final size):
+        unawaited(controller.setPageSize(size));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final direction = controller.scrollDirection;
+    final current = controller.pageSize;
+    return PopupMenuButton<_Layout>(
+      key: DocumentToolbar.layoutKey,
+      tooltip: 'Layout',
+      icon: Icon(
+        direction == Axis.vertical
+            ? Icons.view_agenda_outlined
+            : Icons.view_week_outlined,
+      ),
+      enabled: controller.isReady,
+      onSelected: _choose,
+      itemBuilder: (context) => [
+        CheckedPopupMenuItem(
+          value: const _Direction(Axis.vertical),
+          checked: direction == Axis.vertical,
+          child: const Text('Scroll vertically'),
+        ),
+        CheckedPopupMenuItem(
+          value: const _Direction(Axis.horizontal),
+          checked: direction == Axis.horizontal,
+          child: const Text('Scroll horizontally'),
+        ),
+        if (_paper) ...[
+          const PopupMenuDivider(),
+          CheckedPopupMenuItem(
+            value: const _Paper(null),
+            checked: current == null,
+            child: const Text('Fit to screen'),
+          ),
+          for (final size in pageSizes)
+            CheckedPopupMenuItem(
+              value: _Paper(size),
+              checked: current == size,
+              child: Text(
+                size.name ??
+                    '${size.width.round()} × ${size.height.round()} pt',
+              ),
+            ),
+        ],
+      ],
     );
   }
 }

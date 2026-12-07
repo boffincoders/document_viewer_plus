@@ -10,6 +10,8 @@
   var PAGE_GAP = 16;
   var chunks = [];
   var pageWidth = 0;
+  var pageHeight = 0;
+  var horizontal = false;
   var zoom = 1;
   var fitted = true;
   var currentPage = -1;
@@ -171,9 +173,18 @@
   }
 
   // ---- Layout, zoom and scrolling -----------------------------------------
+  // Fits the page's width; side by side, the whole page.
   function fitScale() {
     if (!pageWidth) { return 1; }
-    return Math.min(1, (window.innerWidth - 2 * PAGE_GAP) / pageWidth);
+    var scale = (window.innerWidth - 2 * PAGE_GAP) / pageWidth;
+    if (horizontal && pageHeight) {
+      scale = Math.min(scale, (window.innerHeight - 2 * PAGE_GAP) / pageHeight);
+    }
+    return Math.min(1, scale);
+  }
+
+  function scrollToPage(page) {
+    page.scrollIntoView(horizontal ? { block: 'start', inline: 'start' } : { block: 'start' });
   }
 
   // zoom is absolute: 1 shows one CSS pixel per logical pixel.
@@ -188,11 +199,11 @@
 
   function pageInView() {
     var list = pages();
-    var middle = window.innerHeight / 2;
+    var middle = (horizontal ? window.innerWidth : window.innerHeight) / 2;
     var best = 0;
     for (var i = 0; i < list.length; i++) {
       var rect = list[i].getBoundingClientRect();
-      if (rect.top <= middle) { best = i; } else { break; }
+      if ((horizontal ? rect.left : rect.top) <= middle) { best = i; } else { break; }
     }
     return best;
   }
@@ -260,6 +271,7 @@
           return { width: p.offsetWidth, height: p.offsetHeight };
         });
         pageWidth = sizes.reduce(function (max, s) { return Math.max(max, s.width); }, 0);
+        pageHeight = sizes.reduce(function (max, s) { return Math.max(max, s.height); }, 0);
         fitted = true;
         applyZoom(fitScale());
         currentPage = -1;
@@ -289,7 +301,18 @@
 
     goToPage: function (args) {
       var page = pages()[args.index];
-      if (page) { page.scrollIntoView({ block: 'start' }); }
+      if (page) { scrollToPage(page); }
+      return null;
+    },
+
+    setDirection: function (args) {
+      var anchor = pageInView();
+      horizontal = !!args.horizontal;
+      document.body.classList.toggle('dvp-horizontal', horizontal);
+      if (fitted) { applyZoom(fitScale()); }
+      var page = pages()[anchor];
+      if (page) { scrollToPage(page); }
+      reportPage();
       return null;
     },
 
@@ -298,7 +321,7 @@
       fitted = false;
       applyZoom(args.zoom);
       var page = pages()[anchor];
-      if (page) { page.scrollIntoView({ block: 'start' }); }
+      if (page) { scrollToPage(page); }
       return null;
     },
 

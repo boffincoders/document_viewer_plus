@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../models/document_format.dart';
 import '../models/document_info.dart';
 import '../models/document_overlay.dart';
+import '../models/document_page_size.dart';
 import '../models/document_text.dart';
 import 'cancellation.dart';
 import 'source_loader.dart';
@@ -53,6 +54,14 @@ abstract class OpenedDocument {
   /// Builds the interactive viewer for this document.
   Widget buildViewer(ViewerBinding binding);
 
+  /// This document laid out on pages of [pageSize], or with the format's
+  /// own layout when [pageSize] is null. Formats without such a layout
+  /// (see [DocumentCapabilities.pageSize]) return this document.
+  ///
+  /// The result shares this document's resources: the caller disposes the
+  /// result, not both.
+  OpenedDocument withPageSize(DocumentPageSize? pageSize);
+
   /// Releases native resources. Safe to call more than once.
   Future<void> dispose();
 }
@@ -95,6 +104,7 @@ class ViewerBinding {
     this.onLinkTap,
     this.minZoom,
     this.maxZoom,
+    this.scrollDirection = Axis.vertical,
   });
 
   /// The default color of search matches: translucent yellow.
@@ -139,6 +149,9 @@ class ViewerBinding {
 
   /// The largest zoom the user may reach, or `null` for the adapter's own.
   final double? maxZoom;
+
+  /// The direction pages follow each other in.
+  final Axis scrollDirection;
 
   /// [zoom] limited to [minZoom] and [maxZoom], or to [defaultMin] and
   /// [defaultMax] where those are not set.

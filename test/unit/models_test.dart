@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
+import 'package:flutter/widgets.dart' show Axis;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -217,6 +218,45 @@ void main() {
       expect(caps.hashCode, isNot(DocumentCapabilities.none.hashCode));
       expect(info.toString(), contains('pageCount: 2'));
       expect(caps.toString(), contains('anyPageThumbnail: false'));
+      expect(caps.scrollDirection, Axis.vertical);
+      expect(caps.pageSize, isFalse);
+      const sideways = DocumentCapabilities(
+        pagination: true,
+        zoom: true,
+        thumbnails: true,
+        anyPageThumbnail: false,
+        scrollDirection: Axis.horizontal,
+        pageSize: true,
+      );
+      expect(sideways, isNot(caps));
+      expect(sideways.toString(), contains('scrollDirection: horizontal'));
+      expect(sideways.toString(), contains('pageSize: true'));
+    });
+
+    test('DocumentPageSize sizes, landscape and equality', () {
+      expect(DocumentPageSize.a4.width, 595);
+      expect(DocumentPageSize.a4.height, 842);
+      expect(DocumentPageSize.common.first, DocumentPageSize.a4);
+      expect(DocumentPageSize.common, contains(DocumentPageSize.legal));
+      final wide = DocumentPageSize.letter.landscape;
+      expect(wide.width, 792);
+      expect(wide.isLandscape, isTrue);
+      expect(wide.name, 'Letter landscape');
+      expect(identical(wide.landscape, wide), isTrue);
+      expect(const DocumentPageSize(10, 20).landscape.name, isNull);
+      expect(DocumentPageSize.a4.isLandscape, isFalse);
+      expect(
+        const DocumentPageSize(595, 842, name: 'Mine'),
+        DocumentPageSize.a4,
+      );
+      expect(
+        const DocumentPageSize(595, 842).hashCode,
+        DocumentPageSize.a4.hashCode,
+      );
+      expect(DocumentPageSize.a5, isNot(DocumentPageSize.a4));
+      expect(DocumentPageSize.a3.toString(), contains('A3'));
+      expect(const DocumentPageSize(10, 20).toString(), contains('10'));
+      expect(() => DocumentPageSize(0, 1), throwsAssertionError);
     });
 
     test('DocumentRendererConfig has value equality and defaults', () {

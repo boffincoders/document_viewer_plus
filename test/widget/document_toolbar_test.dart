@@ -163,6 +163,72 @@ void main() {
     expect(icon.text.style!.color, const Color(0xFF00AA00));
   });
 
+  testWidgets('layout menu switches the scroll direction', (tester) async {
+    final controller = await pump(tester, const DocumentToolbarOptions());
+    await tester.pumpAndSettle();
+    expect(controller.scrollDirection, Axis.vertical);
+    await tester.tap(find.byKey(DocumentToolbar.layoutKey));
+    await tester.pumpAndSettle();
+    expect(find.text('Scroll vertically'), findsOneWidget);
+    // PDF pages keep their own size: no paper sizes.
+    expect(find.text('Fit to screen'), findsNothing);
+    await tester.tap(find.text('Scroll horizontally'));
+    await tester.pumpAndSettle();
+    expect(controller.scrollDirection, Axis.horizontal);
+    expect(
+      adapter.documents.single.viewer!.widget.binding.scrollDirection,
+      Axis.horizontal,
+    );
+    expect(find.byIcon(Icons.view_week_outlined), findsOneWidget);
+  });
+
+  testWidgets('layout menu offers paper sizes where the format uses them', (
+    tester,
+  ) async {
+    adapter = FakeAdapter(
+      capabilities: const DocumentCapabilities(
+        pagination: true,
+        zoom: true,
+        thumbnails: true,
+        anyPageThumbnail: true,
+        text: true,
+        scrollDirection: Axis.horizontal,
+        pageSize: true,
+      ),
+    );
+    RenderingEngine.instance = testEngine(
+      adapters: [adapter],
+      config: const DocumentRendererConfig(diskCacheBytes: 0),
+    );
+    final controller = await pump(
+      tester,
+      const DocumentToolbarOptions(
+        pageSizes: [DocumentPageSize.a4, DocumentPageSize(100, 200)],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.scrollDirection, Axis.horizontal);
+    await tester.tap(find.byKey(DocumentToolbar.layoutKey));
+    await tester.pumpAndSettle();
+    expect(find.text('Fit to screen'), findsOneWidget);
+    expect(find.text('100 × 200 pt'), findsOneWidget);
+    await tester.tap(find.text('A4'));
+    await tester.pumpAndSettle();
+    expect(controller.pageSize, DocumentPageSize.a4);
+    await tester.tap(find.byKey(DocumentToolbar.layoutKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fit to screen'));
+    await tester.pumpAndSettle();
+    expect(controller.pageSize, isNull);
+
+    await pump(tester, const DocumentToolbarOptions(showLayout: false));
+    expect(find.byKey(DocumentToolbar.layoutKey), findsNothing);
+    expect(
+      const DocumentToolbarOptions(pageSizes: []),
+      isNot(const DocumentToolbarOptions()),
+    );
+  });
+
   testWidgets('app actions are shown and run', (tester) async {
     var taps = 0;
     await pump(

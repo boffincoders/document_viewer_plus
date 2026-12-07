@@ -175,6 +175,9 @@ class FakeDocument implements OpenedDocument {
   );
 
   @override
+  OpenedDocument withPageSize(DocumentPageSize? pageSize) => this;
+
+  @override
   Widget buildViewer(ViewerBinding binding) =>
       FakeViewer(document: this, binding: binding);
 

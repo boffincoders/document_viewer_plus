@@ -221,6 +221,99 @@ void main() {
     expect(text.pages.last, contains('Maintenance is simple.'));
   });
 
+  test('XLSX sheets split into paper pages down, then across', () {
+    XlsxCell cell(String text) => XlsxCell(
+      text: text,
+      start: 0,
+      end: 0,
+      link: text == 'b2' ? Uri.parse('https://example.com/') : null,
+      style: const XlsxCellStyle(bold: true),
+    );
+    final sheet = XlsxSheet(
+      name: 'Data',
+      rows: [
+        for (var r = 1; r <= 5; r++)
+          [
+            for (final c in ['a', 'b', 'c']) cell('$c$r'),
+          ],
+      ],
+      text: '',
+    );
+    const small = XlsxSheet(name: 'Tiny', rows: [], text: '');
+    final pages = xlsxPages(XlsxWorkbook([sheet, small]), 2, 2);
+    // 3 row bands × 2 column bands, then the empty sheet.
+    expect(pages.sheets.map((s) => s.name), [
+      'Data (1/6)',
+      'Data (2/6)',
+      'Data (3/6)',
+      'Data (4/6)',
+      'Data (5/6)',
+      'Data (6/6)',
+      'Tiny',
+    ]);
+    final first = pages.sheets.first;
+    expect(first.text, 'a1\tb1\na2\tb2\n');
+    final b2 = first.rows[1][1];
+    expect(first.text.substring(b2.start, b2.end), 'b2');
+    expect(b2.link, Uri.parse('https://example.com/'));
+    expect(b2.style.bold, isTrue);
+    expect(pages.sheets[2].text, 'a5\tb5\n');
+    expect(pages.sheets[3].text, 'c1\nc2\n');
+    expect(pages.sheets.last.rows, isEmpty);
+  });
+
+  test('XLSX paper pages hold whole cells and search by page', () async {
+    final opened = XlsxOpenedDocument(
+      XlsxWorkbook.parse(fixtureBytes('sample.xlsx')),
+    );
+    final paper = opened.withPageSize(const DocumentPageSize(170, 150));
+    expect(identical(opened.withPageSize(null), opened), isTrue);
+    expect(paper.info.pageCount, greaterThan(opened.info.pageCount!));
+    expect(
+      identical(paper.withPageSize(const DocumentPageSize(170, 150)), paper),
+      isTrue,
+    );
+    final back = paper.withPageSize(null);
+    expect(back.info.pageCount, opened.info.pageCount);
+    final pages = await paper.extractText();
+    expect(pages.join(), contains('Pump'));
+    final matches = await paper.search('pump');
+    expect(matches, isNotEmpty);
+    expect(
+      pages[matches.first.pageIndex].substring(
+        matches.first.start,
+        matches.first.end,
+      ),
+      'Pump',
+    );
+  });
+
+  test('DOC text flows over paper pages', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final long = List.generate(80, (i) => 'Line $i of the report.').join('\n');
+    final text = DocText(const ['x'], sections: [long, '', 'Annex']);
+    final pages = docPaperPages(text.sections, DocumentPageSize.a5);
+    expect(pages.length, greaterThan(3));
+    expect(pages.last, 'Annex');
+    expect(pages[pages.length - 2], '');
+    expect(pages.sublist(0, pages.length - 2).join(), long);
+    expect(docPaperPages(const [], DocumentPageSize.a4), ['']);
+
+    final opened = DocOpenedDocument(text);
+    expect(opened.info.pageCount, 1);
+    final paper = opened.withPageSize(DocumentPageSize.a5);
+    expect(paper.info.pageCount, pages.length);
+    expect(await paper.extractText(), pages);
+    expect(identical(paper.withPageSize(DocumentPageSize.a5), paper), isTrue);
+    final thumbnail = await paper.renderThumbnail(
+      pageIndex: 0,
+      maxWidth: 60,
+      maxHeight: 60,
+    );
+    expect(thumbnail, isNotEmpty);
+    expect(readDocText(fixtureBytes('sample.doc')).sections, hasLength(2));
+  });
+
   test('encrypted and pre-Word-97 documents fail closed', () {
     final original = fixtureBytes('sample.doc');
     final encrypted = Uint8List.fromList(original);

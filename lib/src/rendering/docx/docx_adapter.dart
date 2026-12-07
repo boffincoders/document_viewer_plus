@@ -7,6 +7,7 @@ import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
 import '../../models/document_info.dart';
 import '../../models/document_overlay.dart';
+import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
 import '../../platform/docx_surface.dart';
 import '../../platform/platform.dart';
@@ -170,6 +171,9 @@ class DocxOpenedDocument implements OpenedDocument {
   );
 
   @override
+  OpenedDocument withPageSize(DocumentPageSize? pageSize) => this;
+
+  @override
   Widget buildViewer(ViewerBinding binding) =>
       _DocxDocumentView(opened: this, binding: binding);
 
@@ -230,6 +234,9 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
       if (widget.binding.pageOverlayBuilder != null) {
         await _session.trackLayout(enabled: true);
       }
+      if (widget.binding.scrollDirection == Axis.horizontal) {
+        await _session.setDirection(horizontal: true);
+      }
       final initial = widget.binding.initialPageIndex;
       if (initial > 0) {
         await _session.goToPage(initial);
@@ -262,6 +269,14 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
     final hasOverlays = binding.pageOverlayBuilder != null;
     if (_ready && hadOverlays != hasOverlays) {
       unawaited(_ignoreClosed(_session.trackLayout(enabled: hasOverlays)));
+    }
+    final direction = binding.scrollDirection;
+    if (_ready && oldWidget.binding.scrollDirection != direction) {
+      unawaited(
+        _ignoreClosed(
+          _session.setDirection(horizontal: direction == Axis.horizontal),
+        ),
+      );
     }
   }
 

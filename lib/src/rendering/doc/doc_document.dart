@@ -21,11 +21,16 @@ const int _compressedBit = 0x40000000;
 
 /// Text of a Word 97-2003 document, split into reading pages.
 class DocText {
-  /// Creates the extracted text.
-  const DocText(this.pages);
+  /// Creates the extracted text. [sections] defaults to [pages].
+  const DocText(this.pages, {List<String>? sections})
+    : sections = sections ?? pages;
 
   /// One string per page, in reading order.
   final List<String> pages;
+
+  /// The text between the page breaks stored in the file, without the
+  /// splits of long pages, for laying the text out on paper.
+  final List<String> sections;
 }
 
 /// Reads the main text of a Word 97-2003 document in [bytes].
@@ -85,7 +90,10 @@ DocText readDocText(Uint8List bytes) {
   final pieces = _pieces(_slice(table, fib.fcClx, fib.lcbClx));
   final text = _text(word, pieces, fib.ccpText);
   final pages = _pages(text);
-  return DocText(pages.isEmpty ? const [''] : pages);
+  return DocText(
+    pages.isEmpty ? const [''] : pages,
+    sections: text.split('\f'),
+  );
 }
 
 final class _Fib {

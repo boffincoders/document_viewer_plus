@@ -32,8 +32,10 @@ offline, without an external app or a backend.
 </p>
 
 - `DocumentViewer` — scrolling viewer for PDF, Word, PowerPoint and Excel,
-  with zoom, page navigation and an optional toolbar (document name, zoom,
-  search, summary).
+  with zoom limits, vertical or horizontal scrolling, page navigation and an
+  optional, styleable toolbar (document name, zoom, layout, search, summary).
+- Paper sizes (A4, Letter, Legal, A3, A5 or your own) for Excel and Word
+  97-2003 pages.
 - Overlays: a widget on every page (stamps, watermarks, signature boxes) and
   a layer over the whole viewer (badges, custom controls).
 - Links in documents open in the default browser, mail or phone app, or in
@@ -91,11 +93,13 @@ DocumentViewer.network(
 );
 ```
 
-### Built-in toolbar: name, zoom, search and summary
+### Built-in toolbar: name, zoom, layout, search and summary
 
 Pass `toolbar` to show a toolbar above the document with the document name,
-the page indicator, zoom buttons, search and an on-device summary. A back
-button appears when the route can be popped. Each control can be turned off:
+the page indicator, zoom buttons, a layout menu, search and an on-device
+summary. A back button appears when the route can be popped. The layout
+menu switches between vertical and horizontal scrolling and, for Excel and
+Word 97-2003 documents, picks a paper size. Each control can be turned off:
 
 ```dart
 DocumentViewer.file(
@@ -112,6 +116,24 @@ DocumentViewer.file(
 `actions` adds the app's own buttons after the built-in ones. Each
 `DocumentToolbarAction` has an icon, a tooltip and an `onPressed` callback.
 A null callback leaves the button disabled.
+
+`style` sets the toolbar's colors, text styles and size; anything left out
+follows the app's theme:
+
+```dart
+DocumentToolbarOptions(
+  title: 'Annual report.pdf',
+  style: DocumentToolbarStyle(
+    backgroundColor: Colors.indigo,
+    foregroundColor: Colors.white, // title, page indicator, search, icons
+    iconColor: Colors.amber, // icons only, overrides foregroundColor
+    titleTextStyle: TextStyle(fontWeight: FontWeight.w600),
+    elevation: 2,
+    height: 64,
+  ),
+  pageSizes: [DocumentPageSize.a4, DocumentPageSize.letter], // layout menu
+)
+```
 
 Without `toolbar` (the default) the viewer shows the document alone, so you
 can build your own controls on `DocumentController`. To place the toolbar
@@ -167,8 +189,45 @@ class _ReportPageState extends State<ReportPage> {
 ```
 
 `DocumentController` exposes `state`, `info`, `error`, `pageIndex`,
-`pageCount`, `zoom`, `goToPage`, `nextPage`, `previousPage`, `setZoom`,
-`zoomIn`, `zoomOut` and `reload`.
+`pageCount`, `zoom`, `scrollDirection`, `pageSize`, `goToPage`, `nextPage`,
+`previousPage`, `setZoom`, `zoomIn`, `zoomOut`, `setScrollDirection`,
+`setPageSize` and `reload`.
+
+`minZoom` and `maxZoom` limit how far the user can zoom out and in, with
+pinch and with the controls. Without them each format keeps its own limits:
+0.25 to 5 for Word, PowerPoint and Excel; PDF pages shrink until they fit
+the viewer and zoom in to 8.
+
+```dart
+DocumentViewer.file(path: path, minZoom: 0.5, maxZoom: 3);
+```
+
+### Scroll direction and paper size
+
+`scrollDirection` makes pages follow each other vertically or horizontally.
+Without it, PDF and Word scroll vertically, and PowerPoint, Excel and Word
+97-2003 show one page at a time, swiping horizontally. The toolbar's layout
+menu and `controller.setScrollDirection` change it while the document is
+shown, keeping the current page in view.
+
+```dart
+DocumentViewer.file(path: path, scrollDirection: Axis.horizontal);
+```
+
+Excel and Word 97-2003 pages are laid out by the viewer, so they can use a
+paper size. Without `pageSize` a sheet is one page as large as its cells,
+and text pages are as wide as the screen. With a size, every page has that
+shape and scales with the zoom: a sheet is split into as many pages as its
+cells need, down then across, and text flows from page to page. PDF, Word
+(DOCX) and PowerPoint keep their own page sizes.
+
+```dart
+DocumentViewer.file(path: path, pageSize: DocumentPageSize.a4);
+
+// Your own size, in points (1/72 inch), or a landscape page:
+const receipt = DocumentPageSize(226, 600, name: 'Receipt');
+await controller.setPageSize(DocumentPageSize.letter.landscape);
+```
 
 ### Page and viewer overlays
 
@@ -347,6 +406,8 @@ print('${info.format.name}: ${info.pageCount} pages');
 | --- | --- | --- | --- | --- | --- |
 | Viewer with scrolling | Yes | Yes | Yes | Yes | Yes (text) |
 | Zoom | Pinch and controls | Controls | Pinch and controls | Pinch and controls | Pinch and controls |
+| Vertical or horizontal scrolling | Yes | Yes | Yes | Yes | Yes |
+| Paper size | No (own pages) | No (own pages) | No (own slides) | Yes | Yes |
 | Page count and navigation | Yes | Yes (laid out) | Yes (one slide) | Yes (one sheet) | Yes (reading pages) |
 | Thumbnail of any page | Yes | Yes | Yes | Yes | Yes |
 | Page and viewer overlays | Yes | Yes | Yes | Yes | Yes |
@@ -441,13 +502,16 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   a text box uses one style for all of its text. Grouped shapes are placed
   and scaled with the group; rotation and flips are not applied.
 - XLSX shows the cached value of a formula, not a recalculated result. Dates
-  may appear as the serial number Excel stored. One worksheet is one page.
+  may appear as the serial number Excel stored. One worksheet is one page,
+  or several with a paper size; the sheet's own print settings are not
+  read.
   Bold, italic, underline, font colors, solid fills and horizontal alignment
   are drawn; number formats, borders, merged cells, column widths and color
   tints are not.
 - DOC (Word 97-2003) shows extracted text. A page is a stored page break, or
-  40 lines when a page is longer than that. Images, tables and the printed
-  layout are not reproduced. Word 6 and older are not supported.
+  40 lines when a page is longer than that; with a paper size the text flows
+  over pages of that size, in the viewer's own font. Images, tables and the
+  printed layout are not reproduced. Word 6 and older are not supported.
 - Password-protected DOCX, PPTX, XLSX and DOC files are not decrypted. They
   fail with `passwordRequired`. Supplying a password and reloading fails
   again, because the password is never checked. Office Open XML archives

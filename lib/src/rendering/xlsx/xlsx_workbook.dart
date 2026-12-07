@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -87,6 +88,71 @@ class XlsxCell {
 
   /// An empty cell.
   static const XlsxCell empty = XlsxCell(text: '', start: 0, end: 0);
+}
+
+/// [workbook] split into pages of at most [columns] × [rows] cells, as a
+/// workbook whose sheets are those pages.
+///
+/// A sheet's pages run down, then across, as Excel prints them. A sheet
+/// that needs more than one page is named "Name (2/4)".
+XlsxWorkbook xlsxPages(XlsxWorkbook workbook, int columns, int rows) {
+  assert(columns > 0 && rows > 0, 'A page holds at least one cell.');
+  final pages = <XlsxSheet>[];
+  for (final sheet in workbook.sheets) {
+    final width = sheet.rows.fold<int>(1, (w, row) => math.max(w, row.length));
+    final down = math.max(1, (sheet.rows.length / rows).ceil());
+    final across = (width / columns).ceil();
+    final total = down * across;
+    for (var x = 0; x < across; x++) {
+      for (var y = 0; y < down; y++) {
+        final first = y * rows;
+        final last = math.min(sheet.rows.length, first + rows);
+        final grid = [
+          for (final row in sheet.rows.sublist(first, last))
+            row.length <= x * columns
+                ? const <XlsxCell>[]
+                : row.sublist(
+                    x * columns,
+                    math.min(row.length, (x + 1) * columns),
+                  ),
+        ];
+        final name = total == 1
+            ? sheet.name
+            : '${sheet.name} (${x * down + y + 1}/$total)';
+        pages.add(_reoffset(name, grid));
+      }
+    }
+  }
+  return XlsxWorkbook(pages);
+}
+
+/// A sheet of [grid], with cell offsets into its own text.
+XlsxSheet _reoffset(String name, List<List<XlsxCell>> grid) {
+  final buffer = StringBuffer();
+  final rows = <List<XlsxCell>>[];
+  for (final row in grid) {
+    final cells = <XlsxCell>[];
+    for (var column = 0; column < row.length; column++) {
+      final cell = row[column];
+      final start = buffer.length;
+      buffer.write(cell.text);
+      cells.add(
+        XlsxCell(
+          text: cell.text,
+          start: start,
+          end: buffer.length,
+          link: cell.link,
+          style: cell.style,
+        ),
+      );
+      if (column + 1 < row.length) {
+        buffer.write('\t');
+      }
+    }
+    buffer.writeln();
+    rows.add(cells);
+  }
+  return XlsxSheet(name: name, rows: rows, text: buffer.toString());
 }
 
 /// One worksheet, which the viewer treats as a page.

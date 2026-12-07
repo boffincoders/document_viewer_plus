@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
 import '../../models/document_info.dart';
+import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
 import '../../platform/platform.dart';
 import '../cancellation.dart';
@@ -23,6 +24,8 @@ const DocumentCapabilities docCapabilities = DocumentCapabilities(
   thumbnails: true,
   anyPageThumbnail: true,
   text: true,
+  scrollDirection: Axis.horizontal,
+  pageSize: true,
 );
 
 const double _docFont = 16;
@@ -56,16 +59,30 @@ class DocRendererAdapter implements RendererAdapter {
 
 /// An open Word 97-2003 document.
 class DocOpenedDocument implements OpenedDocument {
-  /// Creates an open document.
-  DocOpenedDocument(this.text)
+  /// Creates an open document of reading pages, or of [pageSize] pages
+  /// when that is set.
+  DocOpenedDocument(DocText text, {DocumentPageSize? pageSize})
+    : this._(
+        text,
+        pageSize,
+        pageSize == null ? text.pages : docPaperPages(text.sections, pageSize),
+      );
+
+  DocOpenedDocument._(this.text, this.pageSize, this.pages)
     : info = DocumentInfo(
         format: DocumentFormat.doc,
-        pageCount: text.pages.length,
+        pageCount: pages.length,
         capabilities: docCapabilities,
       );
 
-  /// The extracted reading pages.
+  /// The extracted text.
   final DocText text;
+
+  /// The paper size of the pages, or null for reading pages.
+  final DocumentPageSize? pageSize;
+
+  /// The text of each page.
+  final List<String> pages;
 
   @override
   final DocumentInfo info;
@@ -79,7 +96,12 @@ class DocOpenedDocument implements OpenedDocument {
   }) {
     cancellation?.throwIfCancelled();
     _checkPage(pageIndex);
-    final fitted = fitInside(_docPage, maxWidth, maxHeight);
+    final paper = pageSize;
+    final fitted = fitInside(
+      paper == null ? _docPage : Size(paper.width, paper.height),
+      maxWidth,
+      maxHeight,
+    );
     return rasterize(fitted.width, fitted.height, (canvas, size) {
       canvas.drawRect(
         ui.Offset.zero & size,
@@ -87,7 +109,7 @@ class DocOpenedDocument implements OpenedDocument {
       );
       paintOfficeText(
         canvas,
-        text.pages[pageIndex],
+        pages[pageIndex],
         ui.Rect.fromLTWH(12, 12, size.width - 24, size.height - 24),
       );
     });
@@ -96,7 +118,7 @@ class DocOpenedDocument implements OpenedDocument {
   @override
   Future<List<String>> extractText({CancellationToken? cancellation}) async {
     cancellation?.throwIfCancelled();
-    return text.pages;
+    return pages;
   }
 
   @override
@@ -113,14 +135,24 @@ class DocOpenedDocument implements OpenedDocument {
   );
 
   @override
-  Widget buildViewer(ViewerBinding binding) =>
-      _DocView(text: text, binding: binding);
+  OpenedDocument withPageSize(DocumentPageSize? pageSize) =>
+      pageSize == this.pageSize
+      ? this
+      : DocOpenedDocument(text, pageSize: pageSize);
+
+  @override
+  Widget buildViewer(ViewerBinding binding) {
+    final paper = pageSize;
+    return paper == null
+        ? _DocView(pages: pages, binding: binding)
+        : _DocPaperView(pages: pages, paper: paper, binding: binding);
+  }
 
   @override
   Future<void> dispose() async {}
 
   void _checkPage(int pageIndex) {
-    final count = text.pages.length;
+    final count = pages.length;
     if (pageIndex < 0 || pageIndex >= count) {
       throw DocumentException(
         DocumentErrorCode.pageOutOfRange,
@@ -131,9 +163,9 @@ class DocOpenedDocument implements OpenedDocument {
 }
 
 class _DocView extends StatelessWidget {
-  const _DocView({required this.text, required this.binding});
+  const _DocView({required this.pages, required this.binding});
 
-  final DocText text;
+  final List<String> pages;
   final ViewerBinding binding;
 
   @override
@@ -151,21 +183,98 @@ class _DocView extends StatelessWidget {
     );
     return OfficePageView(
       binding: binding,
-      pageCount: text.pages.length,
+      pageCount: pages.length,
       pageSize: (index, zoom, view) =>
-          docPageSize(text.pages[index], style(zoom), scaler, zoom, view),
+          docPageSize(pages[index], style(zoom), scaler, zoom, view),
       pageBuilder: (context, details) => ColoredBox(
         color: const Color(0xFFFFFFFF),
         child: Padding(
           padding: EdgeInsets.all(_docPadding * details.zoom),
           child: Text.rich(
-            _spans(text.pages[details.index], style(details.zoom), details),
+            _spans(pages[details.index], style(details.zoom), details),
             textScaler: scaler,
           ),
         ),
       ),
     );
   }
+}
+
+/// The text style of paper pages. It inherits nothing from the app, so the
+/// pages are drawn exactly as [docPaperPages] measured them.
+const TextStyle _paperStyle = TextStyle(
+  inherit: false,
+  fontSize: _docFont,
+  height: _docLineHeight,
+  color: Color(0xFF222222),
+);
+
+/// Lays out [sections] on pages of [paper], at one point per logical pixel,
+/// and returns the text of each page. A section always starts a new page.
+///
+/// Concatenating a section's pages gives the section back.
+List<String> docPaperPages(List<String> sections, DocumentPageSize paper) {
+  final width = math.max(1.0, paper.width - 2 * _docPadding);
+  final height = math.max(1.0, paper.height - 2 * _docPadding);
+  final pages = <String>[];
+  for (final section in sections) {
+    if (section.isEmpty) {
+      pages.add('');
+      continue;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: section, style: _paperStyle),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: width);
+    var start = 0;
+    var top = 0.0;
+    for (final line in painter.computeLineMetrics()) {
+      final lineTop = line.baseline - line.ascent;
+      if (lineTop + line.height - top > height && lineTop > top) {
+        final inLine = painter.getPositionForOffset(
+          Offset(0, lineTop + line.height / 2),
+        );
+        final cut = painter.getLineBoundary(inLine).start;
+        if (cut > start) {
+          pages.add(section.substring(start, cut));
+          start = cut;
+        }
+        top = lineTop;
+      }
+    }
+    pages.add(section.substring(start));
+    painter.dispose();
+  }
+  return pages.isEmpty ? const [''] : pages;
+}
+
+class _DocPaperView extends StatelessWidget {
+  const _DocPaperView({
+    required this.pages,
+    required this.paper,
+    required this.binding,
+  });
+
+  final List<String> pages;
+  final DocumentPageSize paper;
+  final ViewerBinding binding;
+
+  @override
+  Widget build(BuildContext context) => OfficePageView(
+    binding: binding,
+    pageCount: pages.length,
+    pageSize: (index, zoom, view) => officePaperSize(paper, view, zoom),
+    pageBuilder: (context, details) => officePaperPage(
+      paper,
+      Padding(
+        padding: const EdgeInsets.all(_docPadding),
+        child: Text.rich(
+          _spans(pages[details.index], _paperStyle, details),
+          textScaler: TextScaler.noScaling,
+        ),
+      ),
+    ),
+  );
 }
 
 /// The size of a reading page showing [page] in [style] at [zoom].
