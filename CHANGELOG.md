@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.0
 
 - PowerPoint (`.pptx`): one page per slide, with text, solid fills, pictures
   and links, pinch zoom, thumbnails, search and on-device summaries.

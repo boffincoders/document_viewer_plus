@@ -2,7 +2,7 @@ name: document_viewer_plus
 description: >-
   View and search PDF, Word, PowerPoint and Excel on Android, iOS and web,
   with thumbnails and on-device summaries.
-version: 0.2.0
+version: 0.3.0
 repository: https://github.com/boffincoders/document_viewer_plus
 issue_tracker: https://github.com/boffincoders/document_viewer_plus/issues
 homepage: https://boffincoders.github.io/document_viewer_plus/
