@@ -38,6 +38,10 @@ Future<Uint8List> rasterize(
 }
 
 /// Draws [text] inside [rect], clipped to it.
+///
+/// [textAlign] lines the text up across [rect]; [verticalAlign] places it
+/// from the top (-1) to the bottom (1). Text taller than [rect] starts at
+/// the top.
 void paintOfficeText(
   ui.Canvas canvas,
   String text,
@@ -45,30 +49,44 @@ void paintOfficeText(
   double fontSize = 12,
   ui.Color color = const ui.Color(0xFF222222),
   bool bold = false,
+  bool italic = false,
+  ui.TextAlign textAlign = ui.TextAlign.left,
+  double verticalAlign = -1,
 }) {
   if (text.isEmpty || rect.width <= 0 || rect.height <= 0) {
     return;
   }
   final builder =
       ui.ParagraphBuilder(
-          ui.ParagraphStyle(fontSize: fontSize, maxLines: 40, ellipsis: '…'),
+          ui.ParagraphStyle(
+            fontSize: fontSize,
+            maxLines: _maxPaintedLines,
+            ellipsis: '…',
+            textAlign: textAlign,
+          ),
         )
         ..pushStyle(
           ui.TextStyle(
             color: color,
             fontSize: fontSize,
             fontWeight: bold ? ui.FontWeight.w700 : ui.FontWeight.w400,
+            fontStyle: italic ? ui.FontStyle.italic : ui.FontStyle.normal,
           ),
         )
         ..addText(text);
   final paragraph = builder.build()
     ..layout(ui.ParagraphConstraints(width: rect.width));
+  final spare = rect.height - paragraph.height;
+  final top = spare > 0 ? spare * (verticalAlign.clamp(-1, 1) + 1) / 2 : 0.0;
   canvas
     ..save()
     ..clipRect(rect)
-    ..drawParagraph(paragraph, rect.topLeft)
+    ..drawParagraph(paragraph, rect.topLeft.translate(0, top))
     ..restore();
 }
+
+/// The most lines [paintOfficeText] draws before an ellipsis.
+const int _maxPaintedLines = 40;
 
 /// Decodes a picture embedded in a presentation at [width] by [height]
 /// pixels. Returns null when the bytes are not an image the engine can

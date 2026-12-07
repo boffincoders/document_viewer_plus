@@ -153,6 +153,28 @@ void main() {
     expect(find.text('Rainwater Harvesting'), findsOneWidget);
   });
 
+  testWidgets('PPTX draws inherited styles over the background picture', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(DocumentViewer.bytes(bytes: themedPptx(), name: 'themed.pptx')),
+    );
+    final title = find.text('Deck title\nsecond line');
+    await _until(tester, title);
+    await tester.pump();
+    final text = tester.widget<Text>(title);
+    expect(text.textAlign, TextAlign.right);
+    expect(text.style?.fontWeight, FontWeight.w700);
+    expect(text.style?.color, const Color(0xFFABCDEF));
+    expect(find.text('Master logo'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Image && widget.fit == BoxFit.fill,
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('DOC pages the extracted text and highlights a match', (
     tester,
   ) async {

@@ -101,6 +101,41 @@ void main() {
     expect(scaled.rect.height, closeTo(50, 0.01));
   });
 
+  test('PPTX placeholders inherit from the layout, master and theme', () {
+    final deck = PptxDeck.parse(themedPptx());
+    final [first, second] = deck.slides;
+    expect(first.backgroundImage, fakePng);
+    // The layout's picture wins over the master's color; the theme's
+    // background color shows only where the picture is transparent.
+    expect(first.background, const Color(0xFFFFFFFF));
+    final [logo, title] = first.shapes;
+    expect(logo.text, 'Master logo');
+    expect(logo.end, logo.start);
+    expect(first.text, isNot(contains('Master')));
+    expect(title.text, 'Deck title\nsecond line');
+    expect(title.rect, const Rect.fromLTWH(10, 20, 200, 100));
+    expect(title.fontSize, closeTo(4000 / 75, 0.01));
+    expect(title.bold, isTrue);
+    expect(title.color, const Color(0xFFABCDEF));
+    expect(title.textAlign, TextAlign.right);
+    expect(title.verticalAlign, 1);
+    expect(deck.slides.first.text, startsWith('Deck title'));
+
+    // The second slide hides the master's own shapes.
+    expect(second.shapes.single.text, startsWith('Plain title'));
+    expect(second.shapes.single.rect, title.rect);
+  });
+
+  test('PPTX shapes without a theme keep their own style', () {
+    final deck = PptxDeck.parse(fixtureBytes('sample.pptx'));
+    final heading = deck.slides.first.shapes.first;
+    expect(heading.color, const Color(0xFFFFFFFF));
+    expect(heading.bold, isTrue);
+    expect(heading.textAlign, TextAlign.left);
+    expect(heading.verticalAlign, -1);
+    expect(deck.slides.first.backgroundImage, isNull);
+  });
+
   test('XLSX cached formulas, strings and links', () {
     final book = XlsxWorkbook.parse(fixtureBytes('sample.xlsx'));
     expect(book.sheets.map((sheet) => sheet.name), ['Budget', 'Notes']);

@@ -424,9 +424,12 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   changes are not shown, and embedded HTML parts are skipped.
 - DOCX zoom uses the toolbar or the controller; pinch zoom is not available
   for DOCX. PPTX, XLSX and DOC support pinch zoom.
-- PPTX is a preview of text, solid fills, pictures and links. Charts,
-  SmartArt, animations and theme colors are omitted. Grouped shapes are
-  placed and scaled with the group; rotation and flips are not applied.
+- PPTX is a preview of text, solid fills, pictures and links. Placeholders
+  take their position, size, color and alignment from the slide layout and
+  master, and backgrounds and master pictures are drawn. Charts, SmartArt,
+  animations, bullets, gradients, shadows and color tints are omitted, and
+  a text box uses one style for all of its text. Grouped shapes are placed
+  and scaled with the group; rotation and flips are not applied.
 - XLSX shows the cached value of a formula, not a recalculated result. Dates
   may appear as the serial number Excel stored. One worksheet is one page.
 - DOC (Word 97-2003) shows extracted text. A page is a stored page break, or

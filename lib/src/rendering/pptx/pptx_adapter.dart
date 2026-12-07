@@ -91,7 +91,18 @@ class PptxOpenedDocument implements OpenedDocument {
         ),
     ];
     final images = <ui.Image?>[];
+    ui.Image? backdrop;
     try {
+      final backgroundBytes = slide.backgroundImage;
+      if (backgroundBytes != null) {
+        backdrop = await decodeOfficeImage(
+          backgroundBytes,
+          width: fitted.width.ceil(),
+          height: fitted.height.ceil(),
+        );
+        cancellation?.throwIfCancelled();
+        _checkOpen();
+      }
       for (var i = 0; i < slide.shapes.length; i++) {
         final data = slide.shapes[i].imageBytes;
         images.add(
@@ -111,6 +122,9 @@ class PptxOpenedDocument implements OpenedDocument {
           ui.Offset.zero & size,
           ui.Paint()..color = slide.background,
         );
+        if (backdrop != null) {
+          _drawImage(canvas, backdrop, ui.Offset.zero & size);
+        }
         for (var i = 0; i < slide.shapes.length; i++) {
           final shape = slide.shapes[i];
           final rect = rects[i];
@@ -120,29 +134,22 @@ class PptxOpenedDocument implements OpenedDocument {
           }
           final image = images[i];
           if (image != null) {
-            canvas.drawImageRect(
-              image,
-              ui.Rect.fromLTWH(
-                0,
-                0,
-                image.width.toDouble(),
-                image.height.toDouble(),
-              ),
-              rect,
-              ui.Paint(),
-            );
+            _drawImage(canvas, image, rect);
           }
           paintOfficeText(
             canvas,
             shape.text,
-            rect.deflate(2),
+            _textArea(rect, scale),
             fontSize: shape.fontSize * scale,
             color: shape.color,
             bold: shape.bold,
+            textAlign: shape.textAlign,
+            verticalAlign: shape.verticalAlign,
           );
         }
       });
     } finally {
+      backdrop?.dispose();
       for (final image in images) {
         image?.dispose();
       }
@@ -232,10 +239,26 @@ class _PptxView extends StatelessWidget {
             : constraints.maxHeight / deck.size.height;
         final pixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
         var usedCurrentKey = false;
+        final backgroundBytes = slide.backgroundImage;
         return ColoredBox(
           color: slide.background,
           child: Stack(
             children: [
+              if (backgroundBytes != null)
+                Positioned.fill(
+                  child: Image(
+                    image: ResizeImage(
+                      MemoryImage(backgroundBytes),
+                      width: _decodeSize(constraints.maxWidth * pixelRatio),
+                      height: _decodeSize(constraints.maxHeight * pixelRatio),
+                      policy: ResizeImagePolicy.fit,
+                    ),
+                    fit: BoxFit.fill,
+                    gaplessPlayback: true,
+                    errorBuilder: (context, error, stackTrace) =>
+                        const SizedBox.shrink(),
+                  ),
+                ),
               for (final shape in slide.shapes)
                 _shape(
                   shape,
@@ -289,7 +312,15 @@ class _PptxView extends StatelessWidget {
           : hit
           ? details.highlightColor
           : shape.fill,
-      alignment: Alignment.center,
+      alignment: shape.imageBytes == null
+          ? Alignment(_horizontal(shape.textAlign), shape.verticalAlign)
+          : Alignment.center,
+      padding: shape.imageBytes == null
+          ? EdgeInsets.symmetric(
+              horizontal: pptxTextInset.width * scaleX,
+              vertical: pptxTextInset.height * scaleY,
+            )
+          : null,
       child: _shapeBody(shape, scaleX, scaleY, pixelRatio),
     );
     final open = details.onLinkTap;
@@ -338,7 +369,7 @@ class _PptxView extends StatelessWidget {
   Widget _shapeText(PptxShape shape, double scaleX) {
     return Text(
       shape.text,
-      textAlign: TextAlign.center,
+      textAlign: shape.textAlign,
       style: TextStyle(
         fontSize: shape.fontSize * scaleX,
         fontWeight: shape.bold ? FontWeight.w700 : FontWeight.w400,
@@ -346,6 +377,35 @@ class _PptxView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Where text aligned by [align] sits across its shape, from -1 to 1.
+double _horizontal(TextAlign align) => switch (align) {
+  TextAlign.center => 0,
+  TextAlign.right || TextAlign.end => 1,
+  _ => -1,
+};
+
+/// The part of [rect] text is drawn in once the shape's insets, in slide
+/// pixels scaled by [scale], are taken off.
+ui.Rect _textArea(ui.Rect rect, double scale) {
+  final dx = math.min(pptxTextInset.width * scale, rect.width / 2);
+  final dy = math.min(pptxTextInset.height * scale, rect.height / 2);
+  return ui.Rect.fromLTRB(
+    rect.left + dx,
+    rect.top + dy,
+    rect.right - dx,
+    rect.bottom - dy,
+  );
+}
+
+void _drawImage(ui.Canvas canvas, ui.Image image, ui.Rect rect) {
+  canvas.drawImageRect(
+    image,
+    ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+    rect,
+    ui.Paint(),
+  );
 }
 
 /// The most pixels a picture is decoded to along either side.

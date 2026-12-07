@@ -3,6 +3,13 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- PowerPoint: slide placeholders take their position, size, color, bold
+  and alignment from the slide layout and master, so titles and subtitles
+  no longer overlap. Theme colors are resolved, backgrounds (colors and
+  pictures) and the master's own shapes are drawn, text keeps its vertical
+  anchor and insets, and line breaks inside a paragraph are kept.
 ## 0.3.0
 
 - PowerPoint (`.pptx`): one page per slide, with text, solid fills, pictures

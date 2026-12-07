@@ -422,3 +422,107 @@ Uint8List zipStored(List<(String, List<int>)> entries) {
   u16(out, 0);
   return out.takeBytes();
 }
+
+const String _drawingNs =
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+
+String _relationships(Map<String, String> targets) =>
+    '<Relationships>'
+    '${[for (final MapEntry(:key, :value) in targets.entries) '<Relationship Id="$key" Target="$value"/>'].join()}'
+    '</Relationships>';
+
+/// A two-slide PPTX whose slides set only their text: positions, the text
+/// style and the background come from the layout, master and theme.
+///
+/// The layout places the centered title at 10, 20 (200 by 100 pixels),
+/// right-aligned and anchored to the bottom, over a background picture
+/// ([fakePng]). The master's title style is 40 point bold in the theme's
+/// `lt2` color (#ABCDEF, mapped from `tx2`), and the master draws a
+/// "Master logo" text box. The second slide hides master shapes.
+Uint8List themedPptx() {
+  const presentation =
+      '<p:presentation $_drawingNs><p:sldSz cx="9144000" cy="6858000"/>'
+      '<p:sldIdLst><p:sldId r:id="rId1"/><p:sldId r:id="rId2"/></p:sldIdLst>'
+      '</p:presentation>';
+  String slide(String attributes, String text) =>
+      '<p:sld $_drawingNs$attributes><p:cSld><p:spTree>'
+      '<p:sp><p:nvSpPr><p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr>'
+      '<p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"/>'
+      '<a:t>$text</a:t></a:r><a:br><a:rPr/></a:br><a:r>'
+      '<a:t>second line</a:t></a:r></a:p></p:txBody></p:sp>'
+      '</p:spTree></p:cSld></p:sld>';
+  const layout =
+      '<p:sldLayout $_drawingNs><p:cSld><p:bg><p:bgPr><a:blipFill>'
+      '<a:blip r:embed="rIdBg"/></a:blipFill></p:bgPr></p:bg><p:spTree>'
+      '<p:sp><p:nvSpPr><p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr>'
+      '<p:spPr><a:xfrm><a:off x="95250" y="190500"/>'
+      '<a:ext cx="1905000" cy="952500"/></a:xfrm></p:spPr>'
+      '<p:txBody><a:bodyPr anchor="b"/><a:lstStyle><a:lvl1pPr algn="r"/>'
+      '</a:lstStyle><a:p><a:r><a:t>Click to edit</a:t></a:r></a:p>'
+      '</p:txBody></p:sp></p:spTree></p:cSld></p:sldLayout>';
+  const master =
+      '<p:sldMaster $_drawingNs><p:cSld><p:bg><p:bgPr><a:solidFill>'
+      '<a:srgbClr val="003366"/></a:solidFill></p:bgPr></p:bg><p:spTree>'
+      '<p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>'
+      '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9144000" '
+      'cy="952500"/></a:xfrm></p:spPr><p:txBody><a:bodyPr anchor="ctr"/>'
+      '<a:p><a:r><a:t>Master title</a:t></a:r></a:p></p:txBody></p:sp>'
+      '<p:sp><p:spPr><a:xfrm><a:off x="0" y="6000000"/><a:ext cx="952500" '
+      'cy="476250"/></a:xfrm></p:spPr><p:txBody><a:p><a:r>'
+      '<a:t>Master logo</a:t></a:r></a:p></p:txBody></p:sp>'
+      '</p:spTree></p:cSld>'
+      '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="lt2"/>'
+      '<p:txStyles><p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4000" '
+      'b="1"><a:solidFill><a:schemeClr val="tx2"/></a:solidFill>'
+      '<a:effectLst><a:outerShdw><a:srgbClr val="000000"/></a:outerShdw>'
+      '</a:effectLst></a:defRPr></a:lvl1pPr><a:lvl2pPr><a:defRPr sz="1000"/>'
+      '</a:lvl2pPr></p:titleStyle></p:txStyles></p:sldMaster>';
+  const theme =
+      '<a:theme $_drawingNs><a:themeElements><a:clrScheme name="t">'
+      '<a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>'
+      '<a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>'
+      '<a:dk2><a:srgbClr val="1F497D"/></a:dk2>'
+      '<a:lt2><a:srgbClr val="ABCDEF"/></a:lt2>'
+      '</a:clrScheme></a:themeElements></a:theme>';
+  return zipStored([
+    ('ppt/presentation.xml', utf8.encode(presentation)),
+    (
+      'ppt/_rels/presentation.xml.rels',
+      utf8.encode(
+        _relationships({
+          'rId1': 'slides/slide1.xml',
+          'rId2': 'slides/slide2.xml',
+        }),
+      ),
+    ),
+    ('ppt/slides/slide1.xml', utf8.encode(slide('', 'Deck title'))),
+    (
+      'ppt/slides/slide2.xml',
+      utf8.encode(slide(' showMasterSp="0"', 'Plain title')),
+    ),
+    for (final number in [1, 2])
+      (
+        'ppt/slides/_rels/slide$number.xml.rels',
+        utf8.encode(
+          _relationships({'rId1': '../slideLayouts/slideLayout1.xml'}),
+        ),
+      ),
+    ('ppt/slideLayouts/slideLayout1.xml', utf8.encode(layout)),
+    (
+      'ppt/slideLayouts/_rels/slideLayout1.xml.rels',
+      utf8.encode(
+        _relationships({
+          'rId1': '../slideMasters/slideMaster1.xml',
+          'rIdBg': '../media/background.png',
+        }),
+      ),
+    ),
+    ('ppt/slideMasters/slideMaster1.xml', utf8.encode(master)),
+    (
+      'ppt/slideMasters/_rels/slideMaster1.xml.rels',
+      utf8.encode(_relationships({'rId1': '../theme/theme1.xml'})),
+    ),
+    ('ppt/theme/theme1.xml', utf8.encode(theme)),
+    ('ppt/media/background.png', fakePng),
+  ]);
+}
