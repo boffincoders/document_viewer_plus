@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.2
 
 - Web: a picked file's `blob:` URL (for example `XFile.path` from
   `file_selector` or `image_picker`) now opens with `DocumentSource.file`
