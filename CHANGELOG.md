@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.4.0
 
 - `DocumentViewer.minZoom` and `maxZoom` limit how far the user can zoom out
   and in, for every format. Without them each format keeps its own limits.
