@@ -7,23 +7,69 @@ import '../models/document_exception.dart';
 import '../summary/document_summarizer.dart';
 import 'default_states.dart';
 
+/// A button the app adds to the built-in toolbar.
+///
+/// ```dart
+/// DocumentToolbarAction(
+///   icon: Icons.ios_share,
+///   tooltip: 'Share',
+///   onPressed: share,
+/// )
+/// ```
+@immutable
+class DocumentToolbarAction {
+  /// Creates an action. A null [onPressed] draws the button disabled.
+  const DocumentToolbarAction({
+    required this.icon,
+    required this.tooltip,
+    this.onPressed,
+  });
+
+  /// The button icon.
+  final IconData icon;
+
+  /// The button tooltip, also used by tests to find the button.
+  final String tooltip;
+
+  /// Called when the button is tapped.
+  final VoidCallback? onPressed;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DocumentToolbarAction &&
+      other.icon == icon &&
+      other.tooltip == tooltip &&
+      other.onPressed == onPressed;
+
+  @override
+  int get hashCode => Object.hash(icon, tooltip, onPressed);
+}
+
 /// Which controls the built-in toolbar shows, and its title.
 ///
 /// Pass it to `DocumentViewer.toolbar` to show a toolbar above the document,
 /// or build a [DocumentToolbar] yourself to place it elsewhere. Every control
-/// can be turned off:
+/// can be turned off. [actions] adds the app's own buttons after those
+/// controls:
 ///
 /// ```dart
 /// DocumentViewer.file(
 ///   path: path,
-///   toolbar: const DocumentToolbarOptions(
+///   toolbar: DocumentToolbarOptions(
 ///     title: 'Annual report',
 ///     showSummary: false,
+///     actions: [
+///       DocumentToolbarAction(
+///         icon: Icons.ios_share,
+///         tooltip: 'Share',
+///         onPressed: share,
+///       ),
+///     ],
 ///   ),
 /// );
 /// ```
 ///
-/// Labels and tooltips are in English.
+/// Labels and tooltips are in English. Action tooltips are the app's own.
 @immutable
 class DocumentToolbarOptions {
   /// Creates toolbar options. Every control is shown by default.
@@ -36,6 +82,7 @@ class DocumentToolbarOptions {
     this.showSummary = true,
     this.summarySentences = DocumentSummarizer.defaultMaxSentences,
     this.summarizer = const DocumentSummarizer(),
+    this.actions = const [],
   }) : assert(summarySentences > 0, 'summarySentences must be positive');
 
   /// The name shown at the start of the toolbar, such as the file name.
@@ -64,6 +111,9 @@ class DocumentToolbarOptions {
   /// Builds the summary.
   final DocumentSummarizer summarizer;
 
+  /// Buttons added after the built-in controls, in this order.
+  final List<DocumentToolbarAction> actions;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentToolbarOptions &&
@@ -74,7 +124,20 @@ class DocumentToolbarOptions {
       other.showSearch == showSearch &&
       other.showSummary == showSummary &&
       other.summarySentences == summarySentences &&
-      other.summarizer == summarizer;
+      other.summarizer == summarizer &&
+      _sameActions(other.actions);
+
+  bool _sameActions(List<DocumentToolbarAction> other) {
+    if (actions.length != other.length) {
+      return false;
+    }
+    for (var i = 0; i < actions.length; i++) {
+      if (actions[i] != other[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   @override
   int get hashCode => Object.hash(
@@ -86,6 +149,7 @@ class DocumentToolbarOptions {
     showSummary,
     summarySentences,
     summarizer,
+    Object.hashAll(actions),
   );
 }
 
@@ -357,6 +421,12 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
                           tooltip: 'Summary',
                           icon: const Icon(Icons.summarize_outlined),
                           onPressed: _hasText ? _showSummary : null,
+                        ),
+                      for (final action in options.actions)
+                        IconButton(
+                          tooltip: action.tooltip,
+                          icon: Icon(action.icon),
+                          onPressed: action.onPressed,
                         ),
                       const SizedBox(width: 4),
                     ],

@@ -72,6 +72,30 @@ void main() {
     expect(controller.isReady, isTrue);
   });
 
+  testWidgets('app actions are shown and run', (tester) async {
+    var taps = 0;
+    await pump(
+      tester,
+      DocumentToolbarOptions(
+        actions: [
+          DocumentToolbarAction(
+            icon: Icons.ios_share,
+            tooltip: 'Share',
+            onPressed: () => taps++,
+          ),
+          const DocumentToolbarAction(icon: Icons.print, tooltip: 'Print'),
+        ],
+      ),
+    );
+    expect(find.byTooltip('Share'), findsOneWidget);
+    expect(find.byTooltip('Print'), findsOneWidget);
+    await tester.tap(find.byTooltip('Share'));
+    expect(taps, 1);
+    await tester.tap(find.byTooltip('Print'));
+    await tester.pump();
+    expect(taps, 1);
+  });
+
   testWidgets('controls can be turned off', (tester) async {
     await pump(
       tester,
@@ -208,6 +232,19 @@ void main() {
     expect(
       const DocumentToolbarOptions(title: 'a'),
       isNot(const DocumentToolbarOptions(title: 'b')),
+    );
+    const share = DocumentToolbarAction(icon: Icons.share, tooltip: 'Share');
+    expect(
+      const DocumentToolbarOptions(actions: [share]),
+      const DocumentToolbarOptions(actions: [share]),
+    );
+    expect(
+      const DocumentToolbarOptions(actions: [share]),
+      isNot(
+        const DocumentToolbarOptions(
+          actions: [DocumentToolbarAction(icon: Icons.print, tooltip: 'Print')],
+        ),
+      ),
     );
   });
 }

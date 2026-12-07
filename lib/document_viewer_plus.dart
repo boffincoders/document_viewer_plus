@@ -1,4 +1,4 @@
-/// Flutter PDF and DOCX viewer and thumbnail generator.
+/// Flutter viewer for PDF, Word, PowerPoint and Excel documents.
 ///
 /// Display a document with [DocumentViewer], show a cached preview with
 /// [DocumentThumbnail], or render PNG thumbnails without a widget through
@@ -41,7 +41,7 @@ export 'src/widgets/document_links.dart' show DocumentLinkHandler;
 export 'src/widgets/document_thumbnail.dart'
     show DocumentThumbnail, DocumentThumbnailBuilder;
 export 'src/widgets/document_toolbar.dart'
-    show DocumentToolbar, DocumentToolbarOptions;
+    show DocumentToolbar, DocumentToolbarAction, DocumentToolbarOptions;
 export 'src/widgets/document_viewer.dart'
     show
         DocumentErrorBuilder,
