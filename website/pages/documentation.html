@@ -13,6 +13,7 @@ schema: article
       <li><a href="#sources">Document sources</a></li>
       <li><a href="#viewer">DocumentViewer</a></li>
       <li><a href="#toolbar">Toolbar</a></li>
+      <li><a href="#layout">Scroll direction, paper size and zoom</a></li>
       <li><a href="#controller">DocumentController</a></li>
       <li><a href="#search">Search</a></li>
       <li><a href="#summary">Text and summaries</a></li>
@@ -48,6 +49,9 @@ schema: article
       <tr><td><code>password</code></td><td><code>null</code></td><td>For encrypted documents.</td></tr>
       <tr><td><code>initialPageIndex</code></td><td><code>0</code></td><td>Zero-based first page.</td></tr>
       <tr><td><code>toolbar</code></td><td><code>null</code></td><td>Shows the built-in toolbar.</td></tr>
+      <tr><td><code>minZoom</code> / <code>maxZoom</code></td><td>format limits</td><td>How far the user can zoom out and in.</td></tr>
+      <tr><td><code>scrollDirection</code></td><td>format default</td><td><code>Axis.vertical</code> or <code>Axis.horizontal</code> page order.</td></tr>
+      <tr><td><code>pageSize</code></td><td><code>null</code></td><td>Paper size for Excel and Word 97-2003 pages (<code>DocumentPageSize</code>).</td></tr>
       <tr><td><code>backgroundColor</code></td><td>renderer default</td><td>Behind the pages.</td></tr>
       <tr><td><code>searchHighlightColor</code> / <code>activeSearchHighlightColor</code></td><td>yellow / orange</td><td>Search highlights.</td></tr>
       <tr><td><code>pageOverlayBuilder</code></td><td><code>null</code></td><td>A widget over each page that moves and scales with it.</td></tr>
@@ -70,17 +74,53 @@ schema: article
       <tr><td><code>showSearch</code></td><td><code>true</code></td><td>Search field, match count, previous and next.</td></tr>
       <tr><td><code>showSummary</code></td><td><code>true</code></td><td>On-device summary sheet.</td></tr>
       <tr><td><code>summarySentences</code> / <code>summarizer</code></td><td>5 / default</td><td>How the summary is made.</td></tr>
+      <tr><td><code>showLayout</code></td><td><code>true</code></td><td>Layout menu: scroll direction and, for Excel and Word 97-2003, paper size.</td></tr>
+      <tr><td><code>pageSizes</code></td><td><code>DocumentPageSize.common</code></td><td>Paper sizes offered in the layout menu.</td></tr>
+      <tr><td><code>style</code></td><td>theme</td><td><code>DocumentToolbarStyle</code>: background, text and icon colors, text styles, elevation and height.</td></tr>
       <tr><td><code>actions</code></td><td>none</td><td>App buttons (<code>DocumentToolbarAction</code>) after the built-in controls.</td></tr>
     </tbody>
   </table>
+<pre><code class="language-dart">DocumentToolbarOptions(
+  title: 'Annual report.pdf',
+  style: DocumentToolbarStyle(
+    backgroundColor: Colors.indigo,
+    foregroundColor: Colors.white,
+    elevation: 2,
+  ),
+)</code></pre>
+  <p>On a narrow screen the page indicator stays and the buttons that do not fit move into a "More" menu;
+  search and zoom stay on the bar longest.</p>
   <p>Build <code>DocumentToolbar(controller:, options:)</code> to place it yourself. Its controls have
-  <code>Key</code>s (for example <code>DocumentToolbar.searchButtonKey</code>) for widget tests.</p>
+  <code>Key</code>s (for example <code>DocumentToolbar.searchButtonKey</code>, <code>layoutKey</code> and
+  <code>moreKey</code>) for widget tests.</p>
+
+  <h2 id="layout">Scroll direction, paper size and zoom</h2>
+  <div class="media-row">
+    <figure><img src="{{ROOT}}assets/media/layout-menu.png" alt="Flutter document viewer layout menu with scroll direction and paper sizes" width="375" height="815" loading="lazy"><figcaption>The toolbar's layout menu</figcaption></figure>
+    <figure><img src="{{ROOT}}assets/media/xlsx-paper.png" alt="Excel sheet laid out on A4 pages in a vertical Flutter viewer" width="375" height="815" loading="lazy"><figcaption>An Excel sheet on A4 pages, scrolling vertically</figcaption></figure>
+  </div>
+  <p>Pages follow each other vertically or horizontally, for every format. Without a direction each format
+  keeps its own: PDF and DOCX scroll vertically; PowerPoint, Excel and Word 97-2003 show one page at a time,
+  swiping horizontally. Excel and Word 97-2003 can also be laid out on paper: sheets split across pages and
+  text flows from page to page. <code>DocumentCapabilities.scrollDirection</code> and <code>pageSize</code>
+  tell you what a document supports.</p>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: '/documents/budget.xlsx',
+  scrollDirection: Axis.vertical,
+  pageSize: DocumentPageSize.a4, // or letter, legal, a3, a5, or your own size
+  minZoom: 0.5,
+  maxZoom: 4,
+)</code></pre>
+  <p>The controller changes them at run time: <code>setScrollDirection(Axis.horizontal)</code> and
+  <code>setPageSize(DocumentPageSize.letter.landscape)</code>; <code>setPageSize(null)</code> goes back to
+  fitting the screen.</p>
 
   <h2 id="controller">DocumentController</h2>
   <ul>
     <li>State: <code>state</code>, <code>isReady</code>, <code>info</code>, <code>error</code>, <code>pageIndex</code>, <code>pageCount</code>, <code>zoom</code>.</li>
     <li>Navigation: <code>goToPage</code>, <code>nextPage</code>, <code>previousPage</code>, <code>hasNextPage</code>, <code>hasPreviousPage</code>.</li>
     <li>Zoom: <code>setZoom</code>, <code>zoomIn</code>, <code>zoomOut</code>.</li>
+    <li>Layout: <code>scrollDirection</code>, <code>setScrollDirection</code>, <code>pageSize</code>, <code>setPageSize</code>.</li>
     <li>Search: <code>search</code>, <code>nextMatch</code>, <code>previousMatch</code>, <code>goToMatch</code>, <code>clearSearch</code>, <code>searchMatches</code>, <code>currentMatchIndex</code>, <code>searchQuery</code>, <code>isSearching</code>.</li>
     <li>Text: <code>extractText</code>, <code>summarize</code>.</li>
     <li><code>reload(password:)</code> retries, for example after a network error or with a password.</li>

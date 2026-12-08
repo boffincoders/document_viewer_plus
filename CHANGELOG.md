@@ -5,6 +5,7 @@ All notable changes to this package are documented here. This project follows
 
 ## Unreleased
 
+- Requires pdfrx 3.5.0 and material_ui 1.13.0 or newer.
 - On narrow screens the toolbar keeps the page indicator and moves the
   buttons that do not fit into a "More" menu (`DocumentToolbar.moreKey`).
   Search and zoom stay on the bar longest.

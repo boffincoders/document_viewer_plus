@@ -29,6 +29,7 @@ offline, without an external app or a backend.
   <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-search.png" alt="Flutter PDF viewer with highlighted search matches" width="160">
   <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-summary.png" alt="On-device PDF summary with page numbers and keywords" width="160">
   <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/office-gallery.png" alt="Thumbnails of PDF, Word, PowerPoint and Excel documents with format badges" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/layout-menu.png" alt="Layout menu with scroll direction and paper sizes" width="160">
 </p>
 
 - `DocumentViewer` — scrolling viewer for PDF, Word, PowerPoint and Excel,
