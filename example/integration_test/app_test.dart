@@ -1,5 +1,6 @@
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus_example/main.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -345,6 +346,46 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('next-page')));
     await pumpUntil(tester, find.textContaining('filtration'));
     expect(indicator(tester), '2 / 2');
+  });
+
+  testWidgets('Open file shows the picked document', (tester) async {
+    var picks = 0;
+    Future<PickedDocument?> pick() async {
+      picks++;
+      if (picks == 1) {
+        return null; // The user cancelled.
+      }
+      final data = await rootBundle.load('assets/documents/formats.xlsx');
+      return (
+        name: 'picked.xlsx',
+        source: DocumentSource.bytes(
+          data.buffer.asUint8List(),
+          name: 'picked.xlsx',
+        ),
+      );
+    }
+
+    await tester.pumpWidget(DocumentViewerPlusExample(pickDocument: pick));
+    await pumpUntil(tester, find.byType(GridView));
+    await tester.tap(find.byTooltip('Open file'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Documents'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Open file'));
+    await pumpUntil(tester, find.text('picked.xlsx'));
+    await pumpUntil(tester, find.text('€1,234.50'));
+    expect(find.text('01/01/17'), findsOneWidget);
+    expect(find.text('11:00'), findsOneWidget);
+    expect(find.text('10.00%'), findsOneWidget);
+    expect(picks, 2);
+    await settleRoute(tester);
+    // The second sheet sizes its cells and runs long text over empty ones.
+    await tester.tap(find.byKey(const ValueKey('next-page')));
+    await pumpUntil(tester, find.text('This text runs across the empty cells'));
+    expect(find.textContaining('###'), findsOneWidget);
+    expect(find.text('Hidden row'), findsNothing);
+    await goBack(tester);
+    await pumpUntil(tester, find.text('Documents'));
   });
 
   testWidgets('layout menu switches direction and paper size', (tester) async {

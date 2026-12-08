@@ -1,12 +1,43 @@
 import 'dart:io';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 void main() => runApp(const DocumentViewerPlusExample());
+
+/// The extensions the "Open file" picker offers.
+const List<String> pickableExtensions = ['pdf', 'docx', 'doc', 'pptx', 'xlsx'];
+
+/// A document picked from the device: its name and where to read it.
+typedef PickedDocument = ({String name, DocumentSource source});
+
+/// Asks the user for a document, or returns null when they cancel.
+typedef DocumentPicker = Future<PickedDocument?> Function();
+
+/// Picks a document with the system file picker.
+///
+/// Phones give a local copy of the file, which the viewer reads from disk;
+/// the web gives the bytes.
+Future<PickedDocument?> pickDeviceDocument() async {
+  final file = await FilePicker.pickFile(
+    type: FileType.custom,
+    allowedExtensions: pickableExtensions,
+  );
+  if (file == null) {
+    return null;
+  }
+  final path = kIsWeb ? null : file.path;
+  return (
+    name: file.name,
+    source: path != null
+        ? DocumentSource.file(path)
+        : DocumentSource.bytes(await file.readAsBytes(), name: file.name),
+  );
+}
 
 /// The documents bundled in assets/documents.
 const List<String> bundledDocuments = [
@@ -24,14 +55,20 @@ const List<String> bundledDocuments = [
 /// A gallery of thumbnails that opens each document in a full viewer.
 class DocumentViewerPlusExample extends StatelessWidget {
   /// Creates the example app.
-  const DocumentViewerPlusExample({super.key});
+  const DocumentViewerPlusExample({
+    super.key,
+    this.pickDocument = pickDeviceDocument,
+  });
+
+  /// Opens the system file picker; tests pass their own.
+  final DocumentPicker pickDocument;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'document_viewer_plus',
       theme: ThemeData(colorSchemeSeed: const Color(0xFF1F5499)),
-      home: const GalleryPage(),
+      home: GalleryPage(pickDocument: pickDocument),
     );
   }
 }
@@ -108,7 +145,10 @@ Future<List<GalleryItem>> loadGallery() async {
 /// Shows a thumbnail for every document.
 class GalleryPage extends StatefulWidget {
   /// Creates the gallery.
-  const GalleryPage({super.key});
+  const GalleryPage({super.key, this.pickDocument = pickDeviceDocument});
+
+  /// Asks the user for a document to open.
+  final DocumentPicker pickDocument;
 
   @override
   State<GalleryPage> createState() => _GalleryPageState();
@@ -125,6 +165,28 @@ class _GalleryPageState extends State<GalleryPage> {
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Thumbnail cache cleared')));
     setState(() => _items = loadGallery());
+  }
+
+  Future<void> _openFile() async {
+    final PickedDocument? picked;
+    try {
+      picked = await widget.pickDocument();
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open the file picker')),
+        );
+      }
+      return;
+    }
+    if (picked == null || !mounted) {
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ViewerPage(title: picked!.name, source: picked.source),
+      ),
+    );
   }
 
   Future<void> _openUrl() async {
@@ -152,6 +214,11 @@ class _GalleryPageState extends State<GalleryPage> {
       appBar: AppBar(
         title: const Text('Documents'),
         actions: [
+          IconButton(
+            tooltip: 'Open file',
+            icon: const Icon(Icons.folder_open_outlined),
+            onPressed: _openFile,
+          ),
           IconButton(
             tooltip: 'Open URL',
             icon: const Icon(Icons.link),
