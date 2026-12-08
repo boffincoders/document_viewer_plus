@@ -6,6 +6,7 @@ import 'package:document_viewer_plus/src/rendering/pptx/pptx_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/rendering_engine.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
 import 'package:document_viewer_plus/src/rendering/xlsx/xlsx_adapter.dart';
+import 'package:document_viewer_plus/src/rendering/xlsx/xlsx_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -372,6 +373,54 @@ void main() {
     );
   });
 
+  testWidgets('XLSX sizes cells, runs long text over and wraps', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('formats.xlsx'),
+          name: 'formats.xlsx',
+          controller: controller,
+        ),
+      ),
+    );
+    await _until(tester, find.text('Formats'));
+    // Numbers sit on the right unless the cell says otherwise.
+    final number = tester.widget<Text>(find.text('100.00'));
+    expect(number.textAlign, TextAlign.right);
+
+    await controller.goToPage(1);
+    await tester.pump();
+    final runOver = find.text('This text runs across the empty cells');
+    await _until(tester, runOver);
+    Size boxOf(Finder text) => tester.getSize(
+      find.ancestor(of: text, matching: find.byType(Container)).first,
+    );
+    // B4 is 35 pixels wide in Excel; its text covers C4 to E4 as well.
+    expect(boxOf(runOver).width, greaterThan(xlsxCellWidth * 2));
+    final wrapped = find.text('Wrapped text that needs several lines');
+    expect(tester.widget<Text>(wrapped).softWrap, isTrue);
+    expect(tester.widget<Text>(wrapped).maxLines, isNull);
+    expect(boxOf(wrapped).height, greaterThan(xlsxCellHeight * 2));
+    // A number too wide for its column shows #, as in Excel.
+    expect(find.textContaining('##'), findsOneWidget);
+    expect(find.text('123456789'), findsNothing);
+    // The hidden row is not drawn.
+    expect(find.text('Hidden row'), findsNothing);
+    final top = tester.widget<Container>(
+      find
+          .ancestor(of: find.text('Top'), matching: find.byType(Container))
+          .first,
+    );
+    expect(top.alignment, Alignment.topLeft);
+  });
+
   testWidgets('XLSX draws bold, colored and filled cells', (tester) async {
     await tester.pumpWidget(
       _host(DocumentViewer.bytes(bytes: styledXlsx(), name: 'styled.xlsx')),
@@ -386,7 +435,7 @@ void main() {
     final box = tester.widget<Container>(
       find.ancestor(of: heading, matching: find.byType(Container)).first,
     );
-    expect(box.alignment, Alignment.center);
+    expect(box.alignment, Alignment.bottomCenter);
     expect((box.decoration! as BoxDecoration).color, const Color(0xFFFFFF00));
     expect(
       tester.widget<Text>(find.text('2')).style?.fontWeight,

@@ -8,6 +8,7 @@ import '../../widgets/document_links.dart';
 import '../office/office_format.dart';
 import '../ooxml/xml_events.dart';
 import '../ooxml/zip_package.dart';
+import 'xlsx_number_format.dart';
 
 /// The most rows kept from one worksheet.
 const int xlsxMaxRows = 10000;
@@ -17,6 +18,37 @@ const int xlsxMaxColumns = 256;
 
 /// The most cells kept from one workbook.
 const int xlsxMaxCells = 200000;
+
+/// Excel's default column width, in pixels at 100% (8.43 characters of the
+/// default font).
+const double xlsxDefaultColumnWidth = 64;
+
+/// Excel's default row height, in points.
+const double xlsxDefaultRowHeight = 15;
+
+/// The width of a digit in Excel's default font (Calibri 11), in pixels:
+/// the unit of column widths in the file.
+const double _digitWidth = 7;
+
+/// Column widths in the file include this much padding, in 1/256 of a
+/// character, rounded as Excel does.
+const double _widthPadding = 128 / 7;
+const double _widthUnits = 256;
+
+/// The base column width Excel's default width of 64 pixels comes from.
+const double _defaultBaseWidth = 8;
+
+/// A cell's vertical alignment.
+enum XlsxVerticalAlign {
+  /// At the top of the cell.
+  top,
+
+  /// In the middle of the cell.
+  center,
+
+  /// At the bottom of the cell, Excel's default.
+  bottom,
+}
 
 /// The most significant digits shown for a number, as in Excel.
 const int xlsxSignificantDigits = 15;
@@ -35,6 +67,8 @@ class XlsxCellStyle {
     this.color,
     this.fill,
     this.align,
+    this.wrap = false,
+    this.verticalAlign = XlsxVerticalAlign.bottom,
   });
 
   /// Whether the text is bold.
@@ -56,6 +90,13 @@ class XlsxCellStyle {
   /// viewer draws on the left.
   final TextAlign? align;
 
+  /// Whether long text wraps onto more lines instead of running into the
+  /// next cells.
+  final bool wrap;
+
+  /// Where the text sits between the top and bottom of the cell.
+  final XlsxVerticalAlign verticalAlign;
+
   /// A cell with no formatting.
   static const XlsxCellStyle plain = XlsxCellStyle();
 }
@@ -69,6 +110,7 @@ class XlsxCell {
     required this.end,
     this.link,
     this.style = XlsxCellStyle.plain,
+    this.numeric = false,
   });
 
   /// The displayed value. Formulas use the cached result stored in the file.
@@ -86,40 +128,63 @@ class XlsxCell {
   /// The cell's font and fill.
   final XlsxCellStyle style;
 
+  /// Whether the cell holds a number, date or time. Numbers never run into
+  /// the next cells, as in Excel.
+  final bool numeric;
+
   /// An empty cell.
   static const XlsxCell empty = XlsxCell(text: '', start: 0, end: 0);
 }
 
-/// [workbook] split into pages of at most [columns] × [rows] cells, as a
-/// workbook whose sheets are those pages.
+/// Where a sheet's pages start: the first column of each band of
+/// columns and the first row of each band of rows, both starting at 0.
+typedef XlsxPageBreaks = ({List<int> columns, List<int> rows});
+
+/// [workbook] split into pages at the [breaks] each sheet gives.
 ///
 /// A sheet's pages run down, then across, as Excel prints them. A sheet
-/// that needs more than one page is named "Name (2/4)".
-XlsxWorkbook xlsxPages(XlsxWorkbook workbook, int columns, int rows) {
-  assert(columns > 0 && rows > 0, 'A page holds at least one cell.');
+/// that needs more than one page is named "Name (2/4)". Column widths and
+/// row heights go with their cells.
+XlsxWorkbook xlsxPages(
+  XlsxWorkbook workbook,
+  XlsxPageBreaks Function(XlsxSheet sheet) breaks,
+) {
   final pages = <XlsxSheet>[];
   for (final sheet in workbook.sheets) {
-    final width = sheet.rows.fold<int>(1, (w, row) => math.max(w, row.length));
-    final down = math.max(1, (sheet.rows.length / rows).ceil());
-    final across = (width / columns).ceil();
+    final (:columns, :rows) = breaks(sheet);
+    final width = sheet.columnCount;
+    final across = columns.isEmpty ? 1 : columns.length;
+    final down = rows.isEmpty ? 1 : rows.length;
     final total = down * across;
     for (var x = 0; x < across; x++) {
+      final left = columns.isEmpty ? 0 : columns[x];
+      final right = x + 1 < columns.length ? columns[x + 1] : width;
       for (var y = 0; y < down; y++) {
-        final first = y * rows;
-        final last = math.min(sheet.rows.length, first + rows);
+        final first = rows.isEmpty ? 0 : math.min(rows[y], sheet.rows.length);
+        final last = y + 1 < rows.length
+            ? math.min(rows[y + 1], sheet.rows.length)
+            : sheet.rows.length;
         final grid = [
           for (final row in sheet.rows.sublist(first, last))
-            row.length <= x * columns
+            row.length <= left
                 ? const <XlsxCell>[]
-                : row.sublist(
-                    x * columns,
-                    math.min(row.length, (x + 1) * columns),
-                  ),
+                : row.sublist(left, math.min(row.length, right)),
         ];
         final name = total == 1
             ? sheet.name
             : '${sheet.name} (${x * down + y + 1}/$total)';
-        pages.add(_reoffset(name, grid));
+        pages.add(
+          _reoffset(
+            name,
+            grid,
+            columnWidths: [
+              for (var c = left; c < right; c++) sheet.columnWidth(c),
+            ],
+            rowHeights: [for (var r = first; r < last; r++) sheet.rowHeight(r)],
+            defaultColumnWidth: sheet.defaultColumnWidth,
+            defaultRowHeight: sheet.defaultRowHeight,
+          ),
+        );
       }
     }
   }
@@ -127,7 +192,14 @@ XlsxWorkbook xlsxPages(XlsxWorkbook workbook, int columns, int rows) {
 }
 
 /// A sheet of [grid], with cell offsets into its own text.
-XlsxSheet _reoffset(String name, List<List<XlsxCell>> grid) {
+XlsxSheet _reoffset(
+  String name,
+  List<List<XlsxCell>> grid, {
+  required List<double> columnWidths,
+  required List<double?> rowHeights,
+  required double defaultColumnWidth,
+  required double defaultRowHeight,
+}) {
   final buffer = StringBuffer();
   final rows = <List<XlsxCell>>[];
   for (final row in grid) {
@@ -143,6 +215,7 @@ XlsxSheet _reoffset(String name, List<List<XlsxCell>> grid) {
           end: buffer.length,
           link: cell.link,
           style: cell.style,
+          numeric: cell.numeric,
         ),
       );
       if (column + 1 < row.length) {
@@ -152,13 +225,29 @@ XlsxSheet _reoffset(String name, List<List<XlsxCell>> grid) {
     buffer.writeln();
     rows.add(cells);
   }
-  return XlsxSheet(name: name, rows: rows, text: buffer.toString());
+  return XlsxSheet(
+    name: name,
+    rows: rows,
+    text: buffer.toString(),
+    columnWidths: columnWidths,
+    rowHeights: rowHeights,
+    defaultColumnWidth: defaultColumnWidth,
+    defaultRowHeight: defaultRowHeight,
+  );
 }
 
 /// One worksheet, which the viewer treats as a page.
 class XlsxSheet {
   /// Creates a sheet.
-  const XlsxSheet({required this.name, required this.rows, required this.text});
+  const XlsxSheet({
+    required this.name,
+    required this.rows,
+    required this.text,
+    this.columnWidths = const [],
+    this.rowHeights = const [],
+    this.defaultColumnWidth = xlsxDefaultColumnWidth,
+    this.defaultRowHeight = xlsxDefaultRowHeight,
+  });
 
   /// The sheet name.
   final String name;
@@ -168,6 +257,36 @@ class XlsxSheet {
 
   /// The sheet text, one line per row and a tab between cells.
   final String text;
+
+  /// The widths the file sets for the first columns, in pixels at 100%;
+  /// 0 for a hidden column. Later columns use [defaultColumnWidth].
+  final List<double> columnWidths;
+
+  /// The heights the file sets for the rows, in points; 0 for a hidden row
+  /// and null where the file sets none.
+  final List<double?> rowHeights;
+
+  /// The width of columns the file does not size, in pixels at 100%.
+  final double defaultColumnWidth;
+
+  /// The height of rows the file does not size, in points.
+  final double defaultRowHeight;
+
+  /// The number of columns: the widest row, and at least one.
+  int get columnCount =>
+      rows.fold<int>(1, (widest, row) => math.max(widest, row.length));
+
+  /// The width of [column], in pixels at 100%.
+  ///
+  /// ```dart
+  /// sheet.columnWidth(0); // 64 unless the file sizes column A
+  /// ```
+  double columnWidth(int column) =>
+      column < columnWidths.length ? columnWidths[column] : defaultColumnWidth;
+
+  /// The height the file sets for [row] in points, or null for none.
+  double? rowHeight(int row) =>
+      row < rowHeights.length ? rowHeights[row] : null;
 }
 
 /// A workbook parsed from an XLSX package.
@@ -180,8 +299,10 @@ class XlsxWorkbook {
 
   /// Parses [bytes].
   ///
-  /// Dates are left as the number Excel stored. Calculated formulas show the
-  /// cached value from the file; they are not calculated again.
+  /// Numbers, dates, times, currencies and percentages are shown with the
+  /// cell's number format, as Excel shows them with an English (United
+  /// States) locale. Calculated formulas show the cached value from the
+  /// file; they are not calculated again.
   static XlsxWorkbook parse(Uint8List bytes) {
     requireOfficeZip(bytes, 'Excel workbook');
     final listing = listZip(bytes);
@@ -198,8 +319,11 @@ class XlsxWorkbook {
       _text(parts, 'xl/_rels/workbook.xml.rels'),
     );
     final shared = _sharedStrings(_text(parts, 'xl/sharedStrings.xml'));
+    final stylesXml = _text(parts, _related(rels, 'styles') ?? 'xl/styles.xml');
+    final numberFormats = _numberFormats(stylesXml);
+    final date1904 = _date1904(workbook);
     final styles = _cellStyles(
-      _text(parts, _related(rels, 'styles') ?? 'xl/styles.xml'),
+      stylesXml,
       _themeColors(
         _text(parts, _related(rels, 'theme') ?? 'xl/theme/theme1.xml'),
       ),
@@ -228,6 +352,13 @@ class XlsxWorkbook {
         shared,
         links,
         styles,
+        (value, styleIndex) => _formatted(
+          value,
+          styleIndex >= 0 && styleIndex < numberFormats.length
+              ? numberFormats[styleIndex]
+              : null,
+          date1904,
+        ),
       );
       cells += sheet.rows.fold<int>(0, (sum, row) => sum + row.length);
       if (cells > xlsxMaxCells) {
@@ -251,9 +382,15 @@ XlsxSheet _sheet(
   List<String> shared,
   Map<String, Uri> links,
   List<XlsxCellStyle> styles,
+  String Function(String value, int styleIndex) number,
 ) {
-  // Each cell is its text and its index into [styles].
-  final grid = <List<(String, int)>>[];
+  // Each cell is its text, its index into [styles] and whether it holds a
+  // number.
+  final grid = <List<(String, int, bool)>>[];
+  final columnWidths = <double>[];
+  final rowHeights = <double?>[];
+  var defaultColumnWidth = xlsxDefaultColumnWidth;
+  var defaultRowHeight = xlsxDefaultRowHeight;
   var rowIndex = -1;
   var column = 0;
   String? ref;
@@ -293,9 +430,15 @@ XlsxSheet _sheet(
     ensureRow(row);
     final rowCells = grid[row];
     while (rowCells.length <= col) {
-      rowCells.add(('', 0));
+      rowCells.add(('', 0, false));
     }
-    rowCells[col] = (_cellValue(type, value.toString(), shared), styleIndex);
+    final raw = value.toString();
+    final isNumber = (type == null || type == 'n') && raw.isNotEmpty;
+    rowCells[col] = (
+      isNumber ? number(raw, styleIndex) : _cellValue(type, raw, shared),
+      styleIndex,
+      isNumber,
+    );
     column = col + 1;
     value.clear();
     ref = null;
@@ -306,10 +449,52 @@ XlsxSheet _sheet(
     switch (event) {
       case XmlStart(:final name, :final attributes, :final closed):
         switch (name) {
+          case 'sheetFormatPr':
+            final width = double.tryParse(attributes['defaultColWidth'] ?? '');
+            final base = double.tryParse(attributes['baseColWidth'] ?? '');
+            if (width != null && width > 0) {
+              defaultColumnWidth = _columnPixels(width);
+            } else if (base != null && base > 0) {
+              defaultColumnWidth =
+                  xlsxDefaultColumnWidth * base / _defaultBaseWidth;
+            }
+            final height = double.tryParse(
+              attributes['defaultRowHeight'] ?? '',
+            );
+            if (height != null && height > 0) {
+              defaultRowHeight = height;
+            }
+          case 'col':
+            final min = int.tryParse(attributes['min'] ?? '');
+            final max = int.tryParse(attributes['max'] ?? '');
+            if (min == null || max == null || min < 1 || max < min) {
+              break;
+            }
+            final width = double.tryParse(attributes['width'] ?? '');
+            final hidden = _on(attributes['hidden']);
+            final last = math.min(max, xlsxMaxColumns);
+            while (columnWidths.length < last) {
+              columnWidths.add(defaultColumnWidth);
+            }
+            for (var c = min - 1; c < last; c++) {
+              columnWidths[c] = hidden
+                  ? 0
+                  : width == null
+                  ? defaultColumnWidth
+                  : _columnPixels(width);
+            }
           case 'row':
             final stated = int.tryParse(attributes['r'] ?? '');
             rowIndex = stated == null || stated < 1 ? rowIndex + 1 : stated - 1;
             column = 0;
+            final height = double.tryParse(attributes['ht'] ?? '');
+            final hidden = _on(attributes['hidden']);
+            if ((hidden || height != null) && rowIndex < xlsxMaxRows) {
+              while (rowHeights.length <= rowIndex) {
+                rowHeights.add(null);
+              }
+              rowHeights[rowIndex] = hidden ? 0 : height;
+            }
           case 'c':
             ref = attributes['r'];
             type = attributes['t'];
@@ -345,21 +530,44 @@ XlsxSheet _sheet(
         }
     }
   }
-  return _withOffsets(name, grid, links, styles);
+  return _withOffsets(
+    name,
+    grid,
+    links,
+    styles,
+    columnWidths: columnWidths,
+    rowHeights: rowHeights.length > grid.length
+        ? rowHeights.sublist(0, grid.length)
+        : rowHeights,
+    defaultColumnWidth: defaultColumnWidth,
+    defaultRowHeight: defaultRowHeight,
+  );
 }
+
+/// A column width in characters, as the file stores it, in pixels.
+double _columnPixels(double characters) =>
+    (((_widthUnits * characters + _widthPadding.truncate()) / _widthUnits) *
+            _digitWidth)
+        .truncateToDouble();
+
+bool _on(String? value) => value == '1' || value == 'true';
 
 XlsxSheet _withOffsets(
   String name,
-  List<List<(String, int)>> grid,
+  List<List<(String, int, bool)>> grid,
   Map<String, Uri> links,
-  List<XlsxCellStyle> styles,
-) {
+  List<XlsxCellStyle> styles, {
+  required List<double> columnWidths,
+  required List<double?> rowHeights,
+  required double defaultColumnWidth,
+  required double defaultRowHeight,
+}) {
   final rows = <List<XlsxCell>>[];
   final buffer = StringBuffer();
   for (var row = 0; row < grid.length; row++) {
     final cells = <XlsxCell>[];
     for (var column = 0; column < grid[row].length; column++) {
-      final (text, styleIndex) = grid[row][column];
+      final (text, styleIndex, numeric) = grid[row][column];
       final start = buffer.length;
       buffer.write(text);
       cells.add(
@@ -371,6 +579,7 @@ XlsxSheet _withOffsets(
           style: styleIndex >= 0 && styleIndex < styles.length
               ? styles[styleIndex]
               : XlsxCellStyle.plain,
+          numeric: numeric,
         ),
       );
       if (column + 1 < grid[row].length) {
@@ -380,7 +589,15 @@ XlsxSheet _withOffsets(
     buffer.writeln();
     rows.add(cells);
   }
-  return XlsxSheet(name: name, rows: rows, text: buffer.toString());
+  return XlsxSheet(
+    name: name,
+    rows: rows,
+    text: buffer.toString(),
+    columnWidths: columnWidths,
+    rowHeights: rowHeights,
+    defaultColumnWidth: defaultColumnWidth,
+    defaultRowHeight: defaultRowHeight,
+  );
 }
 
 String _cellValue(String? type, String raw, List<String> shared) {
@@ -401,6 +618,63 @@ String _cellValue(String? type, String raw, List<String> shared) {
     default:
       return _number(raw);
   }
+}
+
+/// [raw] shown with the number format [code], or as a plain number when
+/// the cell has no format or one [xlsxFormatNumber] does not handle.
+String _formatted(String raw, String? code, bool date1904) {
+  final value = num.tryParse(raw);
+  if (value == null || code == null) {
+    return _number(raw);
+  }
+  return xlsxFormatNumber(value, code, date1904: date1904) ?? _number(raw);
+}
+
+/// Whether [workbook] counts dates from 1904 instead of 1900.
+bool _date1904(String? workbook) {
+  for (final event in parseXml(workbook ?? '')) {
+    if (event is XmlStart && event.name == 'workbookPr') {
+      final value = event.attributes['date1904'];
+      return value == '1' || value == 'true';
+    }
+  }
+  return false;
+}
+
+/// The number format code of each cell style (`cellXfs`), by index: a
+/// custom format from `numFmts` or one of Excel's built-in formats.
+List<String?> _numberFormats(String? xml) {
+  if (xml == null) {
+    return const [];
+  }
+  final custom = <int, String>{};
+  final codes = <String?>[];
+  String? section;
+  for (final event in parseXml(xml)) {
+    switch (event) {
+      case XmlStart(:final name, :final attributes, :final closed):
+        switch (name) {
+          case 'numFmts' || 'cellXfs' || 'cellStyleXfs' || 'dxfs':
+            section = closed ? null : name;
+          case 'numFmt' when section == 'numFmts':
+            final id = int.tryParse(attributes['numFmtId'] ?? '');
+            final code = attributes['formatCode'];
+            if (id != null && code != null) {
+              custom[id] = code;
+            }
+          case 'xf' when section == 'cellXfs':
+            final id = int.tryParse(attributes['numFmtId'] ?? '') ?? 0;
+            codes.add(custom[id] ?? xlsxBuiltInFormat(id));
+        }
+      case XmlEnd(:final name):
+        if (name == section) {
+          section = null;
+        }
+      case XmlText():
+        break;
+    }
+  }
+  return codes;
 }
 
 String _number(String raw) {
@@ -571,7 +845,7 @@ List<XlsxCellStyle> _cellStyles(String? xml, Map<int, Color> theme) {
   }
   final fonts = <_Font>[];
   final fills = <Color?>[];
-  final formats = <(int, int, TextAlign?)>[];
+  final formats = <_Format>[];
   String? section;
   var inPattern = false;
   var solid = false;
@@ -602,14 +876,17 @@ List<XlsxCellStyle> _cellStyles(String? xml, Map<int, Color> theme) {
           case 'fgColor' when inPattern && solid && fills.isNotEmpty:
             fills.last = _cellColor(attributes, theme);
           case 'xf' when section == 'cellXfs':
-            formats.add((
-              int.tryParse(attributes['fontId'] ?? '') ?? 0,
-              int.tryParse(attributes['fillId'] ?? '') ?? 0,
-              null,
-            ));
+            formats.add(
+              _Format(
+                int.tryParse(attributes['fontId'] ?? '') ?? 0,
+                int.tryParse(attributes['fillId'] ?? '') ?? 0,
+              ),
+            );
           case 'alignment' when section == 'cellXfs' && formats.isNotEmpty:
-            final (font, fill, _) = formats.last;
-            formats.last = (font, fill, _horizontal(attributes['horizontal']));
+            formats.last
+              ..align = _horizontal(attributes['horizontal'])
+              ..wrap = _on(attributes['wrapText'])
+              ..vertical = _vertical(attributes['vertical']);
         }
       case XmlEnd(:final name):
         if (name == section) {
@@ -622,7 +899,7 @@ List<XlsxCellStyle> _cellStyles(String? xml, Map<int, Color> theme) {
     }
   }
   return [
-    for (final (font, fill, align) in formats)
+    for (final _Format(:font, :fill, :align, :wrap, :vertical) in formats)
       XlsxCellStyle(
         bold: font < fonts.length && fonts[font].bold,
         italic: font < fonts.length && fonts[font].italic,
@@ -630,9 +907,29 @@ List<XlsxCellStyle> _cellStyles(String? xml, Map<int, Color> theme) {
         color: font < fonts.length ? fonts[font].color : null,
         fill: fill < fills.length ? fills[fill] : null,
         align: align,
+        wrap: wrap,
+        verticalAlign: vertical,
       ),
   ];
 }
+
+/// A cell style (`xf`) as read: indexes into the fonts and fills, and the
+/// alignment.
+final class _Format {
+  _Format(this.font, this.fill);
+
+  final int font;
+  final int fill;
+  TextAlign? align;
+  bool wrap = false;
+  XlsxVerticalAlign vertical = XlsxVerticalAlign.bottom;
+}
+
+XlsxVerticalAlign _vertical(String? value) => switch (value) {
+  'top' => XlsxVerticalAlign.top,
+  'center' || 'justify' || 'distributed' => XlsxVerticalAlign.center,
+  _ => XlsxVerticalAlign.bottom,
+};
 
 final class _Font {
   bool bold = false;

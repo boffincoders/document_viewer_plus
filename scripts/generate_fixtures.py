@@ -13,6 +13,12 @@ Writes to test/fixtures/ and example/assets/documents/:
   sample.xlsx    two sheets: cached formula, shared strings, an inline
                  string, an external link and a javascript: link
   sample.doc     Word 97-2003 text with a page break (reading pages)
+  formats.xlsx   (not in the example gallery) a sheet of numbers with custom
+                 and built-in number formats (date, currency, time, percent,
+                 decimals, thousands, negatives in parentheses) and a
+                 "Layout" sheet: column widths, a hidden column and row, a
+                 tall row, text running into empty cells, wrapped text, a
+                 number too wide for its column, top alignment
   encrypted.xlsx an OLE package with EncryptedPackage, named like a workbook
   encrypted.pdf  sample.pdf encrypted with the user password "secret"
                  (needs qpdf; kept when it exists, since qpdf output varies;
@@ -399,6 +405,109 @@ def build_xlsx():
     ])
 
 
+def build_formats_xlsx():
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    # Style index -> numFmtId. 164-166 are custom formats below; the rest
+    # are Excel built-ins.
+    format_ids = [0, 164, 2, 165, 166, 10, 3, 39, 15, 0]
+    xfs = "".join(
+        f'<xf numFmtId="{fid}" fontId="0" fillId="0" borderId="0" xfId="0"'
+        + (' applyNumberFormat="1"' if fid else "")
+        + "/>"
+        for fid in format_ids
+    )
+    # 10: wrap text, 11: right aligned, 12: top aligned.
+    alignments = ['wrapText="1"', 'horizontal="right"', 'vertical="top"']
+    xfs += "".join(
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" '
+        f'applyAlignment="1"><alignment {a}/></xf>'
+        for a in alignments
+    )
+    format_ids += [0] * len(alignments)
+    styles = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<styleSheet xmlns="{main}">'
+        '<numFmts count="3">'
+        '<numFmt numFmtId="164" formatCode="mm/dd/yy;@"/>'
+        '<numFmt numFmtId="165" formatCode="&quot;€&quot;#,##0.00"/>'
+        '<numFmt numFmtId="166" formatCode="h:mm;@"/>'
+        "</numFmts>"
+        '<fonts count="1"><font><sz val="11"/></font></fonts>'
+        '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>'
+        f'<cellXfs count="{len(format_ids)}">{xfs}</cellXfs>'
+        "</styleSheet>"
+    )
+    workbook = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<workbook xmlns="{main}" xmlns:r="{NS_OFFICE}"><sheets>'
+        '<sheet name="Formats" sheetId="1" r:id="rId1"/>'
+        '<sheet name="Layout" sheetId="2" r:id="rId3"/>'
+        "</sheets></workbook>"
+    )
+    # (cell, style index, stored value)
+    cells = [
+        ("A1", 1, "42736"),  # 01/01/17
+        ("B1", 2, "100"),  # 100.00
+        ("C1", 3, "1234.5"),  # €1,234.50
+        ("D1", 4, "0.45833333333333331"),  # 11:00
+        ("E1", 5, "0.1"),  # 10.00%
+        ("F1", 6, "1234567"),  # 1,234,567
+        ("G1", 7, "-1234.5"),  # (1,234.50)
+        ("H1", 8, "42737"),  # 2-Jan-17
+        ("I1", 9, "0.30000000000000004"),  # General: 0.3
+    ]
+    row = "".join(f'<c r="{ref}" s="{style}"><v>{value}</v></c>' for ref, style, value in cells)
+    sheet = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<worksheet xmlns="{main}"><sheetData>'
+        f'<row r="1">{row}</row>'
+        '<row r="2"><c r="A2" s="1" t="inlineStr"><is><t>Due</t></is></c></row>'
+        "</sheetData></worksheet>"
+    )
+    def text(ref, value, style=0):
+        return f'<c r="{ref}" s="{style}" t="inlineStr"><is><t>{value}</t></is></c>'
+
+    # Column A is wide, B narrow, D hidden; row 2 is tall, row 3 hidden.
+    layout = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<worksheet xmlns="{main}">'
+        '<sheetFormatPr defaultRowHeight="15"/>'
+        '<cols><col min="1" max="1" width="30.7109375" customWidth="1"/>'
+        '<col min="2" max="2" width="5" customWidth="1"/>'
+        '<col min="4" max="4" width="9" hidden="1"/></cols>'
+        "<sheetData>"
+        f'<row r="1">{text("A1", "Short")}<c r="B1"><v>123456789</v></c></row>'
+        f'<row r="2" ht="40" customHeight="1">{text("A2", "Top", 12)}</row>'
+        f'<row r="3" hidden="1">{text("A3", "Hidden row")}</row>'
+        f'<row r="4">{text("B4", "This text runs across the empty cells")}'
+        f'{text("F4", "Stop")}</row>'
+        f'<row r="5">{text("C5", "Wrapped text that needs several lines", 10)}</row>'
+        f'<row r="6">{text("C6", "Right aligned text runs left", 11)}</row>'
+        "</sheetData></worksheet>"
+    )
+    types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<Types xmlns="{CT}">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        "</Types>"
+    )
+    return _zip([
+        ("[Content_Types].xml", types),
+        ("_rels/.rels", _rels([("rId1", "officeDocument", "xl/workbook.xml", False)])),
+        ("xl/workbook.xml", workbook),
+        ("xl/styles.xml", styles),
+        ("xl/worksheets/sheet2.xml", layout),
+        ("xl/_rels/workbook.xml.rels", _rels([
+            ("rId1", "worksheet", "worksheets/sheet1.xml", False),
+            ("rId2", "styles", "styles.xml", False),
+            ("rId3", "worksheet", "worksheets/sheet2.xml", False),
+        ])),
+        ("xl/worksheets/sheet1.xml", sheet),
+    ])
+
+
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 
@@ -612,6 +721,7 @@ def main():
     pptx = build_pptx()
     xlsx = build_xlsx()
     doc = build_doc()
+    formats_xlsx = build_formats_xlsx()
     encrypted_xlsx = compound_file([("EncryptedPackage", b"\x00")])
 
     for directory in OUTPUTS:
@@ -625,6 +735,7 @@ def main():
         (directory / "sample.xlsx").write_bytes(xlsx)
         (directory / "sample.doc").write_bytes(doc)
         (directory / "encrypted.xlsx").write_bytes(encrypted_xlsx)
+        (directory / "formats.xlsx").write_bytes(formats_xlsx)
         encrypted = directory / "encrypted.pdf"
         # qpdf uses a random salt, so keep an existing file to avoid churn.
         if encrypted.exists():

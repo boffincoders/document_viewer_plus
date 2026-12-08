@@ -240,7 +240,12 @@ void main() {
       text: '',
     );
     const small = XlsxSheet(name: 'Tiny', rows: [], text: '');
-    final pages = xlsxPages(XlsxWorkbook([sheet, small]), 2, 2);
+    final pages = xlsxPages(
+      XlsxWorkbook([sheet, small]),
+      (sheet) => sheet == small
+          ? (columns: const [0], rows: const [0])
+          : (columns: const [0, 2], rows: const [0, 2, 4]),
+    );
     // 3 row bands × 2 column bands, then the empty sheet.
     expect(pages.sheets.map((s) => s.name), [
       'Data (1/6)',

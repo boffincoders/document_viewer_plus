@@ -15,6 +15,7 @@ import '../office/office_raster.dart';
 import '../office/office_view.dart';
 import '../renderer_adapter.dart';
 import '../source_loader.dart';
+import 'xlsx_layout.dart';
 import 'xlsx_workbook.dart';
 
 /// Excel capabilities: one page per sheet, zoom, thumbnails and text.
@@ -28,10 +29,10 @@ const DocumentCapabilities xlsxCapabilities = DocumentCapabilities(
   pageSize: true,
 );
 
-const double _cellWidth = 112;
-const double _cellHeight = 32;
 const double _titleHeight = 36;
-const double _cellFont = 13;
+
+/// The character Excel repeats in a cell too narrow for its number.
+const String _tooNarrow = '#';
 
 /// The blank border around the cells of a paper page, in points.
 const double _paperMargin = 24;
@@ -70,7 +71,8 @@ class XlsxOpenedDocument implements OpenedDocument {
       );
 
   XlsxOpenedDocument._(this.source, this.pageSize, this.workbook)
-    : info = DocumentInfo(
+    : _layouts = List<XlsxLayout?>.filled(workbook.sheets.length, null),
+      info = DocumentInfo(
         format: DocumentFormat.xlsx,
         pageCount: workbook.sheets.length,
         capabilities: xlsxCapabilities,
@@ -87,6 +89,12 @@ class XlsxOpenedDocument implements OpenedDocument {
 
   @override
   final DocumentInfo info;
+
+  final List<XlsxLayout?> _layouts;
+
+  /// The layout of page [index], made when first needed.
+  XlsxLayout layoutOf(int index) =>
+      _layouts[index] ??= XlsxLayout(workbook.sheets[index]);
 
   @override
   Future<Uint8List> renderThumbnail({
@@ -137,7 +145,7 @@ class XlsxOpenedDocument implements OpenedDocument {
             cell.text,
             rect.deflate(3),
             fontSize: 10,
-            color: _textColor(cell),
+            color: xlsxCellTextStyle(cell, 1).color!,
             bold: style.bold,
             italic: style.italic,
             textAlign: style.align ?? ui.TextAlign.left,
@@ -173,8 +181,12 @@ class XlsxOpenedDocument implements OpenedDocument {
       : XlsxOpenedDocument(source, pageSize: pageSize);
 
   @override
-  Widget buildViewer(ViewerBinding binding) =>
-      _XlsxView(workbook: workbook, paper: pageSize, binding: binding);
+  Widget buildViewer(ViewerBinding binding) => _XlsxView(
+    workbook: workbook,
+    layoutOf: layoutOf,
+    paper: pageSize,
+    binding: binding,
+  );
 
   @override
   Future<void> dispose() async {}
@@ -194,21 +206,23 @@ class XlsxOpenedDocument implements OpenedDocument {
 XlsxWorkbook _paperPages(XlsxWorkbook workbook, DocumentPageSize paper) =>
     xlsxPages(
       workbook,
-      math.max(1, (paper.width - 2 * _paperMargin) ~/ _cellWidth),
-      math.max(
-        1,
-        (paper.height - 2 * _paperMargin - _titleHeight) ~/ _cellHeight,
+      (sheet) => xlsxPaperBreaks(
+        XlsxLayout(sheet),
+        paper.width - 2 * _paperMargin,
+        paper.height - 2 * _paperMargin - _titleHeight,
       ),
     );
 
 class _XlsxView extends StatelessWidget {
   const _XlsxView({
     required this.workbook,
+    required this.layoutOf,
     required this.paper,
     required this.binding,
   });
 
   final XlsxWorkbook workbook;
+  final XlsxLayout Function(int index) layoutOf;
   final DocumentPageSize? paper;
   final ViewerBinding binding;
 
@@ -225,7 +239,7 @@ class _XlsxView extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(_paperMargin),
             child: _SheetPage(
-              sheet: workbook.sheets[details.index],
+              layout: layoutOf(details.index),
               details: details.atZoom(1),
             ),
           ),
@@ -236,23 +250,17 @@ class _XlsxView extends StatelessWidget {
       binding: binding,
       pageCount: workbook.sheets.length,
       pageSize: (index, zoom, view) {
-        final sheet = workbook.sheets[index];
+        final layout = layoutOf(index);
         return Size(
-          math.max(view.width, _columnCount(sheet) * _cellWidth * zoom + 16),
-          math.max(
-            view.height,
-            _titleHeight * zoom + sheet.rows.length * _cellHeight * zoom + 16,
-          ),
+          math.max(view.width, layout.width * zoom + 16),
+          math.max(view.height, (_titleHeight + layout.height) * zoom + 16),
         );
       },
       pageBuilder: (context, details) =>
-          _SheetPage(sheet: workbook.sheets[details.index], details: details),
+          _SheetPage(layout: layoutOf(details.index), details: details),
     );
   }
 }
-
-int _columnCount(XlsxSheet sheet) =>
-    sheet.rows.fold<int>(1, (widest, row) => math.max(widest, row.length));
 
 /// Rows and columns built beyond the visible edge, so a short scroll does
 /// not show blank cells before the next frame.
@@ -262,10 +270,12 @@ const int _columnBuffer = 2;
 /// One sheet. Only the cells near the visible part of the page are built,
 /// so a large sheet costs no more per frame than a small one.
 class _SheetPage extends StatefulWidget {
-  const _SheetPage({required this.sheet, required this.details});
+  const _SheetPage({required this.layout, required this.details});
 
-  final XlsxSheet sheet;
+  final XlsxLayout layout;
   final OfficePageDetails details;
+
+  XlsxSheet get sheet => layout.sheet;
 
   @override
   State<_SheetPage> createState() => _SheetPageState();
@@ -293,7 +303,7 @@ class _SheetPageState extends State<_SheetPage> {
   void didUpdateWidget(_SheetPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.details.zoom != widget.details.zoom ||
-        oldWidget.sheet != widget.sheet) {
+        oldWidget.layout != widget.layout) {
       _measureAfterLayout();
     }
   }
@@ -346,25 +356,29 @@ class _SheetPageState extends State<_SheetPage> {
   /// The first and last rows and columns to build for [visible].
   (int, int, int, int) _range(Rect? visible) {
     final zoom = widget.details.zoom;
-    final width = _cellWidth * zoom;
-    final height = _cellHeight * zoom;
+    final layout = widget.layout;
     // Before the first layout, assume the page starts at the screen's
     // top-left corner.
     final screen = MediaQuery.maybeSizeOf(context);
-    final view =
-        visible ?? (screen == null ? Rect.largest : Offset.zero & screen);
-    final top = view.top - _titleHeight * zoom;
-    final firstRow = math.max(0, (top / height).floor() - _rowBuffer);
+    final view = visible ?? (screen == null ? null : Offset.zero & screen);
+    if (view == null || widget.sheet.rows.isEmpty) {
+      return (0, widget.sheet.rows.length - 1, 0, layout.columnCount - 1);
+    }
+    final top = view.top / zoom - _titleHeight;
+    final bottom = view.bottom / zoom - _titleHeight;
+    final firstRow = math.max(0, layout.rowAt(top) - _rowBuffer);
     final lastRow = math.min(
       widget.sheet.rows.length - 1,
-      ((top + view.height) / height).ceil() + _rowBuffer,
+      layout.rowAt(bottom) + _rowBuffer,
     );
     final firstColumn = math.max(
       0,
-      (view.left / width).floor() - _columnBuffer,
+      layout.columnAt(view.left / zoom) - _columnBuffer,
     );
-    final lastColumn =
-        ((view.left + view.width) / width).ceil() + _columnBuffer;
+    final lastColumn = math.min(
+      layout.columnCount - 1,
+      layout.columnAt(view.right / zoom) + _columnBuffer,
+    );
     return (firstRow, lastRow, firstColumn, lastColumn);
   }
 
@@ -393,13 +407,23 @@ class _SheetPageState extends State<_SheetPage> {
       ),
     ];
     var builtCurrent = false;
+    final layout = widget.layout;
     for (var row = firstRow; row <= lastRow; row++) {
+      if (layout.rowHeight(row) <= 0) {
+        continue;
+      }
       final cells = rows[row];
-      final last = math.min(lastColumn, cells.length - 1);
-      for (var column = firstColumn; column <= last; column++) {
-        final isCurrent = current?.$1 == row && current?.$2 == column;
+      final built = <int>{};
+      for (var column = firstColumn; column <= lastColumn; column++) {
+        final owner = layout.ownerOf(row, column);
+        // Empty cells past the row's last value have no gridlines.
+        if ((owner < 0 && column >= cells.length) || !built.add(owner)) {
+          continue;
+        }
+        final cell = owner < 0 ? column : owner;
+        final isCurrent = current?.$1 == row && current?.$2 == cell;
         builtCurrent = builtCurrent || isCurrent;
-        children.add(_cell(row, column, current: isCurrent));
+        children.add(_cell(row, cell, current: isCurrent));
       }
     }
     // The current match always has a widget, so the viewer can scroll to it.
@@ -442,23 +466,47 @@ class _SheetPageState extends State<_SheetPage> {
   Widget _cell(int row, int column, {required bool current}) {
     final details = widget.details;
     final zoom = details.zoom;
+    final layout = widget.layout;
     final cell = widget.sheet.rows[row][column];
+    final (start, end) = layout.spanOf(row, column);
+    final width = layout.columnLeft(end) - layout.columnLeft(start);
+    if (width <= 0) {
+      return const SizedBox.shrink();
+    }
     final style = cell.style;
     final hit =
         !current &&
         officeHit(details.matches, details.index, cell.start, cell.end);
+    final textStyle = xlsxCellTextStyle(cell, zoom);
+    final room = width - 2 * xlsxCellPaddingX;
+    final text = cell.numeric && !style.wrap && layout.textWidth(cell) > room
+        ? _tooNarrow * math.max(1, room ~/ layout.textWidth(_hashCell))
+        : cell.text;
+    final align =
+        style.align ?? (cell.numeric ? TextAlign.right : TextAlign.left);
     final box = Container(
       key: current
           ? details.currentKey
           : hit
           ? const ValueKey('office-hit')
           : null,
-      alignment: switch (style.align) {
-        TextAlign.center => Alignment.center,
-        TextAlign.right => Alignment.centerRight,
-        _ => Alignment.centerLeft,
-      },
-      padding: EdgeInsets.symmetric(horizontal: 4 * zoom),
+      alignment: Alignment(
+        switch (align) {
+          TextAlign.center => 0,
+          TextAlign.right => 1,
+          _ => -1,
+        },
+        switch (style.verticalAlign) {
+          XlsxVerticalAlign.top => -1,
+          XlsxVerticalAlign.center => 0,
+          XlsxVerticalAlign.bottom => 1,
+        },
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: xlsxCellPaddingX * zoom,
+        vertical: xlsxCellPaddingY * zoom,
+      ),
+      clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
         color: current
             ? details.activeHighlightColor
@@ -468,28 +516,22 @@ class _SheetPageState extends State<_SheetPage> {
         border: Border.all(color: const Color(0xFFE0E0E0)),
       ),
       child: Text(
-        cell.text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textAlign: style.align,
-        style: TextStyle(
-          fontSize: _cellFont * zoom,
-          color: _textColor(cell),
-          fontWeight: style.bold ? FontWeight.w700 : FontWeight.w400,
-          fontStyle: style.italic ? FontStyle.italic : FontStyle.normal,
-          decoration: cell.link != null || style.underline
-              ? TextDecoration.underline
-              : null,
-        ),
+        text,
+        maxLines: style.wrap ? null : 1,
+        softWrap: style.wrap,
+        overflow: TextOverflow.clip,
+        textAlign: align,
+        textScaler: TextScaler.noScaling,
+        style: textStyle,
       ),
     );
     final link = cell.link;
     final open = details.onLinkTap;
     return Positioned(
-      left: column * _cellWidth * zoom,
-      top: _titleHeight * zoom + row * _cellHeight * zoom,
-      width: _cellWidth * zoom,
-      height: _cellHeight * zoom,
+      left: layout.columnLeft(start) * zoom,
+      top: (_titleHeight + layout.rowTop(row)) * zoom,
+      width: width * zoom,
+      height: layout.rowHeight(row) * zoom,
       child: link == null || open == null
           ? box
           : GestureDetector(onTap: () => open(link), child: box),
@@ -497,13 +539,13 @@ class _SheetPageState extends State<_SheetPage> {
   }
 }
 
-/// A link's blue, otherwise the cell's own color or the default.
-Color _textColor(XlsxCell cell) =>
-    cell.link != null ? _linkColor : cell.style.color ?? _defaultTextColor;
-
-const Color _linkColor = Color(0xFF0563C1);
-
-const Color _defaultTextColor = Color(0xFF222222);
+/// A cell holding one [_tooNarrow], to measure it.
+const XlsxCell _hashCell = XlsxCell(
+  text: _tooNarrow,
+  start: 0,
+  end: 1,
+  numeric: true,
+);
 
 Future<Uint8List> _bytes(LoadedDocument document) => switch (document) {
   LoadedBytes(:final bytes) => Future.value(bytes),
