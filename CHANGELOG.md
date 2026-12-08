@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.4.2
 
 - XLSX: numbers, dates, times, currencies and percentages are shown with the
   cell's number format, as Excel shows them with an English (United States)
