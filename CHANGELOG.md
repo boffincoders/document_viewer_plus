@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.4.1
 
 - Requires pdfrx 3.5.0 and material_ui 1.13.0 or newer.
 - On narrow screens the toolbar keeps the page indicator and moves the
