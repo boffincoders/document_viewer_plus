@@ -3,6 +3,25 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- XLSX: numbers, dates, times, currencies and percentages are shown with the
+  cell's number format, as Excel shows them with an English (United States)
+  locale: `01/01/17`, `€100.00`, `11:00` and `10.00%` instead of `42736`,
+  `100`, `0.4583333333` and `0.1`. Built-in and custom formats, sections for
+  negatives and zero, thousands separators, scientific notation, elapsed
+  times and 1904 dates are handled; fractions show the plain number.
+- XLSX: column widths and row heights come from the file, and hidden
+  columns and rows are hidden. Long text runs into the empty cells next to
+  it, as in Excel (to the right, to the left when right-aligned, both ways
+  when centered); text with "Wrap text" wraps and its row grows to fit
+  when the file sets no height. Numbers sit on the right unless the cell
+  says otherwise, show `###` when the column is too narrow, and text
+  follows the cell's vertical alignment (bottom by default). Paper pages
+  split by the real column widths and row heights.
+- Example: an "Open file" button picks a PDF, Word, PowerPoint or Excel file
+  from the device.
+
 ## 0.4.1
 
 - Requires pdfrx 3.5.0 and material_ui 1.13.0 or newer.

@@ -504,13 +504,16 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   animations, bullets, gradients, shadows and color tints are omitted, and
   a text box uses one style for all of its text. Grouped shapes are placed
   and scaled with the group; rotation and flips are not applied.
-- XLSX shows the cached value of a formula, not a recalculated result. Dates
-  may appear as the serial number Excel stored. One worksheet is one page,
+- XLSX shows the cached value of a formula, not a recalculated result.
+  Number formats (dates, times, currencies, percentages, decimals) are
+  applied as Excel does with an English (United States) locale; fraction
+  formats show the plain number. One worksheet is one page,
   or several with a paper size; the sheet's own print settings are not
   read.
-  Bold, italic, underline, font colors, solid fills and horizontal alignment
-  are drawn; number formats, borders, merged cells, column widths and color
-  tints are not.
+  Bold, italic, underline, font colors, solid fills, horizontal and
+  vertical alignment, column widths, row heights and wrapped text are
+  drawn; long text runs into empty neighbouring cells as in Excel. Borders,
+  merged cells and color tints are not.
 - DOC (Word 97-2003) shows extracted text. A page is a stored page break, or
   40 lines when a page is longer than that; with a paper size the text flows
   over pages of that size, in the viewer's own font. Images, tables and the
@@ -536,7 +539,7 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
 The [example app](example/) shows a thumbnail gallery of PDF, DOCX, PPTX,
 XLSX and DOC files (from files and from bytes) with format badges, a full
 viewer with page navigation, zoom and an overlay toggle, a password prompt,
-error states and opening a URL.
+error states, opening a URL and opening a file picked from the device.
 
 ## License
 
