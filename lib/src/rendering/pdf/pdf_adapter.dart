@@ -289,6 +289,43 @@ PdfViewerSizeDelegateProvider? pdfSizeDelegate(ViewerBinding binding) {
   );
 }
 
+/// The share of the view, from its start, at which the current page is
+/// read: the page under that line is the current page.
+const double _currentPageLine = 0.3;
+
+/// How close, in document pixels, the view must be to an end of the
+/// document to count as being there.
+const double _endSlack = 1;
+
+/// The one-based number of the current page for a view showing [visible]
+/// of a document of [document] size whose pages are at [pages], scrolling
+/// along [axis].
+///
+/// The page under a line 30% into the view is current. When the view has
+/// scrolled to the end of the document, the last page is current, even if
+/// it is too short to reach that line; when everything fits, the first is.
+int? pdfCurrentPage(Rect visible, List<Rect> pages, Size document, Axis axis) {
+  if (pages.isEmpty) {
+    return null;
+  }
+  final horizontal = axis == Axis.horizontal;
+  final start = horizontal ? visible.left : visible.top;
+  final end = horizontal ? visible.right : visible.bottom;
+  final length = horizontal ? document.width : document.height;
+  if (start > _endSlack && end >= length - _endSlack) {
+    return pages.length;
+  }
+  final line = start + (end - start) * _currentPageLine;
+  var current = 0;
+  for (var i = 0; i < pages.length; i++) {
+    final pageStart = horizontal ? pages[i].left : pages[i].top;
+    if (pageStart <= line) {
+      current = i;
+    }
+  }
+  return current + 1;
+}
+
 const double _matchMargin = 48;
 
 class _PdfDocumentView extends StatefulWidget {
@@ -383,6 +420,18 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
     widget.binding.onAttach(this);
     _onTransformChanged();
   }
+
+  // A method, not a closure, so the params stay equal between builds.
+  int? _currentPage(
+    Rect visible,
+    List<Rect> pages,
+    PdfViewerController controller,
+  ) => pdfCurrentPage(
+    visible,
+    pages,
+    controller.documentSize,
+    widget.binding.scrollDirection,
+  );
 
   void _onPageChanged(int? pageNumber) {
     if (mounted && pageNumber != null) {
@@ -505,6 +554,7 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
           scrollDirection: widget.binding.scrollDirection,
         ),
         sizeDelegateProvider: pdfSizeDelegate(widget.binding),
+        calculateCurrentPageNumber: _currentPage,
         onViewerReady: _onViewerReady,
         onPageChanged: _onPageChanged,
         pagePaintCallbacks: _paintCallbacks,

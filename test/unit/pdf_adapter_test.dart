@@ -8,6 +8,7 @@ import 'package:document_viewer_plus/src/rendering/cancellation.dart';
 import 'package:document_viewer_plus/src/rendering/pdf/pdf_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/renderer_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
+import 'package:flutter/widgets.dart' show Axis, Rect, Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfrx/pdfrx.dart'
     show
@@ -72,6 +73,79 @@ void main() {
       expect(binding().clampZoom(9, 0.25, 5), 5);
       expect(binding(min: 2).clampZoom(1, 0.25, 5), 2);
       expect(binding(max: 0.1).clampZoom(1, 0.25, 5), 0.25);
+    });
+  });
+
+  group('current page', () {
+    // Three 100-wide pages side by side with 10 between them.
+    const pages = [
+      Rect.fromLTWH(10, 0, 100, 140),
+      Rect.fromLTWH(120, 0, 100, 140),
+      Rect.fromLTWH(230, 0, 100, 140),
+    ];
+    const document = Size(340, 140);
+
+    test('is the page under the line 30% into the view', () {
+      expect(
+        pdfCurrentPage(
+          const Rect.fromLTWH(0, 0, 150, 140),
+          pages,
+          document,
+          Axis.horizontal,
+        ),
+        1,
+      );
+      expect(
+        pdfCurrentPage(
+          const Rect.fromLTWH(110, 0, 150, 140),
+          pages,
+          document,
+          Axis.horizontal,
+        ),
+        2,
+      );
+    });
+
+    test('is the last page at the end and the first when all fits', () {
+      // Scrolled to the end: page 1 is cut off, every page is in view.
+      expect(
+        pdfCurrentPage(
+          const Rect.fromLTWH(40, 0, 300, 140),
+          pages,
+          document,
+          Axis.horizontal,
+        ),
+        3,
+      );
+      expect(
+        pdfCurrentPage(
+          const Rect.fromLTWH(0, 0, 340, 140),
+          pages,
+          document,
+          Axis.horizontal,
+        ),
+        1,
+      );
+      expect(
+        pdfCurrentPage(Rect.zero, const [], document, Axis.horizontal),
+        isNull,
+      );
+    });
+
+    test('reads down the page when vertical', () {
+      const column = [
+        Rect.fromLTWH(0, 10, 100, 140),
+        Rect.fromLTWH(0, 160, 100, 140),
+      ];
+      expect(
+        pdfCurrentPage(
+          const Rect.fromLTWH(0, 140, 100, 100),
+          column,
+          const Size(100, 310),
+          Axis.vertical,
+        ),
+        2,
+      );
     });
   });
 
