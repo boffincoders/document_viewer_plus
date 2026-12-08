@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
@@ -296,6 +297,10 @@ class DocumentToolbar extends StatefulWidget {
   /// page size.
   static const Key layoutKey = ValueKey('document_viewer_plus.layout');
 
+  /// The key of the "More" button, which holds the controls that do not
+  /// fit in the toolbar on narrow screens.
+  static const Key moreKey = ValueKey('document_viewer_plus.more');
+
   /// The key of the search text field.
   static const Key searchFieldKey = ValueKey('document_viewer_plus.query');
 
@@ -335,6 +340,23 @@ const Duration _sheetTransition = Duration(milliseconds: 250);
 
 /// The opacity of a disabled button's icon, as in Material 3.
 const double _disabledIconOpacity = 0.38;
+
+/// The width of a toolbar button.
+const double _buttonWidth = 48;
+
+/// The space before the title when there is no back button, and after the
+/// last button.
+const double _titleInset = 16;
+const double _endInset = 4;
+
+/// The narrowest the title gets before buttons move into the "More" menu.
+const double _minTitleWidth = 96;
+
+/// The padding on each side of the page indicator.
+const double _indicatorPadding = 8;
+
+/// The space between an icon and its label in the "More" menu.
+const double _menuIconGap = 12;
 
 /// The opacity of the search hint relative to the toolbar's text.
 const double _hintOpacity = 0.6;
@@ -453,6 +475,216 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
     return _materialScope(context, _buildBar(context, options, theme, canPop));
   }
 
+  /// The controls in display order, each with the entries it shows in the
+  /// "More" menu.
+  List<_Control> _controls(DocumentToolbarOptions options, bool ready) => [
+    if (options.showZoom) ...[
+      _Control(
+        rank: 3,
+        button: IconButton(
+          key: DocumentToolbar.zoomOutKey,
+          tooltip: 'Zoom out',
+          icon: const Icon(Icons.zoom_out),
+          onPressed: ready ? _controller.zoomOut : null,
+        ),
+        entries: [
+          _moreItem(
+            Icons.zoom_out,
+            'Zoom out',
+            ready ? () => unawaited(_controller.zoomOut()) : null,
+          ),
+        ],
+      ),
+      _Control(
+        rank: 2,
+        button: IconButton(
+          key: DocumentToolbar.zoomInKey,
+          tooltip: 'Zoom in',
+          icon: const Icon(Icons.zoom_in),
+          onPressed: ready ? _controller.zoomIn : null,
+        ),
+        entries: [
+          _moreItem(
+            Icons.zoom_in,
+            'Zoom in',
+            ready ? () => unawaited(_controller.zoomIn()) : null,
+          ),
+        ],
+      ),
+    ],
+    if (options.showLayout)
+      _Control(
+        rank: 4,
+        button: PopupMenuButton<VoidCallback>(
+          key: DocumentToolbar.layoutKey,
+          tooltip: 'Layout',
+          icon: Icon(_layoutIcon(_controller)),
+          enabled: ready,
+          onSelected: (choose) => choose(),
+          itemBuilder: (context) =>
+              _layoutEntries(_controller, options.pageSizes),
+        ),
+        entries: ready
+            ? [
+                const PopupMenuDivider(),
+                ..._layoutEntries(_controller, options.pageSizes),
+                const PopupMenuDivider(),
+              ]
+            : const [],
+      ),
+    if (options.showSearch)
+      _Control(
+        rank: 1,
+        button: IconButton(
+          key: DocumentToolbar.searchButtonKey,
+          tooltip: _searchOpen ? 'Close search' : 'Search',
+          icon: Icon(_searchOpen ? Icons.search_off : Icons.search),
+          onPressed: _hasText || _searchOpen ? _toggleSearch : null,
+        ),
+        entries: [
+          _moreItem(
+            _searchOpen ? Icons.search_off : Icons.search,
+            _searchOpen ? 'Close search' : 'Search',
+            _hasText || _searchOpen ? _toggleSearch : null,
+          ),
+        ],
+      ),
+    if (options.showSummary)
+      _Control(
+        rank: 5,
+        button: IconButton(
+          key: DocumentToolbar.summaryButtonKey,
+          tooltip: 'Summary',
+          icon: const Icon(Icons.summarize_outlined),
+          onPressed: _hasText ? _showSummary : null,
+        ),
+        entries: [
+          _moreItem(
+            Icons.summarize_outlined,
+            'Summary',
+            _hasText ? () => unawaited(_showSummary()) : null,
+          ),
+        ],
+      ),
+    for (final action in options.actions)
+      _Control(
+        rank: 6,
+        button: IconButton(
+          tooltip: action.tooltip,
+          icon: Icon(action.icon),
+          onPressed: action.onPressed,
+        ),
+        entries: [_moreItem(action.icon, action.tooltip, action.onPressed)],
+      ),
+  ];
+
+  Widget _buildRow(
+    BuildContext context,
+    DocumentToolbarOptions options,
+    ThemeData theme, {
+    required bool canPop,
+    required int? count,
+    required bool ready,
+    required double width,
+  }) {
+    final style = options.style;
+    final foreground = style.foregroundColor;
+    final back = options.showBackButton && canPop;
+    final indicatorStyle = theme.textTheme.bodyMedium
+        ?.copyWith(color: foreground)
+        .merge(style.pageIndicatorTextStyle);
+    final indicator = options.showPageIndicator && count != null
+        ? '${_controller.pageIndex + 1} / $count'
+        : null;
+    var room =
+        width -
+        (back ? _buttonWidth : _titleInset) -
+        _endInset -
+        ((options.title ?? '').isEmpty ? 0 : _minTitleWidth);
+    if (indicator != null) {
+      final painter = TextPainter(
+        text: TextSpan(text: indicator, style: indicatorStyle),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      room -= painter.width + 2 * _indicatorPadding;
+      painter.dispose();
+    }
+    final controls = _controls(options, ready);
+    var shown = controls;
+    var overflow = const <_Control>[];
+    if (controls.length * _buttonWidth > room) {
+      // Keep the best-ranked controls that fit beside the "More" button.
+      final slots = math.max(0, (room / _buttonWidth).floor() - 1);
+      final kept = ([
+        ...controls,
+      ]..sort((a, b) => a.rank - b.rank)).take(slots).toSet();
+      shown = [
+        for (final c in controls)
+          if (kept.contains(c)) c,
+      ];
+      overflow = [
+        for (final c in controls)
+          if (!kept.contains(c)) c,
+      ];
+    }
+    final entries = [for (final c in overflow) ...c.entries];
+    // Drop dividers at the ends and doubled dividers.
+    final tidy = <PopupMenuEntry<VoidCallback>>[];
+    for (final entry in entries) {
+      final divider = entry is PopupMenuDivider;
+      if (divider && (tidy.isEmpty || tidy.last is PopupMenuDivider)) {
+        continue;
+      }
+      tidy.add(entry);
+    }
+    if (tidy.isNotEmpty && tidy.last is PopupMenuDivider) {
+      tidy.removeLast();
+    }
+    return Row(
+      children: [
+        if (back)
+          IconButton(
+            tooltip: 'Back',
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.maybePop(context),
+          )
+        else
+          const SizedBox(width: _titleInset),
+        Expanded(
+          child: Text(
+            options.title ?? '',
+            style: theme.textTheme.titleMedium
+                ?.copyWith(color: foreground)
+                .merge(style.titleTextStyle),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (indicator != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _indicatorPadding),
+            child: Text(
+              indicator,
+              key: DocumentToolbar.pageIndicatorKey,
+              style: indicatorStyle,
+            ),
+          ),
+        for (final control in shown) control.button,
+        if (overflow.isNotEmpty)
+          PopupMenuButton<VoidCallback>(
+            key: DocumentToolbar.moreKey,
+            tooltip: 'More',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (run) => run(),
+            itemBuilder: (context) => tidy,
+          ),
+        const SizedBox(width: _endInset),
+      ],
+    );
+  }
+
   Widget _buildBar(
     BuildContext context,
     DocumentToolbarOptions options,
@@ -474,82 +706,16 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
             children: [
               SizedBox(
                 height: style.height ?? kToolbarHeight,
-                child: Row(
-                  children: [
-                    if (options.showBackButton && canPop)
-                      IconButton(
-                        tooltip: 'Back',
-                        icon: const Icon(Icons.arrow_back),
-                        onPressed: () => Navigator.maybePop(context),
-                      )
-                    else
-                      const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        options.title ?? '',
-                        style: theme.textTheme.titleMedium
-                            ?.copyWith(color: foreground)
-                            .merge(style.titleTextStyle),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (options.showPageIndicator && count != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text(
-                          '${_controller.pageIndex + 1} / $count',
-                          key: DocumentToolbar.pageIndicatorKey,
-                          style: theme.textTheme.bodyMedium
-                              ?.copyWith(color: foreground)
-                              .merge(style.pageIndicatorTextStyle),
-                        ),
-                      ),
-                    if (options.showZoom) ...[
-                      IconButton(
-                        key: DocumentToolbar.zoomOutKey,
-                        tooltip: 'Zoom out',
-                        icon: const Icon(Icons.zoom_out),
-                        onPressed: ready ? _controller.zoomOut : null,
-                      ),
-                      IconButton(
-                        key: DocumentToolbar.zoomInKey,
-                        tooltip: 'Zoom in',
-                        icon: const Icon(Icons.zoom_in),
-                        onPressed: ready ? _controller.zoomIn : null,
-                      ),
-                    ],
-                    if (options.showLayout)
-                      _LayoutButton(
-                        controller: _controller,
-                        pageSizes: options.pageSizes,
-                      ),
-                    if (options.showSearch)
-                      IconButton(
-                        key: DocumentToolbar.searchButtonKey,
-                        tooltip: _searchOpen ? 'Close search' : 'Search',
-                        icon: Icon(
-                          _searchOpen ? Icons.search_off : Icons.search,
-                        ),
-                        onPressed: _hasText || _searchOpen
-                            ? _toggleSearch
-                            : null,
-                      ),
-                    if (options.showSummary)
-                      IconButton(
-                        key: DocumentToolbar.summaryButtonKey,
-                        tooltip: 'Summary',
-                        icon: const Icon(Icons.summarize_outlined),
-                        onPressed: _hasText ? _showSummary : null,
-                      ),
-                    for (final action in options.actions)
-                      IconButton(
-                        tooltip: action.tooltip,
-                        icon: Icon(action.icon),
-                        onPressed: action.onPressed,
-                      ),
-                    const SizedBox(width: 4),
-                  ],
+                child: LayoutBuilder(
+                  builder: (context, constraints) => _buildRow(
+                    context,
+                    options,
+                    theme,
+                    canPop: canPop,
+                    count: count,
+                    ready: ready,
+                    width: constraints.maxWidth,
+                  ),
                 ),
               ),
               if (options.showSearch && _searchOpen)
@@ -591,93 +757,95 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
   }
 }
 
-/// A choice in the layout menu.
-sealed class _Layout {
-  const _Layout();
-}
-
-final class _Direction extends _Layout {
-  const _Direction(this.axis);
-
-  final Axis axis;
-}
-
-final class _Paper extends _Layout {
-  const _Paper(this.size);
-
-  /// The paper size, or null for the screen layout.
-  final DocumentPageSize? size;
-}
-
-/// The layout button: scroll direction and, where the format uses one,
-/// the page size.
-class _LayoutButton extends StatelessWidget {
-  const _LayoutButton({required this.controller, required this.pageSizes});
-
-  final DocumentController controller;
-  final List<DocumentPageSize> pageSizes;
-
-  bool get _paper =>
+/// The layout choices: scroll direction and, where the format uses one,
+/// the page size. Each entry's value runs the choice.
+List<PopupMenuEntry<VoidCallback>> _layoutEntries(
+  DocumentController controller,
+  List<DocumentPageSize> pageSizes,
+) {
+  final direction = controller.scrollDirection;
+  final current = controller.pageSize;
+  final paper =
       pageSizes.isNotEmpty && (controller.info?.capabilities.pageSize ?? false);
-
-  void _choose(_Layout choice) {
-    if (!controller.isReady) {
-      return;
-    }
-    switch (choice) {
-      case _Direction(:final axis):
-        controller.setScrollDirection(axis);
-      case _Paper(:final size):
-        unawaited(controller.setPageSize(size));
+  void scroll(Axis axis) {
+    if (controller.isReady) {
+      controller.setScrollDirection(axis);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final direction = controller.scrollDirection;
-    final current = controller.pageSize;
-    return PopupMenuButton<_Layout>(
-      key: DocumentToolbar.layoutKey,
-      tooltip: 'Layout',
-      icon: Icon(
-        direction == Axis.vertical
-            ? Icons.view_agenda_outlined
-            : Icons.view_week_outlined,
+  void size(DocumentPageSize? size) {
+    if (controller.isReady) {
+      unawaited(controller.setPageSize(size));
+    }
+  }
+
+  return [
+    CheckedPopupMenuItem(
+      value: () => scroll(Axis.vertical),
+      checked: direction == Axis.vertical,
+      child: const Text('Scroll vertically'),
+    ),
+    CheckedPopupMenuItem(
+      value: () => scroll(Axis.horizontal),
+      checked: direction == Axis.horizontal,
+      child: const Text('Scroll horizontally'),
+    ),
+    if (paper) ...[
+      const PopupMenuDivider(),
+      CheckedPopupMenuItem(
+        value: () => size(null),
+        checked: current == null,
+        child: const Text('Fit to screen'),
       ),
-      enabled: controller.isReady,
-      onSelected: _choose,
-      itemBuilder: (context) => [
+      for (final pageSize in pageSizes)
         CheckedPopupMenuItem(
-          value: const _Direction(Axis.vertical),
-          checked: direction == Axis.vertical,
-          child: const Text('Scroll vertically'),
-        ),
-        CheckedPopupMenuItem(
-          value: const _Direction(Axis.horizontal),
-          checked: direction == Axis.horizontal,
-          child: const Text('Scroll horizontally'),
-        ),
-        if (_paper) ...[
-          const PopupMenuDivider(),
-          CheckedPopupMenuItem(
-            value: const _Paper(null),
-            checked: current == null,
-            child: const Text('Fit to screen'),
+          value: () => size(pageSize),
+          checked: current == pageSize,
+          child: Text(
+            pageSize.name ??
+                '${pageSize.width.round()} × ${pageSize.height.round()} pt',
           ),
-          for (final size in pageSizes)
-            CheckedPopupMenuItem(
-              value: _Paper(size),
-              checked: current == size,
-              child: Text(
-                size.name ??
-                    '${size.width.round()} × ${size.height.round()} pt',
-              ),
-            ),
-        ],
-      ],
-    );
-  }
+        ),
+    ],
+  ];
 }
+
+/// The icon of the layout button for the current scroll direction.
+IconData _layoutIcon(DocumentController controller) =>
+    controller.scrollDirection == Axis.vertical
+    ? Icons.view_agenda_outlined
+    : Icons.view_week_outlined;
+
+/// One toolbar control: its button, and its entries when it moves into the
+/// "More" menu. Controls with a lower [rank] stay in the bar longest.
+class _Control {
+  const _Control({
+    required this.rank,
+    required this.button,
+    required this.entries,
+  });
+
+  final int rank;
+  final Widget button;
+  final List<PopupMenuEntry<VoidCallback>> entries;
+}
+
+/// A "More" menu entry with an icon and a label.
+PopupMenuItem<VoidCallback> _moreItem(
+  IconData icon,
+  String label,
+  VoidCallback? onSelected,
+) => PopupMenuItem(
+  value: onSelected,
+  enabled: onSelected != null,
+  child: Row(
+    children: [
+      Icon(icon),
+      const SizedBox(width: _menuIconGap),
+      Flexible(child: Text(label)),
+    ],
+  ),
+);
 
 class _SearchRow extends StatelessWidget {
   const _SearchRow({

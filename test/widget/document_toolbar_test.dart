@@ -8,6 +8,14 @@ import '../helpers.dart';
 
 final _pdf = fixtureBytes('sample.pdf');
 
+/// The menu entry labelled [label], so taps land on the entry itself.
+Finder _menuEntry(String label) => find
+    .ancestor(
+      of: find.text(label),
+      matching: find.byWidgetPredicate((widget) => widget is PopupMenuEntry),
+    )
+    .first;
+
 void main() {
   late FakeAdapter adapter;
 
@@ -172,7 +180,7 @@ void main() {
     expect(find.text('Scroll vertically'), findsOneWidget);
     // PDF pages keep their own size: no paper sizes.
     expect(find.text('Fit to screen'), findsNothing);
-    await tester.tap(find.text('Scroll horizontally'));
+    await tester.tap(_menuEntry('Scroll horizontally'));
     await tester.pumpAndSettle();
     expect(controller.scrollDirection, Axis.horizontal);
     expect(
@@ -212,12 +220,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Fit to screen'), findsOneWidget);
     expect(find.text('100 × 200 pt'), findsOneWidget);
-    await tester.tap(find.text('A4'));
+    await tester.tap(_menuEntry('A4'));
     await tester.pumpAndSettle();
     expect(controller.pageSize, DocumentPageSize.a4);
     await tester.tap(find.byKey(DocumentToolbar.layoutKey));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Fit to screen'));
+    await tester.tap(_menuEntry('Fit to screen'));
     await tester.pumpAndSettle();
     expect(controller.pageSize, isNull);
 
@@ -227,6 +235,95 @@ void main() {
       const DocumentToolbarOptions(pageSizes: []),
       isNot(const DocumentToolbarOptions()),
     );
+  });
+
+  testWidgets('controls that do not fit move into the More menu', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(360, 640)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var shared = 0;
+    final controller = await pump(
+      tester,
+      DocumentToolbarOptions(
+        title: 'Annual report.pdf',
+        actions: [
+          DocumentToolbarAction(
+            icon: Icons.ios_share,
+            tooltip: 'Share',
+            onPressed: () => shared++,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    // Search stays; summary, layout and the app action move.
+    expect(find.byKey(DocumentToolbar.searchButtonKey), findsOneWidget);
+    expect(find.byKey(DocumentToolbar.moreKey), findsOneWidget);
+    expect(find.byKey(DocumentToolbar.summaryButtonKey), findsNothing);
+    expect(find.byKey(DocumentToolbar.layoutKey), findsNothing);
+    expect(find.byTooltip('Share'), findsNothing);
+    final title = tester.getSize(find.text('Annual report.pdf'));
+    expect(title.width, greaterThan(0));
+
+    await tester.tap(find.byKey(DocumentToolbar.moreKey));
+    await tester.pumpAndSettle();
+    expect(find.text('Summary'), findsOneWidget);
+    expect(find.text('Scroll vertically'), findsOneWidget);
+    await tester.tap(_menuEntry('Share'));
+    await tester.pumpAndSettle();
+    expect(shared, 1);
+
+    await tester.tap(find.byKey(DocumentToolbar.moreKey));
+    await tester.pumpAndSettle();
+    await tester.tap(_menuEntry('Scroll horizontally'));
+    await tester.pumpAndSettle();
+    expect(controller.scrollDirection, Axis.horizontal);
+
+    await tester.tap(find.byKey(DocumentToolbar.moreKey));
+    await tester.pumpAndSettle();
+    await tester.tap(_menuEntry('Summary'));
+    await tester.pumpAndSettle();
+    // The menu has closed; this is the summary sheet's title.
+    expect(find.text('Summary'), findsOneWidget);
+  });
+
+  testWidgets('a very narrow toolbar keeps only the More menu', (tester) async {
+    tester.view
+      ..physicalSize = const Size(200, 640)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = await pump(
+      tester,
+      const DocumentToolbarOptions(title: 'Report'),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(DocumentToolbar.zoomInKey), findsNothing);
+    await tester.tap(find.byKey(DocumentToolbar.moreKey));
+    await tester.pumpAndSettle();
+    await tester.tap(_menuEntry('Zoom in'));
+    await tester.pumpAndSettle();
+    expect(adapter.documents.single.viewer!.calls, contains('zoomIn'));
+    await tester.tap(find.byKey(DocumentToolbar.moreKey));
+    await tester.pumpAndSettle();
+    await tester.tap(_menuEntry('Zoom out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(DocumentToolbar.moreKey));
+    await tester.pumpAndSettle();
+    await tester.tap(_menuEntry('Search'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(DocumentToolbar.searchFieldKey), findsOneWidget);
+    expect(controller.isReady, isTrue);
+  });
+
+  testWidgets('a wide toolbar has no More menu', (tester) async {
+    await pump(tester, const DocumentToolbarOptions(title: 'Report'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(DocumentToolbar.moreKey), findsNothing);
   });
 
   testWidgets('app actions are shown and run', (tester) async {

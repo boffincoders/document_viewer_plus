@@ -43,6 +43,23 @@ Future<void> openTile(WidgetTester tester, String title) async {
   await tester.tap(tile);
 }
 
+/// Taps a toolbar control: [button] when it is in the toolbar, else the
+/// entry labelled [label] in the "More" menu, where narrow phones put it.
+Future<void> useToolbar(
+  WidgetTester tester,
+  Finder button,
+  String label,
+) async {
+  if (button.evaluate().isNotEmpty) {
+    await tester.tap(button);
+    return;
+  }
+  await tester.tap(find.byKey(DocumentToolbar.moreKey));
+  await pumpUntil(tester, find.text(label));
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.tap(find.text(label).last);
+}
+
 /// Taps the toolbar's back button.
 Future<void> goBack(WidgetTester tester) => tester.tap(find.byTooltip('Back'));
 
@@ -106,9 +123,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('previous-page')));
     await pumpUntil(tester, find.text('2 / 3'));
 
-    await tester.tap(find.byTooltip('Zoom in'));
+    await useToolbar(tester, find.byTooltip('Zoom in'), 'Zoom in');
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.byTooltip('Zoom out'));
+    await useToolbar(tester, find.byTooltip('Zoom out'), 'Zoom out');
     await tester.pump(const Duration(milliseconds: 500));
     expect(indicator(tester), contains('/ 3'));
 
@@ -195,7 +212,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(DocumentToolbar.searchFieldKey), findsNothing);
 
-    await tester.tap(find.byKey(DocumentToolbar.summaryButtonKey));
+    await useToolbar(
+      tester,
+      find.byKey(DocumentToolbar.summaryButtonKey),
+      'Summary',
+    );
     await pumpUntil(tester, find.byKey(DocumentToolbar.summarySentenceKey(0)));
     expect(find.byType(Chip), findsWidgets);
     final last = find.byKey(DocumentToolbar.summarySentenceKey(3));
@@ -255,12 +276,20 @@ void main() {
     await tester.tap(find.byKey(DocumentToolbar.searchButtonKey));
     await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.byTooltip('Zoom in'));
+    await useToolbar(tester, find.byTooltip('Zoom in'), 'Zoom in');
     await tester.pump(const Duration(milliseconds: 500));
 
     await tester.tap(find.byKey(const ValueKey('overlay-toggle')));
     await pumpUntil(tester, find.byKey(const ValueKey('viewer-overlay')));
     expect(find.textContaining('DOCX ·'), findsOneWidget);
+    // On a phone the page is fitted to the screen width: below 100%, even
+    // after one zoom step.
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    if (width < 500) {
+      final label = tester.widget<Text>(find.textContaining('DOCX ·')).data!;
+      final percent = int.parse(RegExp(r'(\d+)%').firstMatch(label)!.group(1)!);
+      expect(percent, lessThan(100), reason: label);
+    }
     await pumpUntil(tester, find.byKey(const ValueKey('page-overlay-0')));
 
     await goBack(tester);
@@ -320,10 +349,23 @@ void main() {
 
   testWidgets('layout menu switches direction and paper size', (tester) async {
     Future<void> choose(String label) async {
-      await tester.tap(find.byKey(DocumentToolbar.layoutKey));
+      final button = find.byKey(DocumentToolbar.layoutKey);
+      await tester.tap(
+        button.evaluate().isNotEmpty
+            ? button
+            : find.byKey(DocumentToolbar.moreKey),
+      );
       await pumpUntil(tester, find.text(label));
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.text(label));
+      final entry = find
+          .ancestor(
+            of: find.text(label).last,
+            matching: find.byWidgetPredicate((w) => w is PopupMenuEntry),
+          )
+          .first;
+      await tester.ensureVisible(entry);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(entry);
       await tester.pump(const Duration(milliseconds: 600));
     }
 
@@ -332,7 +374,6 @@ void main() {
     await pumpUntil(tester, find.text('1 / 3'));
     await settleRoute(tester);
     await choose('Scroll horizontally');
-    expect(find.byIcon(Icons.view_week_outlined), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('next-page')));
     await pumpUntil(tester, find.text('2 / 3'));
     await choose('Scroll vertically');
@@ -349,6 +390,7 @@ void main() {
     expect(indicator(tester), '1 / 2');
     await choose('Scroll vertically');
     await pumpUntil(tester, find.byType(ListView));
+    expect(find.byType(PopupMenuItem<VoidCallback>), findsNothing);
     expect(find.text('Budget'), findsOneWidget);
   });
 }

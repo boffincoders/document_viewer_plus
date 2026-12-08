@@ -3,6 +3,15 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- On narrow screens the toolbar keeps the page indicator and moves the
+  buttons that do not fit into a "More" menu (`DocumentToolbar.moreKey`).
+  Search and zoom stay on the bar longest.
+- PDF: the page indicator now shows the right page when several pages fit
+  on screen. At the end of the document it shows the last page; before, a
+  wide horizontal view could stay on page 1.
+
 ## 0.4.0
 
 - `DocumentViewer.minZoom` and `maxZoom` limit how far the user can zoom out

@@ -140,7 +140,9 @@ can build your own controls on `DocumentController`. To place the toolbar
 somewhere else, build `DocumentToolbar(controller: controller)` yourself.
 The toolbar uses Material widgets and works in apps built with
 `package:flutter/material.dart` or `package:material_ui`; its labels are in
-English.
+English. When the screen is too narrow for every button, the page indicator
+stays and the buttons that do not fit move into a "More" menu
+(`DocumentToolbar.moreKey`); search and zoom stay on the bar longest.
 
 ### Page navigation and zoom
 
