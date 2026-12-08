@@ -51,8 +51,8 @@ dependencies:
     sdk: flutter
   path_provider: ^2.1.6
   crypto: ^3.0.8
-  material_ui: ^1.12.0
-  pdfrx: ^3.2.0
+  material_ui: ^1.13.0
+  pdfrx: ^3.5.0
   web: ^1.1.2
   webview_flutter: ^4.14.1
   url_launcher: ^6.3.3
