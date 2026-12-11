@@ -50,6 +50,13 @@ void main() {
       maxZoom: max,
     );
 
+    test('canvas color follows the theme unless the app sets one', () {
+      expect(pdfCanvasColor(null, darkMode: false), pdfViewerBackground);
+      expect(pdfCanvasColor(null, darkMode: true), pdfDarkViewerBackground);
+      const custom = ui.Color(0xFF112233);
+      expect(pdfCanvasColor(custom, darkMode: true), custom);
+    });
+
     test('keep pdfrx defaults when the app sets none', () {
       expect(pdfSizeDelegate(binding()), isNull);
     });

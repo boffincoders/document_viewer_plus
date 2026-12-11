@@ -9,6 +9,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
 import '../../models/document_info.dart';
+import '../../models/document_outline.dart';
 import '../../models/document_overlay.dart';
 import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
@@ -31,6 +32,16 @@ const int _white = 0xFFFFFFFF;
 
 /// The PDF viewer's background when the app sets none: pdfrx's own grey.
 const Color pdfViewerBackground = Color(0xFF9E9E9E);
+
+/// The PDF viewer's background in a dark theme when the app sets none.
+const Color pdfDarkViewerBackground = Color(0xFF212121);
+
+/// The color behind PDF pages.
+///
+/// An explicit [background] wins. Otherwise a dark theme uses
+/// [pdfDarkViewerBackground] and a light theme uses [pdfViewerBackground].
+Color pdfCanvasColor(Color? background, {required bool darkMode}) =>
+    background ?? (darkMode ? pdfDarkViewerBackground : pdfViewerBackground);
 
 /// Renders PDF documents with pdfrx (PDFium).
 class PdfRendererAdapter implements RendererAdapter {
@@ -114,6 +125,29 @@ DocumentException mapPdfOpenError(Object error, {required bool passwordGiven}) {
   );
 }
 
+/// Maps pdfrx outline nodes to [DocumentOutlineEntry] values.
+///
+/// [PdfDest.pageNumber] is one-based. A missing destination, or a page
+/// number outside `1..pageCount`, becomes a null page index.
+List<DocumentOutlineEntry> outlineFromPdfNodes(
+  List<PdfOutlineNode> nodes,
+  int pageCount,
+) => [
+  for (final node in nodes)
+    DocumentOutlineEntry(
+      title: node.title,
+      pageIndex: _outlinePageIndex(node.dest?.pageNumber, pageCount),
+      children: outlineFromPdfNodes(node.children, pageCount),
+    ),
+];
+
+int? _outlinePageIndex(int? pageNumber, int pageCount) {
+  if (pageNumber == null || pageNumber < 1 || pageNumber > pageCount) {
+    return null;
+  }
+  return pageNumber - 1;
+}
+
 /// An open pdfrx document.
 class PdfOpenedDocument implements OpenedDocument {
   /// Wraps [document].
@@ -132,6 +166,15 @@ class PdfOpenedDocument implements OpenedDocument {
   final DocumentInfo info;
 
   bool _disposed = false;
+
+  @override
+  Future<List<DocumentOutlineEntry>> loadOutline() async {
+    if (_disposed) {
+      return const [];
+    }
+    final nodes = await document.loadOutline();
+    return outlineFromPdfNodes(nodes, document.pages.length);
+  }
 
   @override
   Future<Uint8List> renderThumbnail({
@@ -546,10 +589,18 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
         : _pageOverlays;
     return PdfViewer(
       _ref,
+      // pdfrx compares text-selection params without the enabled flag, so
+      // the key is what recreates the viewer when selection is toggled.
+      key: ValueKey<bool>(widget.binding.enableTextSelection),
       controller: _controller,
       initialPageNumber: widget.binding.initialPageIndex + 1,
       params: PdfViewerParams(
-        backgroundColor: background ?? pdfViewerBackground,
+        backgroundColor: pdfCanvasColor(
+          background,
+          darkMode: widget.binding.darkMode,
+        ),
+        // pdfrx 3.6 keeps embedded images and inverts text and graphics.
+        darkMode: widget.binding.darkMode,
         layoutStrategy: SequentialPagesLayout(
           scrollDirection: widget.binding.scrollDirection,
         ),
@@ -560,6 +611,9 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
         pagePaintCallbacks: _paintCallbacks,
         pageOverlaysBuilder: overlays,
         linkHandlerParams: _linkHandler,
+        textSelectionParams: PdfTextSelectionParams(
+          enabled: widget.binding.enableTextSelection,
+        ),
       ),
     );
   }

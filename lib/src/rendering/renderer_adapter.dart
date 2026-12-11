@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../models/document_format.dart';
 import '../models/document_info.dart';
+import '../models/document_outline.dart';
 import '../models/document_overlay.dart';
 import '../models/document_page_size.dart';
 import '../models/document_text.dart';
@@ -53,6 +54,11 @@ abstract class OpenedDocument {
 
   /// Builds the interactive viewer for this document.
   Widget buildViewer(ViewerBinding binding);
+
+  /// The document outline. PDF bookmarks become entries with a zero-based
+  /// page. Formats without an outline, and documents that have none, return
+  /// an empty list.
+  Future<List<DocumentOutlineEntry>> loadOutline() async => const [];
 
   /// This document laid out on pages of [pageSize], or with the format's
   /// own layout when [pageSize] is null. Formats without such a layout
@@ -105,6 +111,8 @@ class ViewerBinding {
     this.minZoom,
     this.maxZoom,
     this.scrollDirection = Axis.vertical,
+    this.enableTextSelection = true,
+    this.darkMode = false,
   });
 
   /// The default color of search matches: translucent yellow.
@@ -152,6 +160,15 @@ class ViewerBinding {
 
   /// The direction pages follow each other in.
   final Axis scrollDirection;
+
+  /// Whether the user can select and copy text. PDF uses this; other
+  /// formats have no selectable text layout yet, so they ignore it.
+  final bool enableTextSelection;
+
+  /// Whether a PDF renders in dark mode. The viewer sets this from the
+  /// surrounding theme. Other formats ignore it. Embedded images stay as
+  /// they are; text and graphics invert.
+  final bool darkMode;
 
   /// [zoom] limited to [minZoom] and [maxZoom], or to [defaultMin] and
   /// [defaultMax] where those are not set.

@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
+import '../exchange/document_file.dart';
 import '../models/document_exception.dart';
 import '../models/document_info.dart';
+import '../models/document_outline.dart';
 import '../models/document_overlay.dart';
 import '../models/document_page_size.dart';
 import '../models/document_source.dart';
@@ -82,6 +85,7 @@ class DocumentController extends ChangeNotifier {
   bool _isSearching = false;
   CancellationToken? _searching;
   int _searchGeneration = 0;
+  List<DocumentOutlineEntry> _outline = const [];
 
   /// The current loading state.
   DocumentLoadState get state => _state;
@@ -91,6 +95,20 @@ class DocumentController extends ChangeNotifier {
 
   /// Facts about the open document, or `null` before it is ready.
   DocumentInfo? get info => _info;
+
+  /// The outline of the open document.
+  ///
+  /// Empty until the document is ready, and still empty for a document
+  /// that has no outline (including every format other than PDF). The list
+  /// arrives after the document is ready; listen to the controller to hear
+  /// about it.
+  ///
+  /// ```dart
+  /// for (final entry in controller.outline) {
+  ///   await controller.goToOutline(entry);
+  /// }
+  /// ```
+  List<DocumentOutlineEntry> get outline => _outline;
 
   /// Why loading failed, when [state] is [DocumentLoadState.error].
   DocumentException? get error => _error;
@@ -406,6 +424,22 @@ class DocumentController extends ChangeNotifier {
     await delegate.goToPage(pageIndex);
   }
 
+  /// Scrolls to the page of [entry].
+  ///
+  /// Does nothing when [DocumentOutlineEntry.pageIndex] is null. Throws the
+  /// same errors as [goToPage] when the page is outside the open document.
+  ///
+  /// ```dart
+  /// await controller.goToOutline(controller.outline.first);
+  /// ```
+  Future<void> goToOutline(DocumentOutlineEntry entry) async {
+    final pageIndex = entry.pageIndex;
+    if (pageIndex == null) {
+      return;
+    }
+    await goToPage(pageIndex);
+  }
+
   /// Moves to the next page, if there is one.
   Future<void> nextPage() async {
     if (hasNextPage) {
@@ -513,6 +547,10 @@ class DocumentController extends ChangeNotifier {
       if (count != null && _pageIndex >= count) {
         _pageIndex = count - 1;
       }
+      final shown = _opened;
+      if (shown != null) {
+        unawaited(_loadOutline(generation, shown));
+      }
     } on DocumentException catch (error) {
       if (_disposed || generation != _generation) {
         return;
@@ -527,7 +565,28 @@ class DocumentController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Loads the outline after the document is ready, so opening is not held
+  /// up by it. A later document, or a closed one, drops the result.
+  Future<void> _loadOutline(int generation, OpenedDocument opened) async {
+    try {
+      final outline = await opened.loadOutline();
+      if (_disposed ||
+          generation != _generation ||
+          !identical(_opened, opened)) {
+        return;
+      }
+      if (outline.isEmpty) {
+        return;
+      }
+      _outline = outline;
+      notifyListeners();
+    } on Object {
+      // An outline is optional. A failure leaves the list empty.
+    }
+  }
+
   void _closeDocument() {
+    _outline = const [];
     final opened = _opened;
     if (opened == null) {
       return;
@@ -689,6 +748,23 @@ void controllerRelease(DocumentController controller, {Object? owner}) {
 OpenedDocument? controllerDocument(DocumentController controller) =>
     controller._opened;
 
+/// The source [controller] last loaded, or `null`.
+DocumentSource? controllerSource(DocumentController controller) =>
+    controller._source;
+
+/// The original bytes of the document open in [controller], or `null` when
+/// nothing is open. Reads the source again; does not log the contents.
+Future<Uint8List?> controllerDocumentBytes(
+  DocumentController controller,
+) async {
+  final source = controller._source;
+  final engine = controller._engine;
+  if (source == null || engine == null) {
+    return null;
+  }
+  return readDocumentBytes(source, engine);
+}
+
 /// Creates the binding a viewer uses to report to [controller].
 ViewerBinding controllerBinding(
   DocumentController controller, {
@@ -699,6 +775,8 @@ ViewerBinding controllerBinding(
   void Function(Uri uri)? onLinkTap,
   double? minZoom,
   double? maxZoom,
+  bool enableTextSelection = true,
+  bool darkMode = false,
 }) => ViewerBinding(
   scrollDirection: controller.scrollDirection,
   initialPageIndex: controller._pageIndex,
@@ -716,4 +794,6 @@ ViewerBinding controllerBinding(
   onLinkTap: onLinkTap,
   minZoom: minZoom,
   maxZoom: maxZoom,
+  enableTextSelection: enableTextSelection,
+  darkMode: darkMode,
 );

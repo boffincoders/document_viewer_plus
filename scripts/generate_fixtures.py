@@ -20,6 +20,8 @@ Writes to test/fixtures/ and example/assets/documents/:
                  tall row, text running into empty cells, wrapped text, a
                  number too wide for its column, top alignment
   encrypted.xlsx an OLE package with EncryptedPackage, named like a workbook
+  outline.pdf    three pages and a two-level outline, plus one entry with
+                 no destination (not shown in the example gallery)
   encrypted.pdf  sample.pdf encrypted with the user password "secret"
                  (needs qpdf; kept when it exists, since qpdf output varies;
                  delete it to regenerate)
@@ -140,13 +142,65 @@ def build_text_pdf(pages, size=LETTER):
     return build_pdf(pdf_pages)
 
 
-def build_pdf(pages):
-    """pages: list of (label, (w, h), color, rotate)."""
+def _pdf_literal(text):
+    escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    return f"({escaped})"
+
+
+def _visible_outline(nodes):
+    total = 0
+    for _, _, children in nodes:
+        total += 1 + (_visible_outline(children) if children else 0)
+    return total
+
+
+def _write_outline(add, set_body, outline, page_ids):
+    """outline: list of (title, page index or None, children)."""
+    outlines_id = add(b"<< /Type /Outlines >>")
+
+    def write_level(nodes, parent_id):
+        item_ids = [add(b"<< >>") for _ in nodes]
+        for index, (title, page_index, children) in enumerate(nodes):
+            child_ids = write_level(children, item_ids[index]) if children else []
+            parts = [f"/Title {_pdf_literal(title)}", f"/Parent {parent_id} 0 R"]
+            if page_index is not None:
+                parts.append(f"/Dest [{page_ids[page_index]} 0 R /Fit]")
+            if child_ids:
+                parts.append(f"/First {child_ids[0]} 0 R")
+                parts.append(f"/Last {child_ids[-1]} 0 R")
+                parts.append(f"/Count {_visible_outline(children)}")
+            if index > 0:
+                parts.append(f"/Prev {item_ids[index - 1]} 0 R")
+            if index + 1 < len(item_ids):
+                parts.append(f"/Next {item_ids[index + 1]} 0 R")
+            set_body(item_ids[index], ("<< " + " ".join(parts) + " >>").encode("latin-1"))
+        return item_ids
+
+    top = write_level(outline, outlines_id)
+    set_body(
+        outlines_id,
+        (
+            f"<< /Type /Outlines /First {top[0]} 0 R /Last {top[-1]} 0 R "
+            f"/Count {_visible_outline(outline)} >>"
+        ).encode("latin-1"),
+    )
+    return outlines_id
+
+
+def build_pdf(pages, outline=None):
+    """pages: list of (label, (w, h), color, rotate).
+
+    outline, when set, is a list of (title, zero-based page or None, children)
+    written after the page tree and linked from the catalog.
+    """
     objects = []
 
     def add(body):
         objects.append(body)
         return len(objects)
+
+    def set_body(number, body):
+        objects[number - 1] = body
 
     font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     pages_id = len(objects) + 2 * len(pages) + 1  # written after the pages
@@ -172,7 +226,13 @@ def build_pdf(pages):
         f"<< /Type /Pages /Kids [{kid_refs}] /Count {len(kids)} >>".encode("latin-1")
     )
     assert actual_pages == pages_id, (actual_pages, pages_id)
-    catalog = add(f"<< /Type /Catalog /Pages {pages_id} 0 R >>".encode("latin-1"))
+    outlines_id = (
+        _write_outline(add, set_body, outline, kids) if outline else None
+    )
+    outlines_entry = f" /Outlines {outlines_id} 0 R" if outlines_id else ""
+    catalog = add(
+        f"<< /Type /Catalog /Pages {pages_id} 0 R{outlines_entry} >>".encode("latin-1")
+    )
 
     out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
     offsets = []
@@ -723,6 +783,18 @@ def main():
     doc = build_doc()
     formats_xlsx = build_formats_xlsx()
     encrypted_xlsx = compound_file([("EncryptedPackage", b"\x00")])
+    outline_pdf = build_pdf(
+        [
+            ("Start", LETTER, COLORS[0], 0),
+            ("Middle", LETTER, COLORS[1], 0),
+            ("Detail", LETTER, COLORS[2], 0),
+        ],
+        outline=[
+            ("Start", 0, []),
+            ("Middle", 1, [("Detail", 2, [])]),
+            ("Loose", None, []),
+        ],
+    )
 
     for directory in OUTPUTS:
         directory.mkdir(parents=True, exist_ok=True)
@@ -736,6 +808,7 @@ def main():
         (directory / "sample.doc").write_bytes(doc)
         (directory / "encrypted.xlsx").write_bytes(encrypted_xlsx)
         (directory / "formats.xlsx").write_bytes(formats_xlsx)
+        (directory / "outline.pdf").write_bytes(outline_pdf)
         encrypted = directory / "encrypted.pdf"
         # qpdf uses a random salt, so keep an existing file to avoid churn.
         if encrypted.exists():

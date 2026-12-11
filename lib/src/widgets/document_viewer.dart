@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../controllers/document_controller.dart';
 import '../models/document_exception.dart';
@@ -37,9 +37,15 @@ typedef DocumentOverlayBuilder = Widget Function(
 /// );
 /// ```
 ///
-/// PDF and DOCX are supported. Other formats show the error state with
-/// [DocumentErrorCode.unsupportedFormat]. Pass a [DocumentController] to
-/// observe loading and page changes or to navigate and zoom from code.
+/// PDF, Word (DOCX and DOC), PowerPoint and Excel are supported. Other
+/// formats show the error state with [DocumentErrorCode.unsupportedFormat].
+/// On a PDF, text can be selected and copied when [enableTextSelection] is
+/// true (the default). Search highlights stay separate from that selection.
+/// A dark theme renders that PDF in dark mode, unless [darkMode] says
+/// otherwise: text and graphics invert and embedded images stay as they are. Screen readers name each PDF page
+/// through `PdfrxLocalizations`.
+/// Pass a [DocumentController] to observe loading and page changes or to
+/// navigate and zoom from code.
 class DocumentViewer extends StatefulWidget {
   /// Displays the document from [source].
   const DocumentViewer({
@@ -63,6 +69,8 @@ class DocumentViewer extends StatefulWidget {
     this.maxZoom,
     this.scrollDirection,
     this.pageSize,
+    this.enableTextSelection = true,
+    this.darkMode,
   }) : assert(initialPageIndex >= 0, 'initialPageIndex cannot be negative'),
        assert(minZoom == null || minZoom > 0, 'minZoom must be positive'),
        assert(maxZoom == null || maxZoom > 0, 'maxZoom must be positive'),
@@ -93,6 +101,8 @@ class DocumentViewer extends StatefulWidget {
     double? maxZoom,
     Axis? scrollDirection,
     DocumentPageSize? pageSize,
+    bool enableTextSelection = true,
+    bool? darkMode,
   }) : this(
          key: key,
          source: DocumentSource.file(path),
@@ -114,6 +124,8 @@ class DocumentViewer extends StatefulWidget {
          maxZoom: maxZoom,
          scrollDirection: scrollDirection,
          pageSize: pageSize,
+         enableTextSelection: enableTextSelection,
+         darkMode: darkMode,
        );
 
   /// Displays a document held in memory. [name] helps format detection.
@@ -139,6 +151,8 @@ class DocumentViewer extends StatefulWidget {
     double? maxZoom,
     Axis? scrollDirection,
     DocumentPageSize? pageSize,
+    bool enableTextSelection = true,
+    bool? darkMode,
   }) : this(
          key: key,
          source: DocumentSource.bytes(bytes, name: name),
@@ -160,6 +174,8 @@ class DocumentViewer extends StatefulWidget {
          maxZoom: maxZoom,
          scrollDirection: scrollDirection,
          pageSize: pageSize,
+         enableTextSelection: enableTextSelection,
+         darkMode: darkMode,
        );
 
   /// Downloads and displays the document at [uri].
@@ -185,6 +201,8 @@ class DocumentViewer extends StatefulWidget {
     double? maxZoom,
     Axis? scrollDirection,
     DocumentPageSize? pageSize,
+    bool enableTextSelection = true,
+    bool? darkMode,
   }) : this(
          key: key,
          source: DocumentSource.network(uri, headers: headers),
@@ -206,6 +224,8 @@ class DocumentViewer extends StatefulWidget {
          maxZoom: maxZoom,
          scrollDirection: scrollDirection,
          pageSize: pageSize,
+         enableTextSelection: enableTextSelection,
+         darkMode: darkMode,
        );
 
   /// Where the document comes from. Changing it loads the new document.
@@ -334,6 +354,30 @@ class DocumentViewer extends StatefulWidget {
   /// ```
   final DocumentPageSize? pageSize;
 
+  /// Whether PDF text can be selected and copied.
+  ///
+  /// The default is true. The PDF viewer keeps its own copy menu. Search
+  /// highlights are painted separately and are not part of the selection.
+  /// Word, PowerPoint and Excel have no selectable text layout yet, so
+  /// this flag does not change them.
+  ///
+  /// ```dart
+  /// DocumentViewer.file(path: path, enableTextSelection: false)
+  /// ```
+  final bool enableTextSelection;
+
+  /// Whether a PDF renders in dark mode.
+  ///
+  /// Null, the default, follows the surrounding theme: a dark theme inverts
+  /// the PDF's text and graphics and keeps embedded images as they are.
+  /// Pass false to always show the PDF's own colors, or true to always
+  /// render it dark. Word, PowerPoint and Excel ignore this.
+  ///
+  /// ```dart
+  /// DocumentViewer.file(path: path, darkMode: false)
+  /// ```
+  final bool? darkMode;
+
   @override
   State<DocumentViewer> createState() => _DocumentViewerState();
 }
@@ -353,6 +397,11 @@ class _DocumentViewerState extends State<DocumentViewer> {
   double? _bindingMinZoom;
   double? _bindingMaxZoom;
   Axis _bindingDirection = Axis.vertical;
+  bool _bindingTextSelection = true;
+  bool _bindingDarkMode = false;
+
+  bool _darkMode(BuildContext context) =>
+      widget.darkMode ?? Theme.brightnessOf(context) == Brightness.dark;
 
   DocumentController get _controller =>
       widget.controller ?? (_ownController ??= DocumentController());
@@ -498,7 +547,9 @@ class _DocumentViewerState extends State<DocumentViewer> {
         _bindingLinks == widget.enableLinks &&
         _bindingMinZoom == widget.minZoom &&
         _bindingMaxZoom == widget.maxZoom &&
-        _bindingDirection == controller.scrollDirection) {
+        _bindingDirection == controller.scrollDirection &&
+        _bindingTextSelection == widget.enableTextSelection &&
+        _bindingDarkMode == _darkMode(context)) {
       return current;
     }
     _bindingDocument = document;
@@ -510,6 +561,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
     _bindingMinZoom = widget.minZoom;
     _bindingMaxZoom = widget.maxZoom;
     _bindingDirection = controller.scrollDirection;
+    _bindingTextSelection = widget.enableTextSelection;
+    _bindingDarkMode = _darkMode(context);
     return _binding = controllerBinding(
       controller,
       backgroundColor: widget.backgroundColor,
@@ -519,6 +572,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
       onLinkTap: _bindingLinks ? _openLink : null,
       minZoom: widget.minZoom,
       maxZoom: widget.maxZoom,
+      enableTextSelection: widget.enableTextSelection,
+      darkMode: _bindingDarkMode,
     );
   }
 

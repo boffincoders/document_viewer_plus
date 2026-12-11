@@ -60,10 +60,19 @@ class FakeAdapter implements RendererAdapter {
     this.openError,
     this.renderGate,
     this.pageTexts,
+    this.outline = const [],
+    this.openedFormat = DocumentFormat.pdf,
   });
 
   /// The text of each page; defaults to `Page N text.` per page.
   List<String>? pageTexts;
+
+  /// Returned by [FakeDocument.loadOutline].
+  final List<DocumentOutlineEntry> outline;
+
+  /// The format reported by an opened document. The adapter itself stays
+  /// a PDF adapter so PDF bytes still reach it.
+  final DocumentFormat openedFormat;
 
   /// Thrown by text extraction and search when set.
   DocumentException? textError;
@@ -119,10 +128,13 @@ class FakeDocument implements OpenedDocument {
 
   @override
   DocumentInfo get info => DocumentInfo(
-    format: DocumentFormat.pdf,
+    format: adapter.openedFormat,
     pageCount: adapter.capabilities.pagination ? adapter.pageCount : null,
     capabilities: adapter.capabilities,
   );
+
+  @override
+  Future<List<DocumentOutlineEntry>> loadOutline() async => adapter.outline;
 
   @override
   Future<Uint8List> renderThumbnail({

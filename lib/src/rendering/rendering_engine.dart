@@ -8,6 +8,7 @@ import '../cache/thumbnail_store.dart';
 import '../models/document_exception.dart';
 import '../models/document_format.dart';
 import '../models/document_info.dart';
+import '../models/document_outline.dart';
 import '../models/document_renderer_config.dart';
 import '../models/document_source.dart';
 import '../models/document_text.dart';
@@ -123,6 +124,23 @@ class RenderingEngine {
       throw cancelledException;
     }
     return opened;
+  }
+
+  /// Opens [source], reads its outline and closes it.
+  ///
+  /// PDF bookmarks are returned with zero-based pages. Every other format,
+  /// and a PDF without bookmarks, returns an empty list. This does not
+  /// require a text layer.
+  Future<List<DocumentOutlineEntry>> outline(
+    DocumentSource source, {
+    String? password,
+  }) async {
+    final opened = await open(source, password: password);
+    try {
+      return await opened.loadOutline();
+    } finally {
+      await opened.dispose();
+    }
   }
 
   /// Opens [source], reads its [DocumentInfo] and closes it.

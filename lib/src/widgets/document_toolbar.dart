@@ -3,9 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../controllers/document_controller.dart';
+import '../exchange/document_file.dart';
 import '../models/document_exception.dart';
+import '../models/document_outline.dart';
 import '../models/document_page_size.dart';
 import '../summary/document_summarizer.dart';
 import 'default_states.dart';
@@ -165,6 +169,9 @@ class DocumentToolbarOptions {
     this.style = const DocumentToolbarStyle(),
     this.showLayout = true,
     this.pageSizes = DocumentPageSize.common,
+    this.showOutline = true,
+    this.showShare = true,
+    this.showPrint = true,
   }) : assert(summarySentences > 0, 'summarySentences must be positive');
 
   /// The name shown at the start of the toolbar, such as the file name.
@@ -208,6 +215,18 @@ class DocumentToolbarOptions {
   /// to offer none.
   final List<DocumentPageSize> pageSizes;
 
+  /// Whether to show the outline button. It opens the document outline and
+  /// jumps to the chosen entry. The button is disabled when the outline is
+  /// empty, which is every format other than a PDF that has bookmarks.
+  final bool showOutline;
+
+  /// Whether to show the share button. It shares the original file.
+  final bool showShare;
+
+  /// Whether to show the print button. Printing is available for PDF; the
+  /// button is disabled for other formats. Sharing still works for them.
+  final bool showPrint;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentToolbarOptions &&
@@ -221,6 +240,9 @@ class DocumentToolbarOptions {
       other.summarizer == summarizer &&
       other.style == style &&
       other.showLayout == showLayout &&
+      other.showOutline == showOutline &&
+      other.showShare == showShare &&
+      other.showPrint == showPrint &&
       listEquals(other.pageSizes, pageSizes) &&
       _sameActions(other.actions);
 
@@ -249,6 +271,9 @@ class DocumentToolbarOptions {
     Object.hashAll(actions),
     style,
     showLayout,
+    showOutline,
+    showShare,
+    showPrint,
     Object.hashAll(pageSizes),
   );
 }
@@ -318,6 +343,20 @@ class DocumentToolbar extends StatefulWidget {
   /// The key of the page indicator text.
   static const Key pageIndicatorKey = ValueKey('document_viewer_plus.page');
 
+  /// The key of the outline button.
+  static const Key outlineButtonKey = ValueKey('document_viewer_plus.outline');
+
+  /// The key of the share button.
+  static const Key shareButtonKey = ValueKey('document_viewer_plus.share');
+
+  /// The key of the print button.
+  static const Key printButtonKey = ValueKey('document_viewer_plus.print');
+
+  /// The key of the outline entry at [path], such as `0` or `1.0` for a
+  /// nested entry.
+  static Key outlineEntryKey(String path) =>
+      ValueKey('document_viewer_plus.outline.$path');
+
   /// The key of the summary sentence at [index].
   static Key summarySentenceKey(int index) =>
       ValueKey('document_viewer_plus.sentence.$index');
@@ -382,9 +421,16 @@ Widget _materialScope(BuildContext context, Widget child) {
   );
 }
 
+/// Shown when sharing fails. The failure itself is not logged.
+const String _shareFailed = 'The document could not be shared.';
+
+/// Shown when printing fails. The failure itself is not logged.
+const String _printFailed = 'The document could not be printed.';
+
 class _DocumentToolbarState extends State<DocumentToolbar> {
   final TextEditingController _query = TextEditingController();
   bool _searchOpen = false;
+  bool _sending = false;
 
   DocumentController get _controller => widget.controller;
 
@@ -405,6 +451,12 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
 
   bool get _hasText =>
       _controller.isReady && (_controller.info?.capabilities.text ?? false);
+
+  bool get _hasOutline => _controller.isReady && _controller.outline.isNotEmpty;
+
+  bool get _canPrint => _canShare && documentCanPrint(_controller.info?.format);
+
+  bool get _canShare => _controller.isReady && !_sending;
 
   void _toggleSearch() {
     setState(() => _searchOpen = !_searchOpen);
@@ -465,6 +517,90 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
     if (pageIndex != null && mounted && _controller.isReady) {
       await _controller.goToPage(pageIndex);
     }
+  }
+
+  Future<void> _showOutline() async {
+    final outline = _controller.outline;
+    if (outline.isEmpty || !mounted) {
+      return;
+    }
+    final entry = await showGeneralDialog<DocumentOutlineEntry>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close outline',
+      barrierColor: _barrierColor,
+      transitionDuration: _sheetTransition,
+      pageBuilder: (dialogContext, _, _) => _materialScope(
+        dialogContext,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: _OutlineSheet(entries: outline),
+        ),
+      ),
+      transitionBuilder: (context, animation, _, child) => SlideTransition(
+        position: Tween(
+          begin: const Offset(0, 1),
+          end: Offset.zero,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)).animate(animation),
+        child: child,
+      ),
+    );
+    if (entry != null && mounted && _controller.isReady) {
+      await _controller.goToOutline(entry);
+    }
+  }
+
+  Future<void> _shareDocument() => _sendDocument(printDocument: false);
+
+  Future<void> _printDocument() => _sendDocument(printDocument: true);
+
+  /// Shares the original bytes, or prints them when [printDocument] is
+  /// true. Plugin failures become a short message; contents are not logged.
+  Future<void> _sendDocument({required bool printDocument}) async {
+    if (_sending || !_controller.isReady) {
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      final bytes = await controllerDocumentBytes(_controller);
+      if (!mounted || bytes == null) {
+        return;
+      }
+      final format = _controller.info?.format;
+      final name = documentShareName(controllerSource(_controller), format);
+      if (printDocument) {
+        await Printing.layoutPdf(name: name, onLayout: (_) async => bytes);
+      } else {
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [
+              XFile.fromData(
+                bytes,
+                name: name,
+                mimeType: documentMimeType(format),
+              ),
+            ],
+            fileNameOverrides: [name],
+            title: name,
+            sharePositionOrigin: _shareOrigin(),
+          ),
+        );
+      }
+    } on Object {
+      _showMessage(printDocument ? _printFailed : _shareFailed);
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+      }
+    }
+  }
+
+  Rect? _shareOrigin() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) {
+      return null;
+    }
+    return box.localToGlobal(Offset.zero) & box.size;
   }
 
   @override
@@ -563,6 +699,57 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
             Icons.summarize_outlined,
             'Summary',
             _hasText ? () => unawaited(_showSummary()) : null,
+          ),
+        ],
+      ),
+    if (options.showOutline)
+      _Control(
+        rank: 7,
+        button: IconButton(
+          key: DocumentToolbar.outlineButtonKey,
+          tooltip: 'Outline',
+          icon: const Icon(Icons.account_tree_outlined),
+          onPressed: _hasOutline ? () => unawaited(_showOutline()) : null,
+        ),
+        entries: [
+          _moreItem(
+            Icons.account_tree_outlined,
+            'Outline',
+            _hasOutline ? () => unawaited(_showOutline()) : null,
+          ),
+        ],
+      ),
+    if (options.showShare)
+      _Control(
+        rank: 8,
+        button: IconButton(
+          key: DocumentToolbar.shareButtonKey,
+          tooltip: 'Share',
+          icon: const Icon(Icons.ios_share),
+          onPressed: _canShare ? () => unawaited(_shareDocument()) : null,
+        ),
+        entries: [
+          _moreItem(
+            Icons.ios_share,
+            'Share',
+            _canShare ? () => unawaited(_shareDocument()) : null,
+          ),
+        ],
+      ),
+    if (options.showPrint)
+      _Control(
+        rank: 9,
+        button: IconButton(
+          key: DocumentToolbar.printButtonKey,
+          tooltip: 'Print',
+          icon: const Icon(Icons.print_outlined),
+          onPressed: _canPrint ? () => unawaited(_printDocument()) : null,
+        ),
+        entries: [
+          _moreItem(
+            Icons.print_outlined,
+            'Print',
+            _canPrint ? () => unawaited(_printDocument()) : null,
           ),
         ],
       ),
@@ -919,6 +1106,70 @@ class _SearchRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How far each nested outline level is indented.
+const double _outlineIndent = 16;
+
+class _OutlineSheet extends StatelessWidget {
+  const _OutlineSheet({required this.entries});
+
+  final List<DocumentOutlineEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(_sheetRadius)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: _summaryMaxWidth,
+            maxHeight: MediaQuery.sizeOf(context).height * _summaryHeightFactor,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+            children: [
+              Text('Outline', style: theme.textTheme.titleLarge),
+              ..._outlineTiles(context, entries, '', 0),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+List<Widget> _outlineTiles(
+  BuildContext context,
+  List<DocumentOutlineEntry> entries,
+  String prefix,
+  int depth,
+) {
+  final tiles = <Widget>[];
+  for (var i = 0; i < entries.length; i++) {
+    final entry = entries[i];
+    final path = prefix.isEmpty ? '$i' : '$prefix.$i';
+    final page = entry.pageIndex;
+    tiles.add(
+      ListTile(
+        key: DocumentToolbar.outlineEntryKey(path),
+        contentPadding: EdgeInsets.only(left: depth * _outlineIndent),
+        title: Text(entry.title),
+        subtitle: page == null ? null : Text('Page ${page + 1}'),
+        enabled: page != null,
+        onTap: page == null ? null : () => Navigator.pop(context, entry),
+      ),
+    );
+    tiles.addAll(_outlineTiles(context, entry.children, path, depth + 1));
+  }
+  return tiles;
 }
 
 /// Shows a summary; tapping a sentence closes the sheet with its page.

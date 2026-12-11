@@ -15,12 +15,15 @@
 /// ```
 library;
 
+export 'package:pdfrx/pdfrx.dart' show PdfrxLocalizations;
+
 export 'src/controllers/document_controller.dart'
     show DocumentController, DocumentLoadState;
 export 'src/models/document_exception.dart'
     show DocumentErrorCode, DocumentException;
 export 'src/models/document_format.dart' show DocumentFormat;
 export 'src/models/document_info.dart' show DocumentCapabilities, DocumentInfo;
+export 'src/models/document_outline.dart' show DocumentOutlineEntry;
 export 'src/models/document_overlay.dart'
     show DocumentPageOverlay, DocumentPageOverlayBuilder;
 export 'src/models/document_page_size.dart' show DocumentPageSize;

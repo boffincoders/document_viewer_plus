@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/rendering/rendering_engine.dart';
 import 'package:flutter/material.dart' as classic;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -251,8 +254,8 @@ void main() {
         title: 'Annual report.pdf',
         actions: [
           DocumentToolbarAction(
-            icon: Icons.ios_share,
-            tooltip: 'Share',
+            icon: Icons.send,
+            tooltip: 'Send',
             onPressed: () => shared++,
           ),
         ],
@@ -265,7 +268,7 @@ void main() {
     expect(find.byKey(DocumentToolbar.moreKey), findsOneWidget);
     expect(find.byKey(DocumentToolbar.summaryButtonKey), findsNothing);
     expect(find.byKey(DocumentToolbar.layoutKey), findsNothing);
-    expect(find.byTooltip('Share'), findsNothing);
+    expect(find.byTooltip('Send'), findsNothing);
     final title = tester.getSize(find.text('Annual report.pdf'));
     expect(title.width, greaterThan(0));
 
@@ -273,7 +276,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Summary'), findsOneWidget);
     expect(find.text('Scroll vertically'), findsOneWidget);
-    await tester.tap(_menuEntry('Share'));
+    await tester.tap(_menuEntry('Send'));
     await tester.pumpAndSettle();
     expect(shared, 1);
 
@@ -333,19 +336,19 @@ void main() {
       DocumentToolbarOptions(
         actions: [
           DocumentToolbarAction(
-            icon: Icons.ios_share,
-            tooltip: 'Share',
+            icon: Icons.send,
+            tooltip: 'Send',
             onPressed: () => taps++,
           ),
-          const DocumentToolbarAction(icon: Icons.print, tooltip: 'Print'),
+          const DocumentToolbarAction(icon: Icons.flag, tooltip: 'Flag'),
         ],
       ),
     );
-    expect(find.byTooltip('Share'), findsOneWidget);
-    expect(find.byTooltip('Print'), findsOneWidget);
-    await tester.tap(find.byTooltip('Share'));
+    expect(find.byTooltip('Send'), findsOneWidget);
+    expect(find.byTooltip('Flag'), findsOneWidget);
+    await tester.tap(find.byTooltip('Send'));
     expect(taps, 1);
-    await tester.tap(find.byTooltip('Print'));
+    await tester.tap(find.byTooltip('Flag'));
     await tester.pump();
     expect(taps, 1);
   });
@@ -499,6 +502,141 @@ void main() {
           actions: [DocumentToolbarAction(icon: Icons.print, tooltip: 'Print')],
         ),
       ),
+    );
+    expect(
+      const DocumentToolbarOptions(showOutline: false, showPrint: false),
+      isNot(const DocumentToolbarOptions()),
+    );
+  });
+
+  testWidgets('share and print keep the document open', (tester) async {
+    await pump(tester, const DocumentToolbarOptions(title: 'Report.pdf'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(DocumentToolbar.shareButtonKey));
+    await tester.pump();
+    await tester.tap(find.byKey(DocumentToolbar.printButtonKey));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('1 / 3'), findsOneWidget);
+  });
+
+  testWidgets('share and print are disabled while a share is open', (
+    tester,
+  ) async {
+    // share_plus first asks path_provider for a folder to write the file
+    // to; holding that reply keeps the share open.
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final reply = Completer<Object?>();
+    var calls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) {
+      calls++;
+      return reply.future;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await pump(tester, const DocumentToolbarOptions(title: 'Report.pdf'));
+    await tester.pumpAndSettle();
+
+    IconButton button(Key key) => tester.widget<IconButton>(find.byKey(key));
+
+    await tester.tap(find.byKey(DocumentToolbar.shareButtonKey));
+    await tester.pump();
+    expect(calls, 1);
+    expect(button(DocumentToolbar.shareButtonKey).onPressed, isNull);
+    expect(button(DocumentToolbar.printButtonKey).onPressed, isNull);
+
+    reply.completeError(PlatformException(code: 'failed'));
+    await tester.pumpAndSettle();
+    expect(find.text('The document could not be shared.'), findsOneWidget);
+    expect(button(DocumentToolbar.shareButtonKey).onPressed, isNotNull);
+    expect(button(DocumentToolbar.printButtonKey).onPressed, isNotNull);
+  });
+
+  testWidgets('outline, share and print stay off the plugins until tapped', (
+    tester,
+  ) async {
+    await pump(tester, const DocumentToolbarOptions(title: 'Report.pdf'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(DocumentToolbar.outlineButtonKey))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(DocumentToolbar.shareButtonKey))
+          .onPressed,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(DocumentToolbar.printButtonKey))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('the outline sheet jumps to the chosen page', (tester) async {
+    adapter = FakeAdapter(
+      pageTexts: ['cat one', 'dog', 'cat two cat'],
+      outline: const [
+        DocumentOutlineEntry(title: 'Start', pageIndex: 0),
+        DocumentOutlineEntry(
+          title: 'Middle',
+          pageIndex: 1,
+          children: [DocumentOutlineEntry(title: 'Detail', pageIndex: 2)],
+        ),
+        DocumentOutlineEntry(title: 'Loose'),
+      ],
+    );
+    RenderingEngine.instance = testEngine(
+      adapters: [adapter],
+      config: const DocumentRendererConfig(diskCacheBytes: 0),
+    );
+    final controller = await pump(tester, const DocumentToolbarOptions());
+    await tester.pumpAndSettle();
+    expect(controller.outline, adapter.outline);
+    await tester.tap(find.byKey(DocumentToolbar.outlineButtonKey));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail'), findsOneWidget);
+    expect(find.text('Loose'), findsOneWidget);
+    await tester.tap(find.byKey(DocumentToolbar.outlineEntryKey('1.0')));
+    await tester.pumpAndSettle();
+    expect(controller.pageIndex, 2);
+    expect(find.text('Outline'), findsNothing);
+  });
+
+  testWidgets('print is disabled for a document that is not a PDF', (
+    tester,
+  ) async {
+    adapter = FakeAdapter(
+      pageTexts: ['cat one', 'dog', 'cat two cat'],
+      openedFormat: DocumentFormat.docx,
+    );
+    RenderingEngine.instance = testEngine(
+      adapters: [adapter],
+      config: const DocumentRendererConfig(diskCacheBytes: 0),
+    );
+    await pump(tester, const DocumentToolbarOptions());
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(DocumentToolbar.printButtonKey))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(DocumentToolbar.shareButtonKey))
+          .onPressed,
+      isNotNull,
     );
   });
 }

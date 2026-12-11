@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../models/document_format.dart';
 import '../models/document_info.dart';
+import '../models/document_outline.dart';
 import '../models/document_renderer_config.dart';
 import '../models/document_source.dart';
 import '../models/document_text.dart';
@@ -84,6 +85,23 @@ abstract final class DocumentRenderer {
     maxMatches: maxMatches,
     password: password,
   );
+
+  /// Opens [source] and returns its outline.
+  ///
+  /// PDF bookmarks have a title, a zero-based page and nested entries. A
+  /// PDF without bookmarks, and every other format, returns an empty list.
+  ///
+  /// ```dart
+  /// final outline = await DocumentRenderer.outline(source);
+  /// final first = outline.firstOrNull;
+  /// if (first?.pageIndex != null) {
+  ///   await controller.goToPage(first!.pageIndex!);
+  /// }
+  /// ```
+  static Future<List<DocumentOutlineEntry>> outline(
+    DocumentSource source, {
+    String? password,
+  }) => RenderingEngine.instance.outline(source, password: password);
 
   /// Opens [source] and returns an extractive summary: the [maxSentences]
   /// most representative sentences, in reading order, with their pages and

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
 import '../../models/document_info.dart';
+import '../../models/document_outline.dart';
 import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
 import '../../platform/platform.dart';
@@ -179,6 +180,9 @@ class XlsxOpenedDocument implements OpenedDocument {
       pageSize == this.pageSize
       ? this
       : XlsxOpenedDocument(source, pageSize: pageSize);
+
+  @override
+  Future<List<DocumentOutlineEntry>> loadOutline() async => const [];
 
   @override
   Widget buildViewer(ViewerBinding binding) => _XlsxView(

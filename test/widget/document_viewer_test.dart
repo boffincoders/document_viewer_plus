@@ -5,6 +5,7 @@ import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/rendering/rendering_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' as material_ui;
 
 import '../helpers.dart';
 
@@ -25,6 +26,70 @@ void main() {
     );
   });
   tearDown(() => RenderingEngine.instance = null);
+
+  testWidgets('a dark theme turns PDF dark mode on', (tester) async {
+    Future<void> pump(Widget app) async {
+      await tester.pumpWidget(app);
+      await tester.pump();
+    }
+
+    bool darkMode() =>
+        tester.widget<FakeViewer>(find.byType(FakeViewer)).binding.darkMode;
+
+    await pump(
+      material_ui.MaterialApp(
+        theme: material_ui.ThemeData(brightness: Brightness.dark),
+        home: material_ui.Scaffold(body: DocumentViewer.bytes(bytes: _pdf)),
+      ),
+    );
+    expect(darkMode(), isTrue);
+
+    await pump(_host(DocumentViewer.bytes(bytes: _pdf)));
+    expect(darkMode(), isFalse);
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await pump(_host(DocumentViewer.bytes(bytes: _pdf)));
+    expect(darkMode(), isTrue);
+  });
+
+  testWidgets('darkMode overrides the theme', (tester) async {
+    bool darkMode() =>
+        tester.widget<FakeViewer>(find.byType(FakeViewer)).binding.darkMode;
+
+    await tester.pumpWidget(
+      material_ui.MaterialApp(
+        theme: material_ui.ThemeData(brightness: Brightness.dark),
+        home: material_ui.Scaffold(
+          body: DocumentViewer.bytes(bytes: _pdf, darkMode: false),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(darkMode(), isFalse);
+
+    await tester.pumpWidget(
+      _host(DocumentViewer.bytes(bytes: _pdf, darkMode: true)),
+    );
+    await tester.pump();
+    expect(darkMode(), isTrue);
+  });
+
+  testWidgets('text selection is on unless the viewer turns it off', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(DocumentViewer.bytes(bytes: _pdf, enableTextSelection: false)),
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<FakeViewer>(find.byType(FakeViewer))
+          .binding
+          .enableTextSelection,
+      isFalse,
+    );
+  });
 
   testWidgets('shows loading, then the document', (tester) async {
     final controller = DocumentController();
