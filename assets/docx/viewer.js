@@ -8,6 +8,8 @@
 'use strict';
 (function () {
   var PAGE_GAP = 16;
+  // How fast ctrl+wheel (trackpad pinch) zooms, per wheel delta pixel.
+  var WHEEL_ZOOM_RATE = 0.01;
   var chunks = [];
   var pageWidth = 0;
   var pageHeight = 0;
@@ -247,6 +249,116 @@
       window.requestAnimationFrame(reportPage);
     }
   }, { passive: true });
+
+  // Pinch and trackpad zoom. The page's own zoom stays inside minZoom and
+  // maxZoom; fitting a narrow screen may still use a smaller scale. One
+  // finger keeps scrolling (touch-action on the page).
+  var pointers = {};
+  var pointerCount = 0;
+  var pinchDistance = 0;
+  var pinchZoom = 1;
+
+  function clampUserZoom(value) {
+    var low = minZoom > 0 ? minZoom : 0;
+    var high = maxZoom < low ? low : maxZoom;
+    if (value < low) { return low; }
+    if (value > high) { return high; }
+    return value;
+  }
+
+  // Where the widest page starts, in document pixels, at zoom z. Stacked
+  // pages are centered while they fit and start at the left edge once they
+  // are wider than the view; side by side, the row grows from the corner.
+  function pageLeft(z) {
+    if (horizontal) { return 0; }
+    return Math.max(0, (document.documentElement.clientWidth - pageWidth * z) / 2);
+  }
+
+  // Zooms to value and keeps the document point under (x, y), in viewport
+  // pixels, where it was, so pinching and ctrl+wheel zoom toward the
+  // fingers or the pointer rather than the top-left corner. Everything in
+  // the wrapper scales with zoom from the top of the document, so only the
+  // centering of narrow pages needs care; element rectangles are not read,
+  // because engines report them differently under CSS zoom.
+  function zoomAround(value, x, y) {
+    var before = zoom;
+    if (!before || !pageWidth) {
+      applyZoom(value);
+      return;
+    }
+    var px = (window.scrollX + x - pageLeft(before)) / before;
+    var py = (window.scrollY + y) / before;
+    applyZoom(value);
+    window.scrollTo(pageLeft(zoom) + px * zoom - x, py * zoom - y);
+  }
+
+  function pointerMiddle() {
+    var ids = Object.keys(pointers);
+    var a = pointers[ids[0]];
+    var b = pointers[ids[1]];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+
+  function pointerSpan() {
+    var ids = Object.keys(pointers);
+    if (ids.length < 2) { return 0; }
+    var a = pointers[ids[0]];
+    var b = pointers[ids[1]];
+    var dx = a.x - b.x;
+    var dy = a.y - b.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  document.addEventListener('pointerdown', function (event) {
+    if (event.pointerType === 'mouse') { return; }
+    pointers[event.pointerId] = { x: event.clientX, y: event.clientY };
+    pointerCount += 1;
+    if (pointerCount === 2) {
+      pinchDistance = pointerSpan();
+      pinchZoom = zoom;
+    }
+  });
+
+  document.addEventListener('pointermove', function (event) {
+    if (!pointers[event.pointerId]) { return; }
+    pointers[event.pointerId] = { x: event.clientX, y: event.clientY };
+    if (pointerCount < 2 || pinchDistance <= 0) { return; }
+    event.preventDefault();
+    fitted = false;
+    var middle = pointerMiddle();
+    zoomAround(
+      clampUserZoom(pinchZoom * pointerSpan() / pinchDistance),
+      middle.x,
+      middle.y
+    );
+  }, { passive: false });
+
+  function endPointer(event) {
+    if (!pointers[event.pointerId]) { return; }
+    delete pointers[event.pointerId];
+    pointerCount -= 1;
+    if (pointerCount < 2) { pinchDistance = 0; }
+  }
+
+  // With two fingers down the pinch moves the page itself; stop the
+  // browser from also scrolling it, or the zoom point drifts.
+  document.addEventListener('touchmove', function (event) {
+    if (event.touches.length > 1) { event.preventDefault(); }
+  }, { passive: false });
+
+  document.addEventListener('pointerup', endPointer);
+  document.addEventListener('pointercancel', endPointer);
+
+  document.addEventListener('wheel', function (event) {
+    if (!event.ctrlKey || !pageWidth) { return; }
+    event.preventDefault();
+    fitted = false;
+    zoomAround(
+      clampUserZoom(zoom * Math.exp(-event.deltaY * WHEEL_ZOOM_RATE)),
+      event.clientX,
+      event.clientY
+    );
+  }, { passive: false });
 
   window.addEventListener('resize', function () {
     if (fitted) { applyZoom(fitScale()); }
