@@ -3,6 +3,29 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- PDF text can be selected and copied. `DocumentViewer.enableTextSelection`
+  turns it off. Search highlights stay separate from the selection. Word,
+  PowerPoint and Excel are not selectable yet.
+- Outlines: `DocumentOutlineEntry`, `DocumentController.outline` and
+  `goToOutline`, and `DocumentRenderer.outline`. PDF bookmarks have a title,
+  a zero-based page and nested entries. The toolbar outline button jumps to
+  the chosen entry. A PDF without bookmarks, and every other format, has an
+  empty outline.
+- The toolbar can share the original file and, for PDF, print it.
+  `showOutline`, `showShare` and `showPrint` turn those buttons off. Both
+  buttons are disabled while the file is being prepared. On the web, a
+  browser that cannot share files downloads the file instead.
+- DOCX pinch zoom (and ctrl+wheel or trackpad pinch on the web), within
+  the same zoom limits as the buttons. The point between the fingers stays
+  in place while zooming.
+- Depends on `share_plus`, `printing`, and pdfrx 3.6.0. In a dark theme, a
+  PDF renders in dark mode and keeps embedded images;
+  `DocumentViewer.darkMode` turns that off (`false`) or on (`true`).
+  Screen readers announce each PDF page through `PdfrxLocalizations`
+  ("Page 1" in English). While a PDF lays its pages out, the visible page stays in place.
+
 ## 0.4.2
 
 - XLSX: numbers, dates, times, currencies and percentages are shown with the

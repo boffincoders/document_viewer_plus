@@ -59,8 +59,14 @@ schema: article
       <tr><td><code>enableLinks</code> / <code>onLinkTap</code></td><td><code>true</code> / browser</td><td>Links open in the browser, mail or phone app, or your handler. Only <code>http</code>, <code>https</code>, <code>mailto</code> and <code>tel</code>.</td></tr>
       <tr><td><code>loadingBuilder</code> / <code>errorBuilder</code></td><td>defaults</td><td>Custom states.</td></tr>
       <tr><td><code>semanticLabel</code></td><td>toolbar title</td><td>For screen readers, which also hear "Page x of y".</td></tr>
+      <tr><td><code>enableTextSelection</code></td><td><code>true</code></td><td>PDF text selection and copy. Other formats ignore it.</td></tr>
+      <tr><td><code>darkMode</code></td><td>follows the theme</td><td>PDF dark mode. <code>false</code> keeps the PDF's own colors in a dark theme. Other formats ignore it.</td></tr>
     </tbody>
   </table>
+  <p>In a dark theme, PDF text and graphics render dark and embedded images stay as they are.
+  Pass <code>darkMode: false</code> to keep the PDF's own colors.
+  Screen readers announce each PDF page through <code>PdfrxLocalizations</code> ("Page 1" in English).
+  Override <code>pageLabel</code> and add <code>PdfrxLocalizations.delegate</code> to translate it.</p>
 
   <h2 id="toolbar">Toolbar</h2>
   <p><code>DocumentToolbarOptions</code> configures the toolbar; every control is shown by default.</p>
@@ -77,6 +83,9 @@ schema: article
       <tr><td><code>showLayout</code></td><td><code>true</code></td><td>Layout menu: scroll direction and, for Excel and Word 97-2003, paper size.</td></tr>
       <tr><td><code>pageSizes</code></td><td><code>DocumentPageSize.common</code></td><td>Paper sizes offered in the layout menu.</td></tr>
       <tr><td><code>style</code></td><td>theme</td><td><code>DocumentToolbarStyle</code>: background, text and icon colors, text styles, elevation and height.</td></tr>
+      <tr><td><code>showOutline</code></td><td><code>true</code></td><td>Outline sheet. Disabled when the document has no outline.</td></tr>
+      <tr><td><code>showShare</code></td><td><code>true</code></td><td>Shares the original file. A browser that cannot share files downloads it instead.</td></tr>
+      <tr><td><code>showPrint</code></td><td><code>true</code></td><td>Prints a PDF. Disabled for other formats.</td></tr>
       <tr><td><code>actions</code></td><td>none</td><td>App buttons (<code>DocumentToolbarAction</code>) after the built-in controls.</td></tr>
     </tbody>
   </table>
@@ -192,13 +201,14 @@ schema: article
   <ul>
     <li>DOCX layout may differ from Microsoft Word; pages follow the breaks saved in the file. Comments and
     tracked changes are not shown. Password-protected DOCX, PPTX, XLSX and DOC files are not decrypted.</li>
-    <li>DOCX zoom uses the toolbar or the controller. PPTX, XLSX and DOC also pinch-zoom. DOCX page overlays
+    <li>DOCX pinch zoom uses the same limits as the zoom buttons. Page overlays
     can trail the page by a frame while scrolling.</li>
     <li>PPTX omits charts, SmartArt, animations and theme colors. XLSX shows cached formula values, with number formats, column widths, row heights and wrapped text as in Excel (English, United States); borders and merged cells are not drawn. DOC pages
     are reading pages (a page break, then 40 lines), not Word's printed layout.</li>
     <li>Search and summaries need a text layer; OCR is not included.</li>
     <li>Summaries are extractive and use English stop words by default.</li>
-    <li>Text selection, annotations and form filling are not exposed yet.</li>
+    <li>PDF text can be selected and copied. Annotations and form filling are not included.
+    Word, PowerPoint and Excel text cannot be selected yet.</li>
     <li>Toolbar labels and default error messages are in English.</li>
   </ul>
   <p>Full API: <a href="https://pub.dev/documentation/document_viewer_plus/latest/" rel="noopener">pub.dev API reference</a>.</p>

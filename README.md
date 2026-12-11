@@ -4,10 +4,10 @@
 [![CI](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml/badge.svg)](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-One small API to **display, search and summarise PDF, Word (DOC and DOCX),
-PowerPoint (PPTX) and Excel (XLSX) documents** in a Flutter app and to
-**generate thumbnails** (PNG preview images) on **Android, iOS and the web**,
-offline, without an external app or a backend.
+One widget, MIT, no license key. Display, search and summarise PDF, Word
+(DOC and DOCX), PowerPoint (PPTX) and Excel (XLSX) on the device, and
+generate thumbnails (PNG preview images), on Android, iOS and the web.
+Nothing is uploaded.
 
 **[Live demo](https://boffincoders.github.io/document_viewer_plus/demo/)** ·
 **[Website and guides](https://boffincoders.github.io/document_viewer_plus/)** ·
@@ -34,7 +34,10 @@ offline, without an external app or a backend.
 
 - `DocumentViewer` — scrolling viewer for PDF, Word, PowerPoint and Excel,
   with zoom limits, vertical or horizontal scrolling, page navigation and an
-  optional, styleable toolbar (document name, zoom, layout, search, summary).
+  optional, styleable toolbar (document name, zoom, layout, search, summary,
+  outline, share and print).
+- PDF text selection and copy, and a PDF outline you can jump through.
+  Search highlights stay separate from the selection.
 - Paper sizes (A4, Letter, Legal, A3, A5 or your own) for Excel and Word
   97-2003 pages.
 - Overlays: a widget on every page (stamps, watermarks, signature boxes) and
@@ -94,13 +97,36 @@ DocumentViewer.network(
 );
 ```
 
-### Built-in toolbar: name, zoom, layout, search and summary
+### Open a file from the device
+
+`file_picker` is an app dependency. Phones hand the viewer a local path; the
+web hands it the bytes. This is the same choice the example app makes:
+
+```dart
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+
+final file = await FilePicker.pickFile(
+  type: FileType.custom,
+  allowedExtensions: ['pdf', 'docx', 'doc', 'pptx', 'xlsx'],
+);
+if (file != null) {
+  final path = kIsWeb ? null : file.path;
+  final source = path != null
+      ? DocumentSource.file(path)
+      : DocumentSource.bytes(await file.readAsBytes(), name: file.name);
+  // DocumentViewer(source: source, toolbar: DocumentToolbarOptions(title: file.name))
+}
+```
+
+### Built-in toolbar: name, zoom, layout, search, summary, outline, share and print
 
 Pass `toolbar` to show a toolbar above the document with the document name,
-the page indicator, zoom buttons, a layout menu, search and an on-device
-summary. A back button appears when the route can be popped. The layout
-menu switches between vertical and horizontal scrolling and, for Excel and
-Word 97-2003 documents, picks a paper size. Each control can be turned off:
+the page indicator, zoom buttons, a layout menu, search, an on-device
+summary, the outline, share and print. A back button appears when the route
+can be popped. The layout menu switches between vertical and horizontal
+scrolling and, for Excel and Word 97-2003 documents, picks a paper size.
+Each control can be turned off:
 
 ```dart
 DocumentViewer.file(
@@ -116,7 +142,11 @@ DocumentViewer.file(
 
 `actions` adds the app's own buttons after the built-in ones. Each
 `DocumentToolbarAction` has an icon, a tooltip and an `onPressed` callback.
-A null callback leaves the button disabled.
+A null callback leaves the button disabled. `showOutline`, `showShare` and
+`showPrint` hide those buttons. Share sends the original file; on the web,
+a browser that cannot share files downloads it instead. Print sends
+the original PDF to the platform print dialog and is disabled for Word,
+PowerPoint and Excel.
 
 `style` sets the toolbar's colors, text styles and size; anything left out
 follows the app's theme:
@@ -144,6 +174,53 @@ The toolbar uses Material widgets and works in apps built with
 English. When the screen is too narrow for every button, the page indicator
 stays and the buttons that do not fit move into a "More" menu
 (`DocumentToolbar.moreKey`); search and zoom stay on the bar longest.
+
+### Text selection
+
+PDF text can be selected and copied with the viewer's own menu. It is on by
+default. Search highlights are painted on the page and are not part of the
+selection.
+
+```dart
+DocumentViewer.file(path: path, enableTextSelection: false);
+```
+
+Word, PowerPoint and Excel do not have a selectable text layout yet.
+
+### Dark mode and screen readers
+
+In a dark theme, PDF text and graphics render dark and embedded images stay
+as they are. The area around the pages darkens too, unless you set
+`backgroundColor`. `darkMode: false` keeps the PDF's own colors in a dark
+theme, and `darkMode: true` renders it dark in a light one. Screen readers announce each PDF page as "Page 1". To
+translate that, add a `PdfrxLocalizations` delegate beside the app's other
+localization delegates and override `pageLabel`:
+
+```dart
+class GermanPdfStrings extends PdfrxLocalizations {
+  const GermanPdfStrings();
+
+  @override
+  String pageLabel(int pageNumber) => 'Seite $pageNumber';
+}
+
+PdfrxLocalizations.delegate((locale) => switch (locale.languageCode) {
+  'de' => const GermanPdfStrings(),
+  _ => const PdfrxLocalizations(),
+});
+```
+
+### Outline
+
+`DocumentRenderer.outline` reads the outline without a widget.
+`DocumentController.outline` is filled after the document opens, and
+`goToOutline` scrolls to an entry. The toolbar's outline button does the
+same. A PDF without bookmarks, and every other format, has an empty outline.
+
+```dart
+final outline = await DocumentRenderer.outline(DocumentSource.file(path));
+await controller.goToOutline(outline.first);
+```
 
 ### Page navigation and zoom
 
@@ -408,7 +485,11 @@ print('${info.format.name}: ${info.pageCount} pages');
 | Feature | PDF | DOCX | PPTX | XLSX | DOC |
 | --- | --- | --- | --- | --- | --- |
 | Viewer with scrolling | Yes | Yes | Yes | Yes | Yes (text) |
-| Zoom | Pinch and controls | Controls | Pinch and controls | Pinch and controls | Pinch and controls |
+| Zoom | Pinch and controls | Pinch and controls | Pinch and controls | Pinch and controls | Pinch and controls |
+| Text selection and copy | Yes | No | No | No | No |
+| Outline | Yes, when the PDF has bookmarks | No | No | No | No |
+| Share the original file | Yes | Yes | Yes | Yes | Yes |
+| Print | Yes | No | No | No | No |
 | Vertical or horizontal scrolling | Yes | Yes | Yes | Yes | Yes |
 | Paper size | No (own pages) | No (own pages) | No (own slides) | Yes | Yes |
 | Page count and navigation | Yes | Yes (laid out) | Yes (one slide) | Yes (one sheet) | Yes (reading pages) |
@@ -496,8 +577,9 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   Word saved in the file and explicit breaks; documents saved without them
   show the content up to the next break as one page. Comments and tracked
   changes are not shown, and embedded HTML parts are skipped.
-- DOCX zoom uses the toolbar or the controller; pinch zoom is not available
-  for DOCX. PPTX, XLSX and DOC support pinch zoom.
+- DOCX pinch zoom and the zoom buttons share the same limits. Pages follow
+  the breaks saved in the file. Tables are drawn by the bundled renderer
+  and can differ from Word.
 - PPTX is a preview of text, solid fills, pictures and links. Placeholders
   take their position, size, color and alignment from the slide layout and
   master, and backgrounds and master pictures are drawn. Charts, SmartArt,
@@ -523,8 +605,8 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   again, because the password is never checked. Office Open XML archives
   that would expand beyond 256 MiB, or contain more than 10,000 parts, fail
   with `tooLarge`.
-- Text selection, annotations and form filling are not exposed by this
-  package's API yet.
+- PDF text can be selected and copied. Annotations and form filling are
+  not included. Word, PowerPoint and Excel text cannot be selected yet.
 - Search and summaries need a text layer; scanned PDFs need OCR, which is
   not included. Summaries are extractive and use English stop words by
   default.
