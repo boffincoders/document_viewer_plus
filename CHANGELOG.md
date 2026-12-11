@@ -20,7 +20,7 @@ All notable changes to this package are documented here. This project follows
 - DOCX pinch zoom (and ctrl+wheel or trackpad pinch on the web), within
   the same zoom limits as the buttons. The point between the fingers stays
   in place while zooming.
-- Depends on `share_plus`, `printing`, and pdfrx 3.6.0. In a dark theme, a
+- Depends on `share_plus`, `printing`, and pdfrx 3.7.0. In a dark theme, a
   PDF renders in dark mode and keeps embedded images;
   `DocumentViewer.darkMode` turns that off (`false`) or on (`true`).
   Screen readers announce each PDF page through `PdfrxLocalizations`

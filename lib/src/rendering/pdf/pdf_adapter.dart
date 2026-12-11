@@ -36,6 +36,9 @@ const Color pdfViewerBackground = Color(0xFF9E9E9E);
 /// The PDF viewer's background in a dark theme when the app sets none.
 const Color pdfDarkViewerBackground = Color(0xFF212121);
 
+/// pdfrx's default dark rendering: embedded images keep their colors.
+const PdfDarkModeSettings _darkSettings = PdfDarkModeSettings();
+
 /// The color behind PDF pages.
 ///
 /// An explicit [background] wins. Otherwise a dark theme uses
@@ -599,8 +602,8 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
           background,
           darkMode: widget.binding.darkMode,
         ),
-        // pdfrx 3.6 keeps embedded images and inverts text and graphics.
-        darkMode: widget.binding.darkMode,
+        // Keeps embedded images and inverts text and graphics.
+        darkMode: widget.binding.darkMode ? _darkSettings : null,
         layoutStrategy: SequentialPagesLayout(
           scrollDirection: widget.binding.scrollDirection,
         ),
