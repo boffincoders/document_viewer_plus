@@ -68,6 +68,10 @@ class DocumentViewerPlusExample extends StatelessWidget {
     return MaterialApp(
       title: 'document_viewer_plus',
       theme: ThemeData(colorSchemeSeed: const Color(0xFF1F5499)),
+      darkTheme: ThemeData(
+        colorSchemeSeed: const Color(0xFF1F5499),
+        brightness: Brightness.dark,
+      ),
       home: GalleryPage(pickDocument: pickDocument),
     );
   }
@@ -537,38 +541,51 @@ class _PasswordPromptState extends State<_PasswordPrompt> {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.lock_outline, size: 40),
-              const SizedBox(height: 12),
-              const Text('This document is password protected.'),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('password-field'),
-                controller: _text,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  errorText: widget.wrongPassword ? 'Wrong password' : null,
+    // Scrolls when the keyboard and the error line leave little vertical room.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.lock_outline, size: 40),
+                      const SizedBox(height: 12),
+                      const Text('This document is password protected.'),
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const ValueKey('password-field'),
+                        controller: _text,
+                        obscureText: true,
+                        textInputAction: TextInputAction.done,
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          errorText: widget.wrongPassword
+                              ? 'Wrong password'
+                              : null,
+                        ),
+                        onSubmitted: widget.onSubmit,
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        key: const ValueKey('unlock'),
+                        onPressed: () => widget.onSubmit(_text.text),
+                        child: const Text('Unlock'),
+                      ),
+                    ],
+                  ),
                 ),
-                onSubmitted: widget.onSubmit,
               ),
-              const SizedBox(height: 12),
-              FilledButton(
-                key: const ValueKey('unlock'),
-                onPressed: () => widget.onSubmit(_text.text),
-                child: const Text('Unlock'),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

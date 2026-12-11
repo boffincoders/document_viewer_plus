@@ -21,6 +21,23 @@ Future<void> pumpUntil(
   fail('Timed out waiting for $finder');
 }
 
+/// Submits the password field.
+///
+/// Simulators register a fake keyboard, so the field's action submits.
+/// A phone uses the real keyboard, which that fake input must not drive, so
+/// the test dismisses focus and taps Unlock.
+Future<void> submitPassword(WidgetTester tester) async {
+  if (tester.testTextInput.isRegistered) {
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    return;
+  }
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pump(const Duration(milliseconds: 400));
+  final button = find.byKey(const ValueKey('unlock'));
+  await tester.ensureVisible(button);
+  await tester.tap(button);
+}
+
 /// Lets the page-push transition finish, so taps land where buttons rest.
 Future<void> settleRoute(WidgetTester tester) =>
     tester.pump(const Duration(seconds: 1));
@@ -144,14 +161,14 @@ void main() {
       find.byKey(const ValueKey('password-field')),
       'wrong',
     );
-    await tester.tap(find.byKey(const ValueKey('unlock')));
+    await submitPassword(tester);
     await pumpUntil(tester, find.text('Wrong password'));
 
     await tester.enterText(
       find.byKey(const ValueKey('password-field')),
       'secret',
     );
-    await tester.tap(find.byKey(const ValueKey('unlock')));
+    await submitPassword(tester);
     await pumpUntil(tester, find.text('1 / 3'));
   });
 
@@ -384,6 +401,62 @@ void main() {
     await pumpUntil(tester, find.text('This text runs across the empty cells'));
     expect(find.textContaining('###'), findsOneWidget);
     expect(find.text('Hidden row'), findsNothing);
+    await goBack(tester);
+    await pumpUntil(tester, find.text('Documents'));
+  });
+
+  testWidgets('outline jumps to a PDF bookmark', (tester) async {
+    Future<PickedDocument?> pick() async {
+      final data = await rootBundle.load('assets/documents/outline.pdf');
+      return (
+        name: 'outline.pdf',
+        source: DocumentSource.bytes(
+          data.buffer.asUint8List(),
+          name: 'outline.pdf',
+        ),
+      );
+    }
+
+    await tester.pumpWidget(DocumentViewerPlusExample(pickDocument: pick));
+    await pumpUntil(tester, find.byType(GridView));
+    await tester.tap(find.byTooltip('Open file'));
+    await pumpUntil(tester, find.text('1 / 3'));
+    await settleRoute(tester);
+
+    // The outline arrives after the document opens; on a narrow screen the
+    // button sits in the More menu.
+    final button = find.byKey(DocumentToolbar.outlineButtonKey);
+    if (button.evaluate().isNotEmpty) {
+      await pumpUntil(
+        tester,
+        find.byWidgetPredicate(
+          (w) =>
+              w is IconButton &&
+              w.key == DocumentToolbar.outlineButtonKey &&
+              w.onPressed != null,
+        ),
+      );
+      await tester.tap(button);
+    } else {
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.byKey(DocumentToolbar.moreKey));
+      await pumpUntil(tester, find.text('Outline'));
+      await tester.pump(const Duration(milliseconds: 400));
+      final entry = find
+          .ancestor(
+            of: find.text('Outline').last,
+            matching: find.byWidgetPredicate((w) => w is PopupMenuEntry),
+          )
+          .first;
+      await tester.ensureVisible(entry);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(entry);
+    }
+    await pumpUntil(tester, find.byKey(DocumentToolbar.outlineEntryKey('1.0')));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Loose'), findsOneWidget);
+    await tester.tap(find.byKey(DocumentToolbar.outlineEntryKey('1.0')));
+    await pumpUntil(tester, find.text('3 / 3'));
     await goBack(tester);
     await pumpUntil(tester, find.text('Documents'));
   });
