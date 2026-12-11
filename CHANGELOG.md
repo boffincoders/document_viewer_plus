@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.5.0
 
 - PDF text can be selected and copied. `DocumentViewer.enableTextSelection`
   turns it off. Search highlights stay separate from the selection. Word,
