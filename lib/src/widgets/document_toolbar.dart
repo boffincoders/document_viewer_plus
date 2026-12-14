@@ -216,8 +216,8 @@ class DocumentToolbarOptions {
   final List<DocumentPageSize> pageSizes;
 
   /// Whether to show the outline button. It opens the document outline and
-  /// jumps to the chosen entry. The button is disabled when the outline is
-  /// empty, which is every format other than a PDF that has bookmarks.
+  /// jumps to the chosen entry. The button appears only once the document
+  /// has an outline: a PDF with bookmarks. Other documents show no button.
   final bool showOutline;
 
   /// Whether to show the share button. It shares the original file.
@@ -694,20 +694,20 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
           ),
         ],
       ),
-    if (options.showOutline)
+    if (options.showOutline && _hasOutline)
       _Control(
         rank: 7,
         button: IconButton(
           key: DocumentToolbar.outlineButtonKey,
           tooltip: 'Outline',
           icon: const Icon(Icons.account_tree_outlined),
-          onPressed: _hasOutline ? () => unawaited(_showOutline()) : null,
+          onPressed: () => unawaited(_showOutline()),
         ),
         entries: [
           _moreItem(
             Icons.account_tree_outlined,
             'Outline',
-            _hasOutline ? () => unawaited(_showOutline()) : null,
+            () => unawaited(_showOutline()),
           ),
         ],
       ),

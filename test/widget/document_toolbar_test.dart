@@ -558,30 +558,27 @@ void main() {
     expect(button(DocumentToolbar.printButtonKey).onPressed, isNotNull);
   });
 
-  testWidgets('outline, share and print stay off the plugins until tapped', (
-    tester,
-  ) async {
-    await pump(tester, const DocumentToolbarOptions(title: 'Report.pdf'));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<IconButton>(find.byKey(DocumentToolbar.outlineButtonKey))
-          .onPressed,
-      isNull,
-    );
-    expect(
-      tester
-          .widget<IconButton>(find.byKey(DocumentToolbar.shareButtonKey))
-          .onPressed,
-      isNotNull,
-    );
-    expect(
-      tester
-          .widget<IconButton>(find.byKey(DocumentToolbar.printButtonKey))
-          .onPressed,
-      isNotNull,
-    );
-  });
+  testWidgets(
+    'no outline button without bookmarks; share and print are ready',
+    (tester) async {
+      await pump(tester, const DocumentToolbarOptions(title: 'Report.pdf'));
+      await tester.pumpAndSettle();
+      // No bookmarks: no outline button at all.
+      expect(find.byKey(DocumentToolbar.outlineButtonKey), findsNothing);
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(DocumentToolbar.shareButtonKey))
+            .onPressed,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(DocumentToolbar.printButtonKey))
+            .onPressed,
+        isNotNull,
+      );
+    },
+  );
 
   testWidgets('the outline sheet jumps to the chosen page', (tester) async {
     adapter = FakeAdapter(
