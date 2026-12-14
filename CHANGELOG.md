@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.6.0
 
 - macOS 12 or later. PDF, Word (DOC and DOCX), PowerPoint and Excel open
   the same way as on iOS. DOCX uses WKWebView. The page paints its own
