@@ -50,6 +50,12 @@ trap 'rm -rf "$export_dir"' EXIT
 ok "Package is ready to publish"
 
 step "Checking pub points and WebAssembly readiness"
+# pana scores screenshots by converting them with these tools, as pub.dev
+# does; without them it reports "No such file or directory" and 0/10.
+for tool in cwebp gif2webp webpinfo; do
+  command -v "$tool" >/dev/null ||
+    fail "$tool is missing: install the WebP tools (brew install webp, or apt-get install webp)"
+done
 if ! dart pub global list | grep -q '^pana '; then
   run dart pub global activate pana
 fi

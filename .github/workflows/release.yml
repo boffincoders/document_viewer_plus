@@ -36,6 +36,9 @@ jobs:
             exit 1
           fi
           grep -q "^## $version\$" CHANGELOG.md || { echo "::error::No CHANGELOG entry for $version"; exit 1; }
+      # pana converts the pubspec screenshots with the WebP tools, as pub.dev does.
+      - name: Install WebP tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends webp
       - run: ./scripts/ci.sh --test --package
       - name: Extract release notes
         run: |
