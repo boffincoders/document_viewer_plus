@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/painting.dart' show Color;
+import 'package:flutter/painting.dart' show Color, Rect;
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../cache/disk_cache.dart';
 import '../cache/thumbnail_store.dart';
@@ -118,3 +119,24 @@ DocxSurface createDocxSurface({
   required Color background,
   required bool visible,
 }) => WebViewDocxSurface(background: background, visible: visible);
+
+/// Shares [bytes] as a file named [name] of type [mimeType].
+///
+/// [origin] is the rectangle the iPad share sheet points at. Contents are
+/// not logged. A closed sheet and a plugin failure both complete this future
+/// the way `share_plus` does: a closed sheet succeeds, a plugin failure throws.
+Future<void> shareDocumentBytes({
+  required Uint8List bytes,
+  required String name,
+  required String mimeType,
+  Rect? origin,
+}) async {
+  await SharePlus.instance.share(
+    ShareParams(
+      files: [XFile.fromData(bytes, name: name, mimeType: mimeType)],
+      fileNameOverrides: [name],
+      title: name,
+      sharePositionOrigin: origin,
+    ),
+  );
+}

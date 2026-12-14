@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
-import 'package:flutter/painting.dart' show Color;
+import 'package:flutter/painting.dart' show Color, Rect;
 import 'package:web/web.dart' as web;
 
 import '../cache/thumbnail_store.dart';
@@ -97,3 +98,96 @@ DocxSurface createDocxSurface({
   required Color background,
   required bool visible,
 }) => IframeDocxSurface(background: background, visible: visible);
+
+/// Shares [bytes] as a file named [name] of type [mimeType].
+///
+/// A browser that can share a file opens its share sheet. Any other outcome,
+/// including a browser without that sheet, downloads the file. Dismissing the
+/// sheet completes normally. [origin] anchors the sheet on iPad; the browser
+/// sheet has no anchor, so this parameter is unused. Contents are not logged.
+Future<void> shareDocumentBytes({
+  required Uint8List bytes,
+  required String name,
+  required String mimeType,
+  Rect? origin,
+}) async {
+  if (await _browserShare(bytes, name, mimeType)) {
+    return;
+  }
+  _downloadSharedFile(bytes, name);
+}
+
+/// True when the share sheet accepted the file or the user dismissed it.
+Future<bool> _browserShare(
+  Uint8List bytes,
+  String name,
+  String mimeType,
+) async {
+  final navigator = web.window.navigator;
+  final data = web.ShareData(
+    files: <web.File>[_sharedFile(bytes, name, mimeType)].toJS,
+    title: name,
+  );
+  try {
+    if (!navigator.canShare(data)) {
+      return false;
+    }
+  } on Object {
+    return false;
+  }
+  try {
+    await navigator.share(data).toDart;
+    return true;
+  } on Object catch (error) {
+    return _shareWasDismissed(error);
+  }
+}
+
+web.File _sharedFile(Uint8List bytes, String name, String mimeType) {
+  return web.File(
+    <JSAny>[bytes.toJS].toJS,
+    name,
+    web.FilePropertyBag(type: mimeType),
+  );
+}
+
+/// A dismissed share sheet is not a failure. Other errors fall back to a
+/// download.
+bool _shareWasDismissed(Object error) {
+  try {
+    final js = JSObject.fromInteropObject(error);
+    if (!js.isA<web.DOMException>()) {
+      return false;
+    }
+    return js.getProperty<JSString>('name'.toJS).toDart == 'AbortError';
+  } on Object {
+    return false;
+  }
+}
+
+/// Downloads [bytes] under [name] through a blob URL, which, unlike a data
+/// URL, handles large documents.
+void _downloadSharedFile(Uint8List bytes, String name) {
+  final body = web.document.body;
+  if (body == null) {
+    throw StateError('The page has no document body.');
+  }
+  final blob = web.Blob(<JSAny>[bytes.toJS].toJS);
+  final url = web.URL.createObjectURL(blob);
+  final anchor = web.HTMLAnchorElement()
+    ..href = url
+    ..style.display = 'none'
+    ..download = name;
+  body.append(anchor);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+    // Some browsers read the blob after click() returns, so the URL is
+    // released later rather than at once.
+    Timer(_blobUrlLifetime, () => web.URL.revokeObjectURL(url));
+  }
+}
+
+/// How long a download's blob URL stays valid after the click.
+const Duration _blobUrlLifetime = Duration(minutes: 1);

@@ -4,13 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../controllers/document_controller.dart';
 import '../exchange/document_file.dart';
 import '../models/document_exception.dart';
 import '../models/document_outline.dart';
 import '../models/document_page_size.dart';
+import '../platform/platform.dart';
 import '../summary/document_summarizer.dart';
 import 'default_states.dart';
 
@@ -571,19 +571,11 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       if (printDocument) {
         await Printing.layoutPdf(name: name, onLayout: (_) async => bytes);
       } else {
-        await SharePlus.instance.share(
-          ShareParams(
-            files: [
-              XFile.fromData(
-                bytes,
-                name: name,
-                mimeType: documentMimeType(format),
-              ),
-            ],
-            fileNameOverrides: [name],
-            title: name,
-            sharePositionOrigin: _shareOrigin(),
-          ),
+        await shareDocumentBytes(
+          bytes: bytes,
+          name: name,
+          mimeType: documentMimeType(format),
+          origin: _shareOrigin(),
         );
       }
     } on Object {
