@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.5.1
 
 - WebAssembly: sharing a document on the web no longer imports `share_plus`,
   so the package is WebAssembly-compatible again. A browser that can share a
