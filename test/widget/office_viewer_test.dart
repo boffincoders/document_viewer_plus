@@ -443,6 +443,41 @@ void main() {
     );
   });
 
+  testWidgets('XLSX fills every empty cell in a row, not just the first', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('colorful.xlsx'),
+          name: 'colorful.xlsx',
+        ),
+      ),
+    );
+    await _until(tester, find.text('Coral'));
+    // Below the header every cell is empty and filled. Each column must
+    // keep its own filled box (a shared "no owner" id used to drop all but
+    // the first one in each row).
+    final emptyFilledColumns = <double>{};
+    for (final positioned in tester.widgetList<Positioned>(
+      find.byType(Positioned),
+    )) {
+      final child = positioned.child;
+      if (child is! Container) {
+        continue;
+      }
+      final decoration = child.decoration;
+      final text = child.child;
+      if (decoration is BoxDecoration &&
+          decoration.color != null &&
+          text is Text &&
+          text.data!.isEmpty) {
+        emptyFilledColumns.add(positioned.left!);
+      }
+    }
+    expect(emptyFilledColumns.length, greaterThanOrEqualTo(4));
+  });
+
   testWidgets('DOC pages the extracted text and highlights a match', (
     tester,
   ) async {

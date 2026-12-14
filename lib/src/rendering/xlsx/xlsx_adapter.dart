@@ -420,8 +420,14 @@ class _SheetPageState extends State<_SheetPage> {
       final built = <int>{};
       for (var column = firstColumn; column <= lastColumn; column++) {
         final owner = layout.ownerOf(row, column);
-        // Empty cells past the row's last value have no gridlines.
-        if ((owner < 0 && column >= cells.length) || !built.add(owner)) {
+        if (owner < 0) {
+          // Empty cells past the row's last value have no gridlines. Other
+          // empty cells each get their own box, with their fill.
+          if (column >= cells.length) {
+            continue;
+          }
+        } else if (!built.add(owner)) {
+          // A cell whose text runs over its neighbours is built once.
           continue;
         }
         final cell = owner < 0 ? column : owner;
