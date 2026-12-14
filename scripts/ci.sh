@@ -19,7 +19,8 @@ Options:
                  emulator (and any connected phones).
   --build        Build the example app (Android debug APK, web JS and
                  WebAssembly, and iOS without code signing on macOS).
-  --package      Package metadata validation and publish dry run.
+  --package      Package metadata, 160/160 pub points with the WASM-ready
+                 tag, and a publish dry run.
   --no-setup     Skip toolchain checks and dependency installation.
   -h, --help     Show this help.
 

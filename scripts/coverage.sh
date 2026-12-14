@@ -12,6 +12,7 @@ fi
 
 step "Running tests with coverage"
 run flutter test --coverage
+"$REPO_ROOT/scripts/test_web.sh"
 
 step "Checking coverage of lib/"
 summary="$(awk -F'[:,]' '

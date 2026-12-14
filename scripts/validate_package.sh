@@ -48,3 +48,28 @@ export_dir="$(export_package_tree)"
 trap 'rm -rf "$export_dir"' EXIT
 (cd "$export_dir" && run dart pub publish --dry-run)
 ok "Package is ready to publish"
+
+step "Checking pub points and WebAssembly readiness"
+if ! dart pub global list | grep -q '^pana '; then
+  run dart pub global activate pana
+fi
+flutter_bin="$(command -v flutter)" || fail "flutter is not on PATH"
+flutter_sdk="$(cd "$(dirname "$flutter_bin")/.." && pwd)"
+pana_out="$(mktemp)"
+if ! dart pub global run pana --no-warning --flutter-sdk "$flutter_sdk" --exit-code-threshold 0 . >"$pana_out" 2>&1; then
+  cat "$pana_out" >&2
+  rm -f "$pana_out"
+  fail "pana did not award full points"
+fi
+grep -q 'Points: 160/160.' "$pana_out" || {
+  cat "$pana_out" >&2
+  rm -f "$pana_out"
+  fail "Expected 160/160 pub points"
+}
+grep -q 'WASM-ready' "$pana_out" || {
+  cat "$pana_out" >&2
+  rm -f "$pana_out"
+  fail "Package is not WASM-ready"
+}
+rm -f "$pana_out"
+ok "160/160 and WASM-ready"

@@ -24,6 +24,7 @@ done
 step "Running unit and widget tests"
 run flutter test
 ok "Unit and widget tests passed"
+"$REPO_ROOT/scripts/test_web.sh"
 
 if $devices; then
   "$REPO_ROOT/scripts/test_devices.sh"

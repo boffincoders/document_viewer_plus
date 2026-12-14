@@ -79,6 +79,7 @@ jobs:
         working-directory: example
       - run: flutter build web --wasm
         working-directory: example
+      - run: ./scripts/test_web.sh
 
   example-ios:
     name: Build example (iOS, no code signing)
