@@ -100,15 +100,34 @@ void main() {
       find.byWidgetPredicate((_) => find.byType(Image).evaluate().length >= 3),
       timeout: const Duration(seconds: 90),
     );
-    // The locked tile can finish after the first few thumbnails.
-    await pumpUntil(
-      tester,
-      find.text('Locked'),
-      timeout: const Duration(seconds: 90),
-    );
-    await pumpUntil(tester, find.text('The file is damaged or invalid.'));
     // thumbnailBuilder decorates rendered thumbnails with a format badge.
     expect(find.byKey(const ValueKey('badge-sample.pdf')), findsOneWidget);
+    // The colorful samples sit in the first rows, so their thumbnails render
+    // with the opening screen. DOCX is slower and may sit just off screen.
+    for (final name in ['colorful.pdf', 'colorful.pptx', 'colorful.xlsx']) {
+      await pumpUntil(
+        tester,
+        find.byKey(ValueKey('badge-$name')),
+        timeout: const Duration(seconds: 90),
+      );
+    }
+    // The locked and damaged tiles come after the colorful samples, below
+    // the fold on shorter phones: scroll each into view first.
+    for (final (name, text) in [
+      ('encrypted.pdf', 'Locked'),
+      ('corrupt.pdf', 'The file is damaged or invalid.'),
+    ]) {
+      await tester.scrollUntilVisible(
+        find.byKey(ValueKey('tile-$name')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await pumpUntil(
+        tester,
+        find.text(text),
+        timeout: const Duration(seconds: 90),
+      );
+    }
   });
 
   testWidgets('thumbnails are generated and cached', (tester) async {
@@ -308,7 +327,16 @@ void main() {
       final percent = int.parse(RegExp(r'(\d+)%').firstMatch(label)!.group(1)!);
       expect(percent, lessThan(100), reason: label);
     }
-    await pumpUntil(tester, find.byKey(const ValueKey('page-overlay-0')));
+    // The page overlay follows the page on screen. Search may leave a
+    // later page under the view on a tall window, so either page qualifies.
+    await pumpUntil(
+      tester,
+      find.byWidgetPredicate((widget) {
+        final key = widget.key;
+        return key == const ValueKey('page-overlay-0') ||
+            key == const ValueKey('page-overlay-1');
+      }),
+    );
 
     await goBack(tester);
     // Let the gallery finish its return transition so the tap lands.
@@ -423,22 +451,13 @@ void main() {
     await pumpUntil(tester, find.text('1 / 3'));
     await settleRoute(tester);
 
-    // The outline arrives after the document opens; on a narrow screen the
-    // button sits in the More menu.
+    // The outline button appears once the outline has loaded; on a narrow
+    // screen it sits in the More menu instead.
     final button = find.byKey(DocumentToolbar.outlineButtonKey);
+    await tester.pump(const Duration(seconds: 3));
     if (button.evaluate().isNotEmpty) {
-      await pumpUntil(
-        tester,
-        find.byWidgetPredicate(
-          (w) =>
-              w is IconButton &&
-              w.key == DocumentToolbar.outlineButtonKey &&
-              w.onPressed != null,
-        ),
-      );
       await tester.tap(button);
     } else {
-      await tester.pump(const Duration(seconds: 1));
       await tester.tap(find.byKey(DocumentToolbar.moreKey));
       await pumpUntil(tester, find.text('Outline'));
       await tester.pump(const Duration(milliseconds: 400));

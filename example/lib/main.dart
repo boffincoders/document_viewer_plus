@@ -40,8 +40,15 @@ Future<PickedDocument?> pickDeviceDocument() async {
 }
 
 /// The documents bundled in assets/documents.
+///
+/// `sample.pdf` stays first: the gallery test reads that item's page count.
+/// The colorful samples follow it, so they are on the first screen.
 const List<String> bundledDocuments = [
   'sample.pdf',
+  'colorful.pdf',
+  'colorful.pptx',
+  'colorful.xlsx',
+  'colorful.docx',
   'rotated.pdf',
   'encrypted.pdf',
   'corrupt.pdf',

@@ -25,6 +25,12 @@ Writes to test/fixtures/ and example/assets/documents/:
   encrypted.pdf  sample.pdf encrypted with the user password "secret"
                  (needs qpdf; kept when it exists, since qpdf output varies;
                  delete it to regenerate)
+  colorful.pdf   two poster pages of flat color with bookmarks, for the
+                 example gallery
+  colorful.docx  a shaded heading, a striped picture and a colored table
+  colorful.pptx  two slides of filled shapes
+  colorful.xlsx  a sheet of filled cells (the gallery thumbnail) and a
+                 second sheet of season colors
 
 Usage: python3 scripts/generate_fixtures.py
 """
@@ -766,6 +772,558 @@ def build_doc():
     return compound_file([("WordDocument", bytes(word)), ("1Table", bytes(clx))])
 
 
+def _xml(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _hex_byte(value):
+    return max(0, min(255, int(round(value))))
+
+
+def _png(width, height, pixel):
+    """An RGB PNG. pixel(x, y) returns a 3-tuple of bytes."""
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        for x in range(width):
+            raw.extend(pixel(x, y))
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(bytes(raw)))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _pdf_color(hex_color):
+    return " ".join(f"{int(hex_color[i:i + 2], 16) / 255:.3f}" for i in (0, 2, 4))
+
+
+def _pdf_fill(hex_color):
+    return f"{_pdf_color(hex_color)} rg\n"
+
+
+def _pdf_rect(x, y, width, height):
+    return f"{x:.1f} {y:.1f} {width:.1f} {height:.1f} re f\n"
+
+
+def _pdf_text(text, x, y, size, hex_color):
+    escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    return (
+        f"BT /F1 {size} Tf {_pdf_color(hex_color)} rg "
+        f"1 0 0 1 {x:.1f} {y:.1f} Tm ({escaped}) Tj ET\n"
+    )
+
+
+# Saturated colors shared by the colorful samples. Dark enough for white text
+# on the named swatches, and distinct enough to read at thumbnail size.
+_SWATCHES = (
+    ("Coral", "E15A4A"),
+    ("Teal", "0E8A84"),
+    ("Gold", "E0A100"),
+    ("Iris", "5B4BDB"),
+    ("Fern", "2E8B57"),
+    ("Sky", "2F6FBF"),
+)
+
+
+def _poster_page():
+    width, height = LETTER
+    parts = [_pdf_fill("14324F"), _pdf_rect(0, 0, width, height)]
+    band = width / len(_SWATCHES)
+    for index, (_, color) in enumerate(_SWATCHES):
+        parts.append(_pdf_fill(color))
+        parts.append(_pdf_rect(index * band, height - 44, band, 44))
+    parts.append(_pdf_text("Color Studio", 40, 690, 36, "FFFFFF"))
+    parts.append(_pdf_text("A gallery sample with flat color", 40, 658, 14, "D6E4F0"))
+    labels = (("24", "Coral"), ("18", "Teal"), ("31", "Gold"), ("12", "Iris"))
+    card_colors = ("E15A4A", "0E8A84", "E0A100", "5B4BDB")
+    # Gold is light; its label stays dark so it stays readable.
+    card_ink = ("FFFFFF", "FFFFFF", "3A2A00", "FFFFFF")
+    for index, ((number, name), color, ink) in enumerate(zip(labels, card_colors, card_ink)):
+        x = 36 + index * 144
+        parts.append(_pdf_fill(color))
+        parts.append(_pdf_rect(x, 470, 128, 156))
+        parts.append(_pdf_text(number, x + 36, 560, 28, ink))
+        parts.append(_pdf_text(name, x + 28, 512, 14, ink))
+    parts.append(_pdf_text("This week", 40, 430, 14, "FFFFFF"))
+    bars = (
+        ("North", 430, "E15A4A"),
+        ("South", 300, "0E8A84"),
+        ("East", 470, "E0A100"),
+        ("West", 220, "5B4BDB"),
+        ("Lake", 380, "2E8B57"),
+    )
+    for index, (name, bar, color) in enumerate(bars):
+        y = 384 - index * 34
+        parts.append(_pdf_text(name, 40, y + 4, 11, "D6E4F0"))
+        parts.append(_pdf_fill(color))
+        parts.append(_pdf_rect(110, y, bar, 20))
+    for index, (_, color) in enumerate(_SWATCHES):
+        parts.append(_pdf_fill(color))
+        parts.append(_pdf_rect(36 + index * 92, 48, 80, 52))
+    return "".join(parts).encode("latin-1")
+
+
+def _seasons_page():
+    width, height = LETTER
+    parts = [_pdf_fill("F6F1E7"), _pdf_rect(0, 0, width, height)]
+    parts.append(_pdf_text("Seasons", 40, height - 78, 32, "14324F"))
+    panels = (
+        ("Spring", "1F8A5B", "FFFFFF", 36, 380),
+        ("Summer", "E0A100", "3A2A00", 314, 380),
+        ("Autumn", "E15A4A", "FFFFFF", 36, 92),
+        ("Winter", "2F6FBF", "FFFFFF", 314, 92),
+    )
+    for name, color, ink, x, y in panels:
+        parts.append(_pdf_fill(color))
+        parts.append(_pdf_rect(x, y, 262, 272))
+        parts.append(_pdf_text(name, x + 24, y + 220, 22, ink))
+    return "".join(parts).encode("latin-1")
+
+
+def build_colorful_pdf():
+    return build_pdf(
+        [
+            ("Color", LETTER, None, 0, _poster_page()),
+            ("Seasons", LETTER, None, 0, _seasons_page()),
+        ],
+        # Bookmarks, so the example's Outline button has something to show.
+        outline=[
+            ("Color Studio", 0, [("Swatches", 0, None)]),
+            ("Seasons", 1, None),
+        ],
+    )
+
+
+def _bands_png():
+    colors = [tuple(int(color[i:i + 2], 16) for i in (0, 2, 4)) for _, color in _SWATCHES]
+    width, height, band = 480, 140, 480 // len(colors)
+
+    def pixel(x, y):
+        return colors[min(x // band, len(colors) - 1)]
+
+    return _png(width, height, pixel)
+
+
+def _shaded_cell(text, fill, color="1A1A1A", bold=False, width=2200):
+    run = docx_run(text, bold=bold, color=color, size=22)
+    return (
+        f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>'
+        f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/></w:tcPr>'
+        f"{para(run)}</w:tc>"
+    )
+
+
+def build_colorful_docx():
+    page_break = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'
+    banner = (
+        '<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="14324F"/>'
+        '<w:spacing w:before="200" w:after="120"/></w:pPr>'
+        f'{docx_run("Color Studio", bold=True, color="FFFFFF", size=56)}</w:p>'
+    )
+    intro = para(
+        docx_run(
+            "Flat color for the example gallery: a banner, a picture and a table.",
+            color="14324F",
+            size=22,
+        )
+    )
+    header = (
+        "<w:tr>"
+        + _shaded_cell("Color", "14324F", color="FFFFFF", bold=True)
+        + _shaded_cell("Sample", "14324F", color="FFFFFF", bold=True, width=3200)
+        + _shaded_cell("Share", "14324F", color="FFFFFF", bold=True, width=1600)
+        + "</w:tr>"
+    )
+    body_rows = "".join(
+        "<w:tr>"
+        + _shaded_cell(name, color, color="FFFFFF" if color != "E0A100" else "3A2A00", bold=True)
+        + _shaded_cell(note, "F6F1E7", width=3200)
+        + _shaded_cell(share, "FFF4E0", width=1600)
+        + "</w:tr>"
+        for name, color, note, share in (
+            ("Coral", "E15A4A", "Market stall", "24"),
+            ("Teal", "0E8A84", "Harbor booth", "18"),
+            ("Gold", "E0A100", "Grain sacks", "31"),
+            ("Iris", "5B4BDB", "Dyed cloth", "12"),
+            ("Fern", "2E8B57", "Herb crates", "16"),
+            ("Sky", "2F6FBF", "Paper kites", "9"),
+        )
+    )
+    table_xml = (
+        '<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr>'
+        f"{header}{body_rows}</w:tbl>"
+    )
+    callouts = []
+    for name, color, ink, sentence in (
+        ("Spring", "1F8A5B", "FFFFFF", "Green rows open the square."),
+        ("Summer", "E0A100", "3A2A00", "Gold light on the grain."),
+        ("Autumn", "E15A4A", "FFFFFF", "Coral awnings along the street."),
+        ("Winter", "2F6FBF", "FFFFFF", "Blue paper over the stalls."),
+    ):
+        callouts.append(
+            '<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="%s"/>'
+            '<w:spacing w:before="160" w:after="160"/></w:pPr>'
+            "%s%s</w:p>"
+            % (
+                color,
+                docx_run(name, bold=True, color=ink, size=32),
+                docx_run("  " + sentence, color=ink, size=22),
+            )
+        )
+    body = "".join(
+        [
+            banner,
+            intro,
+            image("rIdImg", 5486400, 1600200),
+            para(docx_run("")),
+            table_xml,
+            page_break,
+            para(docx_run("Seasons", bold=True, color="14324F", size=48), style="Heading1"),
+            *callouts,
+            '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>'
+            '<w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000"/></w:sectPr>',
+        ]
+    )
+    document = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>{body}</w:body></w:document>'
+    )
+    styles = (
+        f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="{W}">'
+        '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>'
+        '<w:rPr><w:sz w:val="22"/></w:rPr></w:style>'
+        '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/>'
+        '<w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="200"/></w:pPr>'
+        '<w:rPr><w:b/><w:color w:val="14324F"/></w:rPr></w:style></w:styles>'
+    )
+    rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rIdStyles" Type="{R}/styles" Target="styles.xml"/>'
+        f'<Relationship Id="rIdImg" Type="{R}/image" Target="media/bands.png"/>'
+        "</Relationships>"
+    )
+    root_rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rId1" Type="{R}/officeDocument" Target="word/document.xml"/>'
+        "</Relationships>"
+    )
+    types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Default Extension="png" ContentType="image/png"/>'
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
+        "</Types>"
+    )
+    return _zip(
+        [
+            ("[Content_Types].xml", types),
+            ("_rels/.rels", root_rels),
+            ("word/document.xml", document),
+            ("word/styles.xml", styles),
+            ("word/_rels/document.xml.rels", rels),
+            ("word/media/bands.png", _bands_png()),
+        ]
+    )
+
+
+def _color_shape(lines, x, y, cx, cy, fill=None, text_color="FFFFFF", align="ctr", anchor="ctr"):
+    """lines is a list of (text, size in hundredths of a point)."""
+    paragraphs = []
+    for text, size in lines:
+        paragraphs.append(
+            f'<a:p><a:pPr algn="{align}"/><a:r>'
+            f'<a:rPr sz="{size}" b="1">'
+            f'<a:solidFill><a:srgbClr val="{text_color}"/></a:solidFill></a:rPr>'
+            f"<a:t>{_xml(text)}</a:t></a:r></a:p>"
+        )
+    if not paragraphs:
+        paragraphs.append("<a:p/>")
+    fill_xml = f'<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill>' if fill else ""
+    return (
+        "<p:sp><p:spPr><a:xfrm>"
+        f'<a:off x="{int(x)}" y="{int(y)}"/><a:ext cx="{int(cx)}" cy="{int(cy)}"/>'
+        f"</a:xfrm>{fill_xml}</p:spPr>"
+        f'<p:txBody><a:bodyPr anchor="{anchor}"/>'
+        + "".join(paragraphs)
+        + "</p:txBody></p:sp>"
+    )
+
+
+def _slide(background, shapes):
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<p:sld xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{NS_OFFICE}"><p:cSld>'
+        f'<p:bg><p:bgPr><a:solidFill><a:srgbClr val="{background}"/></a:solidFill></p:bgPr></p:bg>'
+        '<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/></p:nvGrpSpPr><p:grpSpPr/>'
+        + "".join(shapes)
+        + "</p:spTree></p:cSld></p:sld>"
+    )
+
+
+def build_colorful_pptx():
+    inch = 914400
+    slide_cx, slide_cy = 12192000, 6858000
+    presentation = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<p:presentation xmlns:p="{P}" xmlns:r="{NS_OFFICE}" xmlns:a="{A}">'
+        f'<p:sldSz cx="{slide_cx}" cy="{slide_cy}"/>'
+        '<p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst>'
+        "</p:presentation>"
+    )
+    cards = []
+    card_w = int(2.9 * inch)
+    gap = int(0.2 * inch)
+    left = int(0.4 * inch)
+    for index, (name, color) in enumerate(_SWATCHES[:4]):
+        ink = "3A2A00" if color == "E0A100" else "FFFFFF"
+        cards.append(
+            _color_shape(
+                [(str(24 - index * 3), 3600), (name, 1600)],
+                left + index * (card_w + gap),
+                int(1.7 * inch),
+                card_w,
+                int(2.15 * inch),
+                fill=color,
+                text_color=ink,
+            )
+        )
+    bars = []
+    bar_colors = (
+        ("North", 0.92, "E15A4A", "FFFFFF"),
+        ("South", 0.66, "0E8A84", "FFFFFF"),
+        ("East", 1.0, "E0A100", "3A2A00"),
+        ("West", 0.5, "5B4BDB", "FFFFFF"),
+        ("Lake", 0.78, "2E8B57", "FFFFFF"),
+    )
+    max_bar = int(12.2 * inch)
+    for index, (name, fraction, color, ink) in enumerate(bar_colors):
+        bars.append(
+            _color_shape(
+                [(name, 1400)],
+                int(0.4 * inch),
+                int((4.15 + index * 0.58) * inch),
+                int(max_bar * fraction),
+                int(0.46 * inch),
+                fill=color,
+                text_color=ink,
+                align="l",
+            )
+        )
+    slide1 = _slide(
+        "14324F",
+        [
+            _color_shape(
+                [("Color Studio", 4400)],
+                int(0.4 * inch),
+                int(0.28 * inch),
+                int(12 * inch),
+                int(0.7 * inch),
+                text_color="FFFFFF",
+                align="l",
+                anchor="b",
+            ),
+            _color_shape(
+                [("Flat color on a dark slide", 1800)],
+                int(0.4 * inch),
+                int(1.05 * inch),
+                int(12 * inch),
+                int(0.4 * inch),
+                text_color="D6E4F0",
+                align="l",
+                anchor="t",
+            ),
+            *cards,
+            *bars,
+        ],
+    )
+    seasons = (
+        ("Spring", "1F8A5B", "FFFFFF"),
+        ("Summer", "E0A100", "3A2A00"),
+        ("Autumn", "E15A4A", "FFFFFF"),
+        ("Winter", "2F6FBF", "FFFFFF"),
+    )
+    panel_w = int(6.2 * inch)
+    panel_h = int(3.2 * inch)
+    origin_x = int(0.35 * inch)
+    origin_y = int(0.35 * inch)
+    panels = []
+    for index, (name, color, ink) in enumerate(seasons):
+        panels.append(
+            _color_shape(
+                [(name, 3200)],
+                origin_x + (index % 2) * (panel_w + int(0.22 * inch)),
+                origin_y + (index // 2) * (panel_h + int(0.22 * inch)),
+                panel_w,
+                panel_h,
+                fill=color,
+                text_color=ink,
+            )
+        )
+    slide2 = _slide("F6F1E7", panels)
+    types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<Types xmlns="{CT}">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
+        "</Types>"
+    )
+    return _zip(
+        [
+            ("[Content_Types].xml", types),
+            ("_rels/.rels", _rels([("rId1", "officeDocument", "ppt/presentation.xml", False)])),
+            ("ppt/presentation.xml", presentation),
+            ("ppt/_rels/presentation.xml.rels", _rels([
+                ("rId1", "slide", "slides/slide1.xml", False),
+                ("rId2", "slide", "slides/slide2.xml", False),
+            ])),
+            ("ppt/slides/slide1.xml", slide1),
+            ("ppt/slides/slide2.xml", slide2),
+        ]
+    )
+
+
+def _lerp(start, end, t):
+    return tuple(_hex_byte(start[i] + (end[i] - start[i]) * t) for i in range(3))
+
+
+def _hex_rgb(rgb):
+    return "{:02X}{:02X}{:02X}".format(*rgb)
+
+
+def build_colorful_xlsx():
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    # Column gradients, light at the bottom of the sheet and dark on the
+    # header row, where the name is drawn in white (gold uses dark text).
+    families = (
+        ("Coral", (255, 196, 186), (176, 42, 36)),
+        ("Teal", (176, 230, 224), (8, 92, 88)),
+        ("Gold", (255, 226, 150), (168, 104, 8)),
+        ("Iris", (206, 198, 255), (58, 42, 168)),
+        ("Fern", (186, 228, 186), (18, 96, 48)),
+        ("Sky", (186, 214, 255), (20, 64, 140)),
+    )
+    steps = 12
+    grid = []
+    for row in range(steps):
+        # Row 0 is the darkest step so the names sit on a strong color.
+        t = 1 - row / (steps - 1)
+        grid.append([(_lerp(light, dark, t), name if row == 0 else "") for name, light, dark in families])
+
+    fonts = [
+        '<font><sz val="11"/><color rgb="FF1A1A1A"/><name val="Calibri"/></font>',
+        '<font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>',
+        '<font><b/><sz val="12"/><color rgb="FF3A2A00"/><name val="Calibri"/></font>',
+    ]
+    fills = ['<fill><patternFill patternType="none"/></fill>']
+    xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>']
+
+    def style_for(rgb, font_id):
+        fills.append(
+            '<fill><patternFill patternType="solid">'
+            f'<fgColor rgb="FF{_hex_rgb(rgb)}"/></patternFill></fill>'
+        )
+        xfs.append(
+            f'<xf numFmtId="0" fontId="{font_id}" fillId="{len(fills) - 1}" '
+            'borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1">'
+            '<alignment horizontal="center" vertical="center"/></xf>'
+        )
+        return len(xfs) - 1
+
+    rows = []
+    for row_index, row in enumerate(grid):
+        cells = []
+        for column, (rgb, label) in enumerate(row):
+            # Gold's dark end is still warm; dark text keeps the name readable.
+            font_id = 2 if row_index == 0 and column == 2 else (1 if row_index == 0 else 0)
+            style = style_for(rgb, font_id)
+            ref = f"{chr(ord('A') + column)}{row_index + 1}"
+            if label:
+                cells.append(
+                    f'<c r="{ref}" s="{style}" t="inlineStr"><is><t>{_xml(label)}</t></is></c>'
+                )
+            else:
+                cells.append(f'<c r="{ref}" s="{style}"/>')
+        rows.append(f'<row r="{row_index + 1}" ht="24" customHeight="1">{"".join(cells)}</row>')
+    palette = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<worksheet xmlns="{main}">'
+        '<sheetFormatPr defaultRowHeight="24"/>'
+        '<cols><col min="1" max="6" width="16" customWidth="1"/></cols>'
+        f'<sheetData>{"".join(rows)}</sheetData></worksheet>'
+    )
+    season_cells = []
+    for column, (name, color) in enumerate(
+        (("Spring", "1F8A5B"), ("Summer", "E0A100"), ("Autumn", "E15A4A"), ("Winter", "2F6FBF"))
+    ):
+        rgb = tuple(int(color[i:i + 2], 16) for i in (0, 2, 4))
+        font_id = 2 if color == "E0A100" else 1
+        style = style_for(rgb, font_id)
+        ref = f"{chr(ord('A') + column)}1"
+        season_cells.append(
+            f'<c r="{ref}" s="{style}" t="inlineStr"><is><t>{name}</t></is></c>'
+        )
+    seasons = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<worksheet xmlns="{main}">'
+        '<sheetFormatPr defaultRowHeight="36"/>'
+        '<cols><col min="1" max="4" width="18" customWidth="1"/></cols>'
+        f'<sheetData><row r="1" ht="36" customHeight="1">{"".join(season_cells)}</row></sheetData>'
+        "</worksheet>"
+    )
+    styles = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<styleSheet xmlns="{main}">'
+        f'<fonts count="{len(fonts)}">{"".join(fonts)}</fonts>'
+        f'<fills count="{len(fills)}">{"".join(fills)}</fills>'
+        '<borders count="1"><border/></borders>'
+        f'<cellXfs count="{len(xfs)}">{"".join(xfs)}</cellXfs>'
+        "</styleSheet>"
+    )
+    workbook = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<workbook xmlns="{main}" xmlns:r="{NS_OFFICE}"><sheets>'
+        '<sheet name="Color Studio" sheetId="1" r:id="rId1"/>'
+        '<sheet name="Seasons" sheetId="2" r:id="rId2"/>'
+        "</sheets></workbook>"
+    )
+    types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<Types xmlns="{CT}">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        "</Types>"
+    )
+    return _zip(
+        [
+            ("[Content_Types].xml", types),
+            ("_rels/.rels", _rels([("rId1", "officeDocument", "xl/workbook.xml", False)])),
+            ("xl/workbook.xml", workbook),
+            ("xl/styles.xml", styles),
+            ("xl/worksheets/sheet1.xml", palette),
+            ("xl/worksheets/sheet2.xml", seasons),
+            ("xl/_rels/workbook.xml.rels", _rels([
+                ("rId1", "worksheet", "worksheets/sheet1.xml", False),
+                ("rId2", "worksheet", "worksheets/sheet2.xml", False),
+                ("rId3", "styles", "styles.xml", False),
+            ])),
+        ]
+    )
+
+
 def main():
     sample = build_pdf(
         [
@@ -809,6 +1367,10 @@ def main():
         (directory / "encrypted.xlsx").write_bytes(encrypted_xlsx)
         (directory / "formats.xlsx").write_bytes(formats_xlsx)
         (directory / "outline.pdf").write_bytes(outline_pdf)
+        (directory / "colorful.pdf").write_bytes(build_colorful_pdf())
+        (directory / "colorful.docx").write_bytes(build_colorful_docx())
+        (directory / "colorful.pptx").write_bytes(build_colorful_pptx())
+        (directory / "colorful.xlsx").write_bytes(build_colorful_xlsx())
         encrypted = directory / "encrypted.pdf"
         # qpdf uses a random salt, so keep an existing file to avoid churn.
         if encrypted.exists():
