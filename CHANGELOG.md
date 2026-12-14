@@ -3,6 +3,28 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- macOS 12 or later. PDF, Word (DOC and DOCX), PowerPoint and Excel open
+  the same way as on iOS. DOCX uses WKWebView. The page paints its own
+  background, because the WebView plugin has no background-color API on
+  macOS. Windows and Linux are not supported yet.
+- A sandboxed macOS app needs the outgoing-network entitlement for HTTP
+  documents, the user-selected-files entitlement to open a file chosen
+  in the system picker, and the print entitlement for the Print button.
+- XLSX: every empty cell in a row keeps its fill and gridlines. Only the
+  first empty cell of each row was drawn, so filled rows without text
+  showed one colored cell.
+- The toolbar's outline button appears only when the document has an
+  outline (a PDF with bookmarks). It used to stay visible but disabled for
+  every other document.
+- On macOS the DOCX viewer paints the viewer background around the pages
+  (it was white). The example's macOS app has the print entitlement, which
+  printing needs in a sandboxed app.
+- The example gallery includes colorful sample documents (`colorful.pdf`,
+  `colorful.pptx`, `colorful.xlsx` and `colorful.docx`) beside the plainer
+  files the tests use. `colorful.pdf` has bookmarks for the outline sheet.
+
 ## 0.5.1
 
 - WebAssembly: sharing a document on the web no longer imports `share_plus`,

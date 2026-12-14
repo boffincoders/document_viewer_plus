@@ -15,15 +15,15 @@ platforms:
   web:
 
 screenshots:
-  - description: Opening PowerPoint, Excel, Word 97-2003 and Word DOCX files in the Flutter viewer.
+  - description: Opening colorful PDF, PowerPoint, Excel and Word DOCX files in the Flutter viewer.
     path: screenshots/demo.gif
-  - description: A PowerPoint PPTX slide in the Flutter document viewer.
+  - description: Two colorful PowerPoint PPTX slides in the Flutter document viewer.
     path: screenshots/pptx-viewer.png
-  - description: An Excel XLSX worksheet with a link cell in the Flutter document viewer.
+  - description: An Excel XLSX worksheet of filled cells in the Flutter document viewer.
     path: screenshots/xlsx-viewer.png
   - description: A Word 97-2003 DOC document shown as text pages.
     path: screenshots/doc-viewer.png
-  - description: A Word DOCX document with a table, an image and links.
+  - description: A Word DOCX document with a shaded heading, a picture and a colored table.
     path: screenshots/docx-viewer.png
   - description: Thumbnails of PDF, Word, PowerPoint and Excel documents with format badges.
     path: screenshots/office-gallery.png
@@ -31,9 +31,9 @@ screenshots:
     path: screenshots/pdf-search.png
   - description: An on-device PDF summary with key sentences, page numbers and keywords.
     path: screenshots/pdf-summary.png
-  - description: A grid of cached PDF thumbnails with locked and damaged documents.
-    path: screenshots/pdf-thumbnail-gallery.png
-  - description: The PDF viewer toolbar with the document name, page indicator and zoom.
+  - description: The PDF outline sheet listing the document's bookmarks.
+    path: screenshots/pdf-outline.png
+  - description: A colorful PDF in the Flutter viewer with the document name, page indicator and zoom.
     path: screenshots/pdf-viewer.png
 
 topics:

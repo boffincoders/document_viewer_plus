@@ -30,14 +30,14 @@ schema: article
   <table>
     <thead><tr><th>Source</th><th>Use</th><th>Notes</th></tr></thead>
     <tbody>
-      <tr><td><code>DocumentSource.file(path)</code></td><td>Local files</td><td>Android and iOS. Cache key includes size and modification time.</td></tr>
+      <tr><td><code>DocumentSource.file(path)</code></td><td>Local files</td><td>Android, iOS and macOS. Cache key includes size and modification time.</td></tr>
       <tr><td><code>DocumentSource.bytes(bytes, name:, id:)</code></td><td>Memory</td><td>Pass <code>id</code> to skip hashing large documents for the cache key.</td></tr>
       <tr><td><code>DocumentSource.network(uri, headers:)</code></td><td>HTTP(S)</td><td>Downloaded into memory up to <code>maxDocumentBytes</code>. Headers are never logged.</td></tr>
     </tbody>
   </table>
   <p>The format is detected from the content when the whole file is available, so Office bytes need no file
   name. PDF, and from 0.2.0 DOCX, PPTX, XLSX and DOC (Word 97-2003), are supported. DOCX renders on the device
-  with the bundled docx-preview library in a local page without network access: a WebView on Android and iOS,
+  with the bundled docx-preview library in a local page without network access: a WebView on Android, iOS and macOS,
   an iframe on the web. PPTX and XLSX are drawn as Flutter pages. DOC shows extracted text on reading pages.</p>
 
   <h2 id="viewer">DocumentViewer</h2>
@@ -83,7 +83,7 @@ schema: article
       <tr><td><code>showLayout</code></td><td><code>true</code></td><td>Layout menu: scroll direction and, for Excel and Word 97-2003, paper size.</td></tr>
       <tr><td><code>pageSizes</code></td><td><code>DocumentPageSize.common</code></td><td>Paper sizes offered in the layout menu.</td></tr>
       <tr><td><code>style</code></td><td>theme</td><td><code>DocumentToolbarStyle</code>: background, text and icon colors, text styles, elevation and height.</td></tr>
-      <tr><td><code>showOutline</code></td><td><code>true</code></td><td>Outline sheet. Disabled when the document has no outline.</td></tr>
+      <tr><td><code>showOutline</code></td><td><code>true</code></td><td>Outline sheet. Shown only when the document has an outline (PDF bookmarks).</td></tr>
       <tr><td><code>showShare</code></td><td><code>true</code></td><td>Shares the original file. A browser that cannot share files downloads it instead.</td></tr>
       <tr><td><code>showPrint</code></td><td><code>true</code></td><td>Prints a PDF. Disabled for other formats.</td></tr>
       <tr><td><code>actions</code></td><td>none</td><td>App buttons (<code>DocumentToolbarAction</code>) after the built-in controls.</td></tr>
@@ -181,7 +181,7 @@ schema: article
   ),
 );</code></pre>
   <ul>
-    <li>Thumbnails are cached in memory and, on Android and iOS, in the app's private cache directory under hashed names.</li>
+    <li>Thumbnails are cached in memory and, on Android, iOS and macOS, in the app's private cache directory under hashed names.</li>
     <li>Request headers are part of the cache key only as a hash, so different credentials never share thumbnails.</li>
     <li>Nothing is uploaded: search and summaries run on the device.</li>
   </ul>
@@ -193,7 +193,8 @@ schema: article
       <tr><td>Android</td><td>Supported. Network sources need the INTERNET permission.</td></tr>
       <tr><td>iOS 15+</td><td>Supported. Plain <code>http://</code> needs an App Transport Security exception.</td></tr>
       <tr><td>Web</td><td>Supported in JavaScript and WebAssembly builds. No file paths; network sources need CORS; memory-only thumbnail cache.</td></tr>
-      <tr><td>macOS, Windows, Linux</td><td>Not supported yet.</td></tr>
+      <tr><td>macOS 12+</td><td>Supported. A sandboxed app needs <code>com.apple.security.network.client</code> for HTTP documents , <code>com.apple.security.files.user-selected.read-only</code> to open a picked file and <code>com.apple.security.print</code> for the Print button.</td></tr>
+      <tr><td>Windows, Linux</td><td>Not supported yet.</td></tr>
     </tbody>
   </table>
 

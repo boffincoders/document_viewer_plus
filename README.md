@@ -6,7 +6,7 @@
 
 One widget, MIT, no license key. Display, search and summarise PDF, Word
 (DOC and DOCX), PowerPoint (PPTX) and Excel (XLSX) on the device, and
-generate thumbnails (PNG preview images), on Android, iOS and the web.
+generate thumbnails (PNG preview images), on Android, iOS, macOS and the web.
 Nothing is uploaded.
 
 **[Live demo](https://boffincoders.github.io/document_viewer_plus/demo/)** ·
@@ -14,7 +14,7 @@ Nothing is uploaded.
 **[API reference](https://pub.dev/documentation/document_viewer_plus/latest/)**
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/demo.gif" alt="Flutter document viewer opening PowerPoint, Excel, Word 97-2003 and Word DOCX files" width="260">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/demo.gif" alt="Flutter document viewer opening colorful PDF, PowerPoint, Excel and Word DOCX files" width="260">
 </p>
 
 <p align="center">
@@ -25,7 +25,8 @@ Nothing is uploaded.
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-thumbnail-gallery.png" alt="Flutter PDF thumbnail gallery" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-viewer.png" alt="Flutter PDF viewer showing a colorful PDF" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-outline.png" alt="PDF outline sheet with bookmarks" width="160">
   <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-search.png" alt="Flutter PDF viewer with highlighted search matches" width="160">
   <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pdf-summary.png" alt="On-device PDF summary with page numbers and keywords" width="160">
   <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/office-gallery.png" alt="Thumbnails of PDF, Word, PowerPoint and Excel documents with format badges" width="160">
@@ -66,13 +67,13 @@ Nothing is uploaded.
 flutter pub add document_viewer_plus
 ```
 
-Requirements: Flutter 3.50 (Dart 3.14) or later; Android, iOS 15 or later, or
-a modern browser. PDF
+Requirements: Flutter 3.50 (Dart 3.14) or later; Android, iOS 15 or later,
+macOS 12 or later, or a modern browser. PDF
 rendering uses [PDFium](https://pdfium.googlesource.com/pdfium/) through the
 [pdfrx](https://pub.dev/packages/pdfrx) package (WebAssembly on the web; both
 the JavaScript and the `--wasm` web builds work). DOCX renders in a
-[WebView](https://pub.dev/packages/webview_flutter) on Android and iOS and in
-an iframe on the web. PPTX, XLSX and DOC are drawn with Flutter widgets.
+[WebView](https://pub.dev/packages/webview_flutter) on Android, iOS and macOS
+and in an iframe on the web. PPTX, XLSX and DOC are drawn with Flutter widgets.
 
 ## Flutter document viewer
 
@@ -215,7 +216,9 @@ PdfrxLocalizations.delegate((locale) => switch (locale.languageCode) {
 `DocumentRenderer.outline` reads the outline without a widget.
 `DocumentController.outline` is filled after the document opens, and
 `goToOutline` scrolls to an entry. The toolbar's outline button does the
-same. A PDF without bookmarks, and every other format, has an empty outline.
+same. A PDF without bookmarks, and every other format, has an empty outline,
+and then the toolbar shows no outline button. The example's `colorful.pdf`
+has bookmarks.
 
 ```dart
 final outline = await DocumentRenderer.outline(DocumentSource.file(path));
@@ -506,7 +509,8 @@ print('${info.format.name}: ${info.pageCount} pages');
 | Android | Supported |
 | iOS 15+ | Supported |
 | Web (JavaScript and WebAssembly builds) | Supported; files as bytes or `blob:` URLs |
-| macOS, Windows, Linux | Not supported yet |
+| macOS 12+ | Supported |
+| Windows, Linux | Not supported yet |
 
 Check support at runtime with `DocumentRenderer.isSupported(format)` and
 `DocumentRenderer.capabilitiesOf(format)`.
@@ -515,9 +519,9 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
 
 - File and byte sources work offline (for example in airplane mode). Network
   sources need connectivity and are downloaded into memory.
-- Thumbnails are cached in memory (32 MiB by default) and, on Android and
-  iOS, in the app's private cache directory (100 MiB by default). The web
-  uses the memory cache only. Cache file names are SHA-256 hashes,
+- Thumbnails are cached in memory (32 MiB by default) and, on Android, iOS
+  and macOS, in the app's private cache directory (100 MiB by default). The
+  web uses the memory cache only. Cache file names are SHA-256 hashes,
   so file paths and URLs never appear on disk. Cache keys for files include
   the size and modification time, so edited files are re-rendered.
 - Request headers are part of the cache key only as a hash: different
@@ -554,6 +558,10 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   allowed; prefer `https://`.
 - **iOS** needs no extra keys for `https://` URLs. Plain `http://` URLs need
   an App Transport Security exception.
+- **macOS**: a sandboxed app needs `com.apple.security.network.client` for
+  HTTP documents, `com.apple.security.files.user-selected.read-only` to
+  read a file the user picks and `com.apple.security.print` for the Print
+  button. The example app sets all three.
 - Reading files only needs access to the path you pass; the package does not
   request storage permissions.
 - **Web**: browsers have no file paths. Pass a picked file's bytes with
@@ -612,16 +620,17 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   default.
 - Network documents are held in memory, up to `maxDocumentBytes`
   (100 MiB by default); larger documents fail with `tooLarge`.
-- Android, iOS and web; desktop platforms are not supported yet.
+- Android, iOS, macOS and web. Windows and Linux are not supported yet.
 - `DefaultDocumentError` messages and the viewer's page announcement for
   screen readers are in English; use `errorBuilder` for localised messages.
 
 ## Example
 
 The [example app](example/) shows a thumbnail gallery of PDF, DOCX, PPTX,
-XLSX and DOC files (from files and from bytes) with format badges, a full
-viewer with page navigation, zoom and an overlay toggle, a password prompt,
-error states, opening a URL and opening a file picked from the device.
+XLSX and DOC files (from files and from bytes) with format badges, including
+colorful sample documents, a full viewer with page navigation, zoom and an
+overlay toggle, a password prompt, error states, opening a URL and opening
+a file picked from the device.
 
 ## License
 
