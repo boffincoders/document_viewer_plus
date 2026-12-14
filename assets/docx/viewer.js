@@ -1,6 +1,6 @@
 // document_viewer_plus DOCX viewer page.
 //
-// Runs inside a local WebView (Android, iOS) or an iframe (web) with a
+// Runs inside a local WebView (Android, iOS, macOS) or an iframe (web) with a
 // Content-Security-Policy that blocks network access and inline scripts.
 // The host talks to it with dvpCall(json) and receives JSON messages:
 //   responses {id, ok, result | error}  and events {event, ...}.
@@ -179,7 +179,10 @@
   // ---- Layout, zoom and scrolling -----------------------------------------
   // Fits the page's width; side by side, the whole page.
   function fitScale() {
-    if (!pageWidth) { return 1; }
+    // A WebView that is not on screen yet reports a 0×0 viewport. Fitting
+    // that yields a negative scale, which macOS WKWebView applies. Wait for
+    // a real width; the resize handler fits again.
+    if (!pageWidth || window.innerWidth <= 2 * PAGE_GAP) { return 1; }
     var scale = (window.innerWidth - 2 * PAGE_GAP) / pageWidth;
     if (horizontal && pageHeight) {
       scale = Math.min(scale, (window.innerHeight - 2 * PAGE_GAP) / pageHeight);
@@ -418,8 +421,18 @@
     },
 
     goToPage: function (args) {
-      var page = pages()[args.index];
-      if (page) { scrollToPage(page); }
+      var index = Number(args.index);
+      var page = pages()[index];
+      if (!page) { return null; }
+      scrollToPage(page);
+      // Publish the requested page here. macOS WKWebView does not always
+      // deliver the scroll event that reportPage listens for, so the
+      // indicator would otherwise stay on the previous page.
+      if (index !== currentPage) {
+        currentPage = index;
+        post({ event: 'page', index: index });
+      }
+      reportLayout();
       return null;
     },
 

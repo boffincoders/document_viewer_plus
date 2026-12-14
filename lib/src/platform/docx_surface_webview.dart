@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -8,16 +9,24 @@ import 'docx_surface.dart';
 /// The name of the JavaScript channel the viewer page posts to.
 const String _channelName = 'DvpChannel';
 
-/// A [DocxSurface] backed by a platform WebView (Android and iOS).
+/// A [DocxSurface] backed by a platform WebView (Android, iOS and macOS).
 ///
 /// It works without being shown, so thumbnails need no visible widget.
 class WebViewDocxSurface implements DocxSurface {
   /// Creates a surface that paints [background] behind the pages.
   /// [visible] is ignored: a WebView works shown or not.
+  ///
+  /// On macOS `webview_flutter` has no background-color API for WKWebView
+  /// (it throws [UnimplementedError]) and the view is opaque white, so the
+  /// page paints [background] itself once it has loaded.
   WebViewDocxSurface({required Color background, bool visible = true}) {
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(background)
+    final paintsOwnBackground = defaultTargetPlatform == TargetPlatform.macOS;
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted);
+    if (!paintsOwnBackground) {
+      controller.setBackgroundColor(background);
+    }
+    _controller = controller
       ..addJavaScriptChannel(
         _channelName,
         onMessageReceived: (message) {
@@ -33,6 +42,9 @@ class WebViewDocxSurface implements DocxSurface {
           onNavigationRequest: (request) => isDocxViewerUrl(request.url)
               ? NavigationDecision.navigate
               : NavigationDecision.prevent,
+          onPageFinished: paintsOwnBackground
+              ? (_) => _paintBackground(background)
+              : null,
         ),
       );
     unawaited(_controller.enableZoom(false).catchError((Object _) {}));
@@ -44,6 +56,17 @@ class WebViewDocxSurface implements DocxSurface {
 
   @override
   Stream<String> get messages => _messages.stream;
+
+  void _paintBackground(Color background) {
+    if (_disposed) {
+      return;
+    }
+    unawaited(
+      _controller
+          .runJavaScript(paintBackgroundScript(background))
+          .catchError((Object _) {}),
+    );
+  }
 
   @override
   Future<void> load() => _controller.loadFlutterAsset(docxViewerAsset);
@@ -118,3 +141,9 @@ String jsStringLiteral(String value) {
   buffer.write("'");
   return buffer.toString();
 }
+
+/// The script that makes the viewer page paint [background] behind its
+/// pages, for WebViews without a background-color API.
+String paintBackgroundScript(Color background) =>
+    'document.documentElement.style.background = '
+    '${jsStringLiteral(cssColor(background))}';

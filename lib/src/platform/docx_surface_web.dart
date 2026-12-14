@@ -30,7 +30,7 @@ class IframeDocxSurface implements DocxSurface {
       ..style.border = '0'
       ..style.width = '100%'
       ..style.height = '100%'
-      ..style.backgroundColor = _css(background);
+      ..style.backgroundColor = cssColor(background);
     _listener = ((web.MessageEvent event) {
       final source = event.source;
       final data = event.data;
@@ -115,7 +115,3 @@ class IframeDocxSurface implements DocxSurface {
       ..remove();
   }
 }
-
-String _css(Color color) =>
-    'rgba(${(color.r * 255).round()}, ${(color.g * 255).round()}, '
-    '${(color.b * 255).round()}, ${color.a})';

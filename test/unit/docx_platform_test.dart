@@ -78,4 +78,18 @@ void main() {
     expect(a.hashCode, b.hashCode);
     expect(a, isNot(c));
   });
+
+  group('page background', () {
+    test('cssColor writes rgba with 0-255 channels', () {
+      expect(cssColor(const Color(0xFFE5E5E5)), 'rgba(229, 229, 229, 1.0)');
+      expect(cssColor(const Color(0x00000000)), 'rgba(0, 0, 0, 0.0)');
+    });
+
+    test('paintBackgroundScript sets the root background', () {
+      expect(
+        paintBackgroundScript(const Color(0xFF102030)),
+        "document.documentElement.style.background = 'rgba(16, 32, 48, 1.0)'",
+      );
+    });
+  });
 }

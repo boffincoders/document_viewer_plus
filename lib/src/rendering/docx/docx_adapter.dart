@@ -51,8 +51,8 @@ const double docxMinZoom = 0.25;
 const double docxMaxZoom = 5;
 
 /// Renders DOCX documents with the bundled docx-preview library in a local
-/// page without network access: a WebView on Android and iOS, an iframe on
-/// the web.
+/// page without network access: a WebView on Android, iOS and macOS, an
+/// iframe on the web.
 class DocxRendererAdapter implements RendererAdapter {
   /// Creates the adapter. [createSurface] defaults to the platform's page.
   const DocxRendererAdapter({this.createSurface});

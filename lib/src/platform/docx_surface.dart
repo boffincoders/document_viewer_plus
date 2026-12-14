@@ -4,8 +4,8 @@ import 'package:flutter/widgets.dart';
 const String docxViewerAsset =
     'packages/document_viewer_plus/assets/docx/viewer.html';
 
-/// A local page that runs the bundled DOCX viewer: a WebView on Android and
-/// iOS, an iframe on the web.
+/// A local page that runs the bundled DOCX viewer: a WebView on Android, iOS
+/// and macOS, an iframe on the web.
 ///
 /// The page has no network access and cannot navigate. The host sends JSON
 /// requests with [send] and receives JSON strings on [messages].
@@ -31,3 +31,13 @@ abstract class DocxSurface {
   /// Releases the page. Safe to call more than once.
   Future<void> dispose();
 }
+
+/// [color] as a CSS `rgba()` value, for pages that paint their own
+/// background.
+///
+/// ```dart
+/// cssColor(const Color(0xFFE5E5E5)); // 'rgba(229, 229, 229, 1.0)'
+/// ```
+String cssColor(Color color) =>
+    'rgba(${(color.r * 255).round()}, ${(color.g * 255).round()}, '
+    '${(color.b * 255).round()}, ${color.a})';

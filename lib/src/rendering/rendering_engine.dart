@@ -63,8 +63,8 @@ class RenderingEngine {
   /// The memory thumbnail cache.
   final MemoryLruCache memoryCache;
 
-  /// The persistent thumbnail cache: files on Android and iOS, none on the
-  /// web.
+  /// The persistent thumbnail cache: files on Android, iOS and macOS, none
+  /// on the web.
   final ThumbnailStore diskCache;
 
   final _Semaphore _slots;

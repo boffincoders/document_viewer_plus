@@ -85,7 +85,7 @@ jobs:
       - run: ./scripts/test_web.sh
 
   example-ios:
-    name: Build example (iOS, no code signing)
+    name: Build example (iOS and macOS, no release signing)
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -96,4 +96,6 @@ jobs:
           cache: true
       - run: ./scripts/setup.sh
       - run: flutter build ios --debug --no-codesign
+        working-directory: example
+      - run: flutter build macos --debug
         working-directory: example

@@ -10,10 +10,11 @@ Usage: ./scripts/test_devices.sh [--ios-only | --android-only] [--no-physical]
 
 Finds a running iOS Simulator and Android emulator (or starts one) and any
 connected physical iPhones and Android phones, runs example/integration_test
-on each and prints a per-device summary. Fails if a simulator/emulator cannot
-be started or any test fails. Physical devices are optional: none connected
-is reported, not a failure. iOS needs macOS, and physical iPhones need code
-signing set up for the example (Xcode > Runner > Signing).
+on each and prints a per-device summary. On a Mac it also runs them on the
+macOS desktop. Fails if a simulator/emulator cannot be started or any test
+fails. Physical devices are optional: none connected is reported, not a
+failure. iOS needs macOS, and physical iPhones need code signing set up for
+the example (Xcode > Runner > Signing).
 USAGE
 }
 
@@ -41,6 +42,21 @@ for d in json.load(sys.stdin):
     if d.get("emulator") and d.get("targetPlatform", "").startswith(prefix):
         print(d["id"]); break
 ' "$1"
+}
+
+# "usb" or "network" for a physical iOS device, from Xcode's device list.
+# Integration tests cannot start on a wireless device: flutter test forces
+# disablePortPublication, so --publish-port is not available.
+ios_interface() {
+  local id="$1"
+  xcrun xcdevice list 2>/dev/null | python3 -c '
+import json, sys
+want = sys.argv[1]
+for device in json.load(sys.stdin):
+    if device.get("identifier") == want:
+        print(device.get("interface") or "")
+        break
+' "$id"
 }
 
 # Prints "<id> <platform>" for every connected physical phone.
@@ -156,6 +172,10 @@ run_on() {
   fi
 }
 
+if [[ "$(uname -s)" == Darwin ]]; then
+  run_on "macOS" darwin none macos
+fi
+
 $want_ios && run_on "iOS Simulator" ios start_ios
 $want_android && run_on "Android emulator" android start_android
 
@@ -167,6 +187,11 @@ if $want_physical; then
     if [[ "$platform" == android ]] && ! $want_android; then continue; fi
     found=true
     if [[ "$platform" == ios ]]; then
+      if [[ "$(ios_interface "$id")" == network ]]; then
+        results+=("Physical iOS ($id): wireless, skipped (a cable is required)")
+        info "Skipping wireless iOS device $id"
+        continue
+      fi
       run_on "Physical iPhone" ios none "$id"
     else
       run_on "Physical Android phone" android none "$id"
