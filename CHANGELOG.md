@@ -3,6 +3,14 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- WebAssembly: sharing a document on the web no longer imports `share_plus`,
+  so the package is WebAssembly-compatible again. A browser that can share a
+  file opens its share sheet; otherwise the file downloads, as before, now
+  through a blob URL so large documents download too. Dismissing the sheet is
+  not an error. Android and iOS still use the system share sheet.
+
 ## 0.5.0
 
 - PDF text can be selected and copied. `DocumentViewer.enableTextSelection`
