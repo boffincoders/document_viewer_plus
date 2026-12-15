@@ -55,6 +55,227 @@
     return new Blob(parts);
   }
 
+  // ---- Preparing the document ---------------------------------------------
+  // docx-preview leaves out some things Word shows. They are put into the
+  // document's XML before it renders: results of fields, page numbers,
+  // headers and footers that a section takes from the one before it, page
+  // breaks between sections, and bullets from symbol fonts.
+  var W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  var XML_PART = /^word\/(document|header|footer|footnotes|endnotes|numbering)\d*\.xml$/;
+  // Stand for the page number and the number of pages until pages exist.
+  var PAGE_MARK = '';
+  var TOTAL_MARK = '';
+  // Characters of the Symbol and Wingdings fonts that lists use.
+  var SYMBOLS = {
+    f0b7: '•', f0a7: '▪', f0a8: '□', f06e: '■', f06f: '□', f06c: '●', f071: '❑', f072: '❒',
+    f075: '◆', f076: '❖', f0d8: '➢', f0e0: '→', f0e8: '➔', f0fc: '✓', f0fb: '✗', f0fe: '☑',
+    f02d: '–', f0b0: '°', f0a3: '≤', f0b3: '≥', f0b4: '×', f0ae: '→'
+  };
+
+  function tags(root, name) {
+    return Array.prototype.slice.call(root.getElementsByTagNameNS(W, name));
+  }
+
+  function child(node, name) {
+    for (var c = node.firstElementChild; c; c = c.nextElementSibling) {
+      if (c.namespaceURI === W && c.localName === name) { return c; }
+    }
+    return null;
+  }
+
+  function attr(node, name) {
+    return node ? node.getAttributeNS(W, name) || '' : '';
+  }
+
+  function symbols(text) {
+    return text.replace(/[-]/g, function (c) {
+      return SYMBOLS[c.charCodeAt(0).toString(16)] || '•';
+    });
+  }
+
+  // A run whose field marks and text are together is dropped as a whole, so
+  // each part gets a run of its own.
+  function splitFieldRuns(xml) {
+    tags(xml, 'fldChar').forEach(function (mark) {
+      var run = mark.parentNode;
+      if (!run || run.localName !== 'r') { return; }
+      var parts = Array.prototype.filter.call(run.children, function (c) {
+        return c.localName !== 'rPr';
+      });
+      if (parts.length < 2) { return; }
+      var style = child(run, 'rPr');
+      parts.forEach(function (part) {
+        var single = xml.createElementNS(W, 'w:r');
+        if (style) { single.appendChild(style.cloneNode(true)); }
+        single.appendChild(part);
+        run.parentNode.insertBefore(single, run);
+      });
+      run.parentNode.removeChild(run);
+    });
+  }
+
+  function markFor(instruction) {
+    var name = instruction.trim().split(/\s+/)[0].toUpperCase();
+    return name === 'PAGE' ? PAGE_MARK : name === 'NUMPAGES' ? TOTAL_MARK : '';
+  }
+
+  // Puts a mark in place of the stored result of page number fields.
+  function markPageFields(xml) {
+    function setText(texts, mark) {
+      texts.forEach(function (t, i) { t.textContent = i === 0 ? mark : ''; });
+    }
+    tags(xml, 'fldSimple').forEach(function (field) {
+      var mark = markFor(attr(field, 'instr'));
+      if (mark) { setText(tags(field, 't'), mark); }
+    });
+    tags(xml, 'p').forEach(function (p) {
+      var instruction = null;
+      var result = null;
+      tags(p, 'r').forEach(function (run) {
+        var kind = attr(child(run, 'fldChar'), 'fldCharType');
+        if (kind === 'begin') {
+          instruction = '';
+          result = null;
+        } else if (kind === 'separate') {
+          result = [];
+        } else if (kind === 'end') {
+          var mark = markFor(instruction || '');
+          if (mark && result && result.length) {
+            setText(result, mark);
+          } else if (mark) {
+            var added = xml.createElementNS(W, 'w:r');
+            var style = child(run, 'rPr');
+            if (style) { added.appendChild(style.cloneNode(true)); }
+            var text = added.appendChild(xml.createElementNS(W, 'w:t'));
+            text.textContent = mark;
+            run.parentNode.insertBefore(added, run);
+          }
+          instruction = null;
+          result = null;
+        } else if (result) {
+          result = result.concat(tags(run, 't'));
+        } else if (instruction !== null) {
+          tags(run, 'instrText').forEach(function (t) { instruction += t.textContent; });
+        }
+      });
+    });
+  }
+
+  function fixSections(xml) {
+    var sections = tags(xml, 'sectPr').filter(function (s) {
+      return s.parentNode.localName === 'body' || s.parentNode.localName === 'pPr';
+    });
+    for (var i = 1; i < sections.length; i++) {
+      var before = sections[i - 1];
+      var section = sections[i];
+      ['headerReference', 'footerReference'].forEach(function (name) {
+        var own = {};
+        tags(section, name).forEach(function (r) { own[attr(r, 'type')] = true; });
+        tags(before, name).forEach(function (r) {
+          if (!own[attr(r, 'type')]) { section.insertBefore(r.cloneNode(true), section.firstChild); }
+        });
+      });
+      var paragraph = before.parentNode.parentNode;
+      var hasBreak = tags(paragraph, 'br').some(function (b) { return attr(b, 'type') === 'page'; });
+      if (attr(child(section, 'type'), 'val') !== 'continuous' && !hasBreak) {
+        var run = paragraph.appendChild(xml.createElementNS(W, 'w:r'));
+        run.appendChild(xml.createElementNS(W, 'w:br')).setAttributeNS(W, 'w:type', 'page');
+      }
+    }
+  }
+
+  function fixBullets(xml) {
+    tags(xml, 'lvlText').forEach(function (text) {
+      var value = attr(text, 'val');
+      var shown = symbols(value);
+      if (shown === value) { return; }
+      text.setAttributeNS(W, 'w:val', shown);
+      var style = child(text.parentNode, 'rPr');
+      var fonts = style && child(style, 'rFonts');
+      if (fonts) { style.removeChild(fonts); }
+    });
+  }
+
+  function prepare(blob) {
+    return JSZip.loadAsync(blob).then(function (zip) {
+      var names = Object.keys(zip.files).filter(function (n) { return XML_PART.test(n); });
+      return Promise.all(names.map(function (name) {
+        return zip.file(name).async('string').then(function (text) {
+          var xml = new DOMParser().parseFromString(text, 'application/xml');
+          if (xml.getElementsByTagName('parsererror').length) { return; }
+          if (/numbering/.test(name)) {
+            fixBullets(xml);
+          } else {
+            splitFieldRuns(xml);
+            markPageFields(xml);
+            if (/document/.test(name)) { fixSections(xml); }
+          }
+          zip.file(name, new XMLSerializer().serializeToString(xml));
+        });
+      })).then(function () {
+        return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 1 } });
+      });
+      // A document this cannot read is left to the renderer, which reports it.
+    }).catch(function () { return blob; });
+  }
+
+  function numberPages() {
+    var list = pages();
+    Array.prototype.forEach.call(list, function (section, index) {
+      var walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+      for (var node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.data.indexOf(PAGE_MARK) >= 0 || node.data.indexOf(TOTAL_MARK) >= 0) {
+          node.data = node.data.split(PAGE_MARK).join(String(index + 1))
+            .split(TOTAL_MARK).join(String(list.length));
+        }
+      }
+    });
+  }
+
+  // Office fonts are missing on phones and most browsers. Without a fallback
+  // the browser picks a serif font for all of them.
+  var SERIF = /times|cambria|georgia|garamond|palatino|antiqua|bookman|century|serif|roman|song|mincho/i;
+  var MONO = /courier|consolas|mono|lucida console|menlo/i;
+
+  function withFallback(family) {
+    if (!family || /sans-serif|,\s*(serif|monospace)/.test(family) || /^(var\(|inherit|initial|unset)/.test(family)) {
+      return family;
+    }
+    if (MONO.test(family)) { return family + ', "Courier New", monospace'; }
+    if (SERIF.test(family) && !/sans/i.test(family)) { return family + ', "Times New Roman", serif'; }
+    return family + ', Carlito, "Helvetica Neue", Arial, Roboto, sans-serif';
+  }
+
+  // The renderer writes the text format of the default paragraph style as
+  // ".docx p, p.docx_normal span", which misses the text of paragraphs that
+  // name no style. :where keeps the rule as weak as the document defaults.
+  var DEFAULT_TEXT = /^\.docx p, (p\.docx_\S+ span)$/;
+
+  function fixStyles() {
+    function fix(style) {
+      if (!style) { return; }
+      if (style.fontFamily) { style.fontFamily = withFallback(style.fontFamily); }
+      for (var i = 0; i < style.length; i++) {
+        if (/^--.*font/i.test(style[i])) {
+          style.setProperty(style[i], withFallback(style.getPropertyValue(style[i]).trim()));
+        }
+      }
+    }
+    document.querySelectorAll('#styles style').forEach(function (element) {
+      Array.prototype.forEach.call(element.sheet ? element.sheet.cssRules : [], function (rule) {
+        if (rule.type !== CSSRule.STYLE_RULE) { return; }
+        var match = DEFAULT_TEXT.exec(rule.selectorText);
+        if (match) {
+          rule.selectorText = '.docx :where(p:not([class*="docx_"])) span, ' + match[1];
+        }
+        fix(rule.style);
+      });
+    });
+    document.querySelectorAll('#body [style*="font-family"]').forEach(function (element) {
+      fix(element.style);
+    });
+  }
+
   // Links never navigate the page. Links to web pages, email and phone
   // numbers keep their target in data-dvp-href and are reported to the host,
   // which opens them; bookmarks inside the document keep data-dvp-anchor and
@@ -243,6 +464,10 @@
       currentPage = index;
       post({ event: 'page', index: index });
     }
+    var rect = pages().length ? pages()[index].getBoundingClientRect() : null;
+    if (rect && rect.height) {
+      post({ event: 'scroll', offset: -rect.top / rect.height });
+    }
     reportLayout();
   }
 
@@ -252,6 +477,16 @@
       window.requestAnimationFrame(reportPage);
     }
   }, { passive: true });
+
+  // Selected text goes to the host, which offers it to the app.
+  var selectionTimer = 0;
+  var SELECTION_DELAY = 150;
+  document.addEventListener('selectionchange', function () {
+    window.clearTimeout(selectionTimer);
+    selectionTimer = window.setTimeout(function () {
+      post({ event: 'selection', text: String(window.getSelection() || '') });
+    }, SELECTION_DELAY);
+  });
 
   // Pinch and trackpad zoom. The page's own zoom stays inside minZoom and
   // maxZoom; fitting a narrow screen may still use a smaller scale. One
@@ -380,12 +615,16 @@
       if (typeof args.maxZoom === 'number') { maxZoom = args.maxZoom; }
       var body = document.getElementById('body');
       var styles = document.getElementById('styles');
-      return docx.renderAsync(bytesFromChunks(), body, styles, {
-        inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: false,
-        useBase64URL: true, renderAltChunks: false, renderChanges: false,
-        renderComments: false, experimental: false, debug: false
+      return prepare(bytesFromChunks()).then(function (blob) {
+        return docx.renderAsync(blob, body, styles, {
+          inWrapper: true, breakPages: true, ignoreLastRenderedPageBreak: false,
+          useBase64URL: true, renderAltChunks: false, renderChanges: false,
+          renderComments: false, experimental: false, debug: false
+        });
       }).then(function () {
         neutralise(body);
+        numberPages();
+        fixStyles();
         return Promise.all([document.fonts ? document.fonts.ready : null, waitForImages(body)]);
       }).then(function () {
         var sizes = Array.prototype.map.call(pages(), function (p) {
@@ -433,6 +672,42 @@
         post({ event: 'page', index: index });
       }
       reportLayout();
+      return null;
+    },
+
+    // Paragraphs whose style is Title or Heading 1 to 9.
+    headings: function () {
+      var found = [];
+      Array.prototype.forEach.call(pages(), function (section, index) {
+        section.querySelectorAll('article p').forEach(function (p) {
+          var match = /(?:^|[\s_])heading([1-9])(?:\s|$)/i.exec(p.className);
+          var title = p.textContent.trim();
+          if (match && title) {
+            found.push({ level: Number(match[1]), title: title, page: index });
+          }
+        });
+      });
+      return found;
+    },
+
+    setSelectable: function (args) {
+      var value = args.enabled ? '' : 'none';
+      document.body.style.webkitUserSelect = value;
+      document.body.style.userSelect = value;
+      return null;
+    },
+
+    restore: function (args) {
+      if (typeof args.zoom === 'number') {
+        fitted = false;
+        applyZoom(args.zoom);
+      }
+      var page = pages()[Number(args.index)];
+      if (!page) { return null; }
+      scrollToPage(page);
+      var rect = page.getBoundingClientRect();
+      window.scrollBy(0, rect.top + Number(args.offset) * rect.height);
+      reportPage();
       return null;
     },
 
