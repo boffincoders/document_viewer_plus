@@ -10,7 +10,16 @@ import 'package:path_provider/path_provider.dart';
 void main() => runApp(const DocumentViewerPlusExample());
 
 /// The extensions the "Open file" picker offers.
-const List<String> pickableExtensions = ['pdf', 'docx', 'doc', 'pptx', 'xlsx'];
+const List<String> pickableExtensions = [
+  'pdf',
+  'docx',
+  'doc',
+  'pptx',
+  'xlsx',
+  'csv',
+  'txt',
+  'md',
+];
 
 /// A document picked from the device: its name and where to read it.
 typedef PickedDocument = ({String name, DocumentSource source});
@@ -52,12 +61,22 @@ const List<String> bundledDocuments = [
   'rotated.pdf',
   'encrypted.pdf',
   'corrupt.pdf',
+  'features.pptx',
+  'features.xlsx',
+  'features.docx',
   'article.pdf',
   'sample.docx',
   'sample.pptx',
   'sample.xlsx',
   'sample.doc',
+  'sample.md',
+  'sample.csv',
+  'sample.txt',
 ];
+
+/// Where each document was left, so it opens there again. An app would store
+/// `position.toJson()` instead of keeping it in memory.
+final Map<String, DocumentPosition> readingPositions = {};
 
 /// A gallery of thumbnails that opens each document in a full viewer.
 class DocumentViewerPlusExample extends StatelessWidget {
@@ -340,16 +359,8 @@ class _FormatBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final lower = title.toLowerCase();
-    final label = lower.contains('.pptx')
-        ? 'PPTX'
-        : lower.contains('.xlsx')
-        ? 'XLSX'
-        : lower.contains('.docx')
-        ? 'DOCX'
-        : lower.contains('.doc')
-        ? 'DOC'
-        : 'PDF';
+    // 'sample.pdf (bytes)' has the format PDF.
+    final label = title.split(' ').first.split('.').last.toUpperCase();
     return DecoratedBox(
       key: ValueKey('badge-$title'),
       decoration: BoxDecoration(
@@ -403,6 +414,9 @@ class _ViewerPageState extends State<ViewerPage> {
       body: DocumentViewer(
         source: widget.source,
         controller: _controller,
+        initialPosition: readingPositions[widget.title],
+        onPositionChanged: (position) =>
+            readingPositions[widget.title] = position,
         // The built-in toolbar, plus one app action. Turn controls off
         // with showZoom, showSearch, and so on.
         toolbar: DocumentToolbarOptions(

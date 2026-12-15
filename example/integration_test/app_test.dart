@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus_example/main.dart';
 import 'package:flutter/services.dart';
@@ -81,6 +83,42 @@ Future<void> useToolbar(
 /// Taps the toolbar's back button.
 Future<void> goBack(WidgetTester tester) => tester.tap(find.byTooltip('Back'));
 
+/// Pumps frames until [test] holds.
+Future<void> pumpUntilTrue(
+  WidgetTester tester,
+  bool Function() test, {
+  Duration timeout = const Duration(seconds: 60),
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (!test()) {
+    if (DateTime.now().isAfter(end)) {
+      fail('Timed out waiting for a condition');
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// A viewer without the example's own controls.
+Widget _viewer(
+  DocumentSource source,
+  DocumentController controller, {
+  Key? key,
+  DocumentPosition? initialPosition,
+  DocumentPositionCallback? onPositionChanged,
+}) => MaterialApp(
+  home: Scaffold(
+    body: SafeArea(
+      child: DocumentViewer(
+        key: key,
+        source: source,
+        controller: controller,
+        initialPosition: initialPosition,
+        onPositionChanged: onPositionChanged,
+      ),
+    ),
+  ),
+);
+
 String indicator(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const ValueKey('page-indicator'))).data!;
 
@@ -88,6 +126,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() async {
+    readingPositions.clear();
     await DocumentRenderer.clearCache();
   });
 
@@ -525,5 +564,126 @@ void main() {
     await pumpUntil(tester, find.byType(ListView));
     expect(find.byType(PopupMenuItem<VoidCallback>), findsNothing);
     expect(find.text('Budget'), findsOneWidget);
+  });
+
+  testWidgets('CSV, text and Markdown render pages and text', (tester) async {
+    final items = await loadGallery();
+    const expected = {
+      'sample.csv': (DocumentFormat.csv, 'Lantern'),
+      'sample.txt': (DocumentFormat.txt, ' '),
+      'sample.md': (DocumentFormat.markdown, 'Spade'),
+    };
+    for (final MapEntry(:key, value: (format, words)) in expected.entries) {
+      final source = items.firstWhere((item) => item.title == key).source;
+      expect((await DocumentRenderer.inspect(source)).format, format);
+      final png = await DocumentRenderer.thumbnail(source: source);
+      expect(png.sublist(0, 4), [137, 80, 78, 71], reason: key);
+      final text = await DocumentRenderer.extractText(source);
+      expect(text.pages.join(), contains(words), reason: key);
+    }
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await openTile(tester, 'sample.md');
+    await pumpUntil(tester, find.text('Spade', findRichText: true));
+  });
+
+  testWidgets('DOCX shows fields, sections and headings', (tester) async {
+    final items = await loadGallery();
+    final source = items
+        .firstWhere((item) => item.title == 'features.docx')
+        .source;
+    final info = await DocumentRenderer.inspect(source);
+    expect(info.pageCount, 3);
+    final text = await DocumentRenderer.extractText(source);
+    expect(text.pages.first, contains('Total: 430'));
+    for (var page = 0; page < 3; page++) {
+      // Later sections take their header and footer from the first one.
+      expect(text.pages[page], contains('HARBOR GUIDE'));
+      expect(text.pages[page], contains('Page ${page + 1} of 3'));
+    }
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_viewer(source, controller));
+    await pumpUntilTrue(tester, () => controller.outline.isNotEmpty);
+    final titles = [for (final entry in controller.outline) entry.title];
+    expect(titles, ['Harbor guide', 'Wide chart of tides', 'After the trip']);
+    expect(controller.outline.first.children.single.title, 'Before you sail');
+  });
+
+  testWidgets('a document opens again where it was left', (tester) async {
+    final items = await loadGallery();
+    for (final name in [
+      'article.pdf',
+      'features.docx',
+      'features.pptx',
+      'sample.txt',
+    ]) {
+      final source = items.firstWhere((item) => item.title == name).source;
+      final controller = DocumentController();
+      DocumentPosition? left;
+      await tester.pumpWidget(
+        _viewer(
+          source,
+          controller,
+          key: ValueKey('first $name'),
+          onPositionChanged: (position) => left = position,
+        ),
+      );
+      await pumpUntilTrue(tester, () => controller.position != null);
+      await tester.pump(const Duration(milliseconds: 500));
+      // Not awaited: the move ends only as the frames below are drawn.
+      unawaited(controller.goToPage(1));
+      // Page 2 can be current before the move ends, so wait for it to settle
+      // and for the viewer to report the place.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 500));
+      await pumpUntilTrue(tester, () => left == controller.position);
+      final saved = left!;
+
+      final again = DocumentController();
+      await tester.pumpWidget(
+        _viewer(
+          source,
+          again,
+          key: ValueKey('second $name'),
+          initialPosition: DocumentPosition.fromJson(saved.toJson()),
+        ),
+      );
+      await pumpUntilTrue(tester, () => again.position != null);
+      await tester.pump(const Duration(seconds: 1));
+      expect(saved.pageIndex, 1, reason: name);
+      expect(again.position!.pageIndex, 1, reason: name);
+      expect(
+        again.position!.pageOffset,
+        closeTo(saved.pageOffset, 0.05),
+        reason: name,
+      );
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+      again.dispose();
+    }
+  });
+
+  testWidgets('PDF text can be selected', (tester) async {
+    final items = await loadGallery();
+    final source = items
+        .firstWhere((item) => item.title == 'article.pdf')
+        .source;
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_viewer(source, controller));
+    await pumpUntilTrue(tester, () => controller.position != null);
+    await tester.pump(const Duration(seconds: 1));
+    final view = tester.getRect(find.byType(DocumentViewer));
+    // The exact place of the lines depends on the screen: try down the page.
+    for (
+      var y = view.top + 40;
+      y < view.bottom - 40 && controller.selectedText.trim().isEmpty;
+      y += 12
+    ) {
+      await tester.longPressAt(Offset(view.left + view.width * 0.3, y));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(controller.selectedText.trim(), isNotEmpty);
+    expect(await controller.copySelection(), isTrue);
   });
 }
