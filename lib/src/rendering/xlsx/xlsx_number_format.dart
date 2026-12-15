@@ -498,3 +498,38 @@ String _date(num serial, List<_Token> tokens, bool date1904) {
   }
   return buffer.toString();
 }
+
+final RegExp _colorName = RegExp(
+  r'\[(Black|Blue|Cyan|Green|Magenta|Red|White|Yellow)\]',
+  caseSensitive: false,
+);
+
+const Map<String, int> _colors = {
+  'black': 0xFF000000,
+  'blue': 0xFF0000FF,
+  'cyan': 0xFF00FFFF,
+  'green': 0xFF00B050,
+  'magenta': 0xFFFF00FF,
+  'red': 0xFFFF0000,
+  'white': 0xFFFFFFFF,
+  'yellow': 0xFFFFFF00,
+};
+
+/// The ARGB color the number format [code] gives [value], such as red for a
+/// negative number in `0;[Red]-0`, or null.
+///
+/// ```dart
+/// xlsxFormatColor(-2, '0;[Red]-0'); // 0xFFFF0000
+/// ```
+int? xlsxFormatColor(num value, String code) {
+  if (!code.contains('[')) {
+    return null;
+  }
+  final sections = _sections(code);
+  final section = value < 0 && sections.length > 1
+      ? sections[1]
+      : value == 0 && sections.length > 2
+      ? sections[2]
+      : sections.first;
+  return _colors[_colorName.firstMatch(section)?.group(1)?.toLowerCase()];
+}
