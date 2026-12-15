@@ -3,7 +3,7 @@ description: >-
   Document viewer for PDF, Word DOCX, Excel XLSX, PowerPoint PPTX, CSV, text and
   Markdown files, with search, text selection and thumbnails. Works offline and
   on the web.
-version: 0.6.0
+version: 0.7.0
 repository: https://github.com/boffincoders/document_viewer_plus
 issue_tracker: https://github.com/boffincoders/document_viewer_plus/issues
 homepage: https://boffincoders.github.io/document_viewer_plus/

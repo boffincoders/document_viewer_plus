@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.7.0
 
 - New formats: CSV and TSV, plain text, and Markdown, with search, summaries,
   thumbnails and links like the other formats. `DocumentFormat` has three new
