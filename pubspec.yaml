@@ -1,7 +1,8 @@
 name: document_viewer_plus
 description: >-
-  View and search PDF, Word, PowerPoint and Excel on Android, iOS, macOS and
-  web, with thumbnails and on-device summaries.
+  Document viewer for PDF, Word DOCX, Excel XLSX, PowerPoint PPTX, CSV, text and
+  Markdown files, with search, text selection and thumbnails. Works offline and
+  on the web.
 version: 0.6.0
 repository: https://github.com/boffincoders/document_viewer_plus
 issue_tracker: https://github.com/boffincoders/document_viewer_plus/issues
@@ -15,14 +16,14 @@ platforms:
   web:
 
 screenshots:
-  - description: Opening colorful PDF, PowerPoint, Excel and Word DOCX files in the Flutter viewer.
+  - description: Opening colorful PDF, PowerPoint, Excel and Word DOCX files in the document viewer.
     path: screenshots/demo.gif
-  - description: Two colorful PowerPoint PPTX slides in the Flutter document viewer.
-    path: screenshots/pptx-viewer.png
-  - description: An Excel XLSX worksheet of filled cells in the Flutter document viewer.
-    path: screenshots/xlsx-viewer.png
-  - description: A Word 97-2003 DOC document shown as text pages.
-    path: screenshots/doc-viewer.png
+  - description: PowerPoint PPTX slides with charts, shapes and tables in the Flutter document viewer.
+    path: screenshots/pptx-charts.png
+  - description: An Excel XLSX sheet with conditional formatting, sparklines and shapes.
+    path: screenshots/xlsx-charts.png
+  - description: A Markdown file with headings, lists, a table and code in the Flutter document viewer.
+    path: screenshots/markdown-viewer.png
   - description: A Word DOCX document with a shaded heading, a picture and a colored table.
     path: screenshots/docx-viewer.png
   - description: Thumbnails of PDF, Word, PowerPoint and Excel documents with format badges.

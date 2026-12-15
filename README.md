@@ -1,13 +1,14 @@
-# Document Viewer Plus — Flutter PDF, Word, PowerPoint & Excel Viewer
+# Document Viewer Plus — Flutter document viewer for PDF, DOCX, XLSX and PPTX
 
 [![pub package](https://img.shields.io/pub/v/document_viewer_plus.svg)](https://pub.dev/packages/document_viewer_plus)
 [![CI](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml/badge.svg)](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-One widget, MIT, no license key. Display, search and summarise PDF, Word
-(DOC and DOCX), PowerPoint (PPTX) and Excel (XLSX) on the device, and
-generate thumbnails (PNG preview images), on Android, iOS, macOS and the web.
-Nothing is uploaded.
+A document and office file viewer in one widget: PDF (password-protected
+files too), Word (DOC and DOCX), PowerPoint (PPTX), Excel (XLSX), CSV, plain
+text and Markdown. Display, search, select, copy and summarise documents on
+the device, and generate thumbnails (PNG preview images), on Android, iOS,
+macOS and the web. MIT, no license key, and nothing is uploaded.
 
 **[Live demo](https://boffincoders.github.io/document_viewer_plus/demo/)** ·
 **[Website and guides](https://boffincoders.github.io/document_viewer_plus/)** ·
@@ -18,9 +19,9 @@ Nothing is uploaded.
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pptx-viewer.png" alt="Flutter PowerPoint PPTX viewer" width="160">
-  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/xlsx-viewer.png" alt="Flutter Excel XLSX viewer" width="160">
-  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/doc-viewer.png" alt="Flutter Word 97-2003 DOC viewer" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/pptx-charts.png" alt="Flutter PowerPoint PPTX viewer with charts, shapes and tables" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/xlsx-charts.png" alt="Flutter Excel XLSX viewer with conditional formatting and sparklines" width="160">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/markdown-viewer.png" alt="Flutter Markdown viewer" width="160">
   <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/docx-viewer.png" alt="Flutter Word DOCX viewer" width="160">
 </p>
 
@@ -33,14 +34,20 @@ Nothing is uploaded.
   <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/layout-menu.png" alt="Layout menu with scroll direction and paper sizes" width="160">
 </p>
 
-- `DocumentViewer` — scrolling viewer for PDF, Word, PowerPoint and Excel,
-  with zoom limits, vertical or horizontal scrolling, page navigation and an
+- `DocumentViewer` — scrolling viewer for PDF, Word, PowerPoint, Excel, CSV,
+  text and Markdown, with zoom limits, vertical or horizontal scrolling, page navigation and an
   optional, styleable toolbar (document name, zoom, layout, search, summary,
   outline, share and print).
-- PDF text selection and copy, and a PDF outline you can jump through.
-  Search highlights stay separate from the selection.
-- Paper sizes (A4, Letter, Legal, A3, A5 or your own) for Excel and Word
-  97-2003 pages.
+- PowerPoint slides with theme colors, shapes, gradients, tables, bullets and
+  charts. Excel sheets with charts, conditional formatting, borders, merged
+  cells and frozen panes.
+- Opens password-protected PDFs (`controller.reload(password: ...)`).
+- Text selection and copy in every format, and an outline you can jump
+  through: PDF bookmarks, headings, slide titles and sheet names.
+- Reading position: open a document again where the reader left it.
+- A hook for your own OCR engine, so scanned PDFs can be searched.
+- Paper sizes (A4, Letter, Legal, A3, A5 or your own) for Excel, CSV and
+  Word 97-2003 pages.
 - Overlays: a widget on every page (stamps, watermarks, signature boxes) and
   a layer over the whole viewer (badges, custom controls).
 - Links in documents open in the default browser, mail or phone app, or in
@@ -57,8 +64,8 @@ Nothing is uploaded.
 
 > DOCX is rendered on the device by the bundled
 > [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) library in a
-> local page with no network access. PPTX and XLSX are drawn by the package
-> itself. DOC shows the document's text on reading pages. None of these is a
+> local page with no network access. PPTX, XLSX, CSV, text and Markdown are
+> drawn by the package itself. DOC shows the document's text on reading pages. None of these is a
 > pixel-perfect Office layout; see [Known limitations](#known-limitations).
 
 ## Installation
@@ -73,7 +80,8 @@ rendering uses [PDFium](https://pdfium.googlesource.com/pdfium/) through the
 [pdfrx](https://pub.dev/packages/pdfrx) package (WebAssembly on the web; both
 the JavaScript and the `--wasm` web builds work). DOCX renders in a
 [WebView](https://pub.dev/packages/webview_flutter) on Android, iOS and macOS
-and in an iframe on the web. PPTX, XLSX and DOC are drawn with Flutter widgets.
+and in an iframe on the web. The other formats
+are drawn with Flutter widgets.
 
 ## Flutter document viewer
 
@@ -109,7 +117,9 @@ import 'package:flutter/foundation.dart';
 
 final file = await FilePicker.pickFile(
   type: FileType.custom,
-  allowedExtensions: ['pdf', 'docx', 'doc', 'pptx', 'xlsx'],
+  allowedExtensions: [
+    'pdf', 'docx', 'doc', 'pptx', 'xlsx', 'csv', 'txt', 'md', //
+  ],
 );
 if (file != null) {
   final path = kIsWeb ? null : file.path;
@@ -178,15 +188,39 @@ stays and the buttons that do not fit move into a "More" menu
 
 ### Text selection
 
-PDF text can be selected and copied with the viewer's own menu. It is on by
-default. Search highlights are painted on the page and are not part of the
-selection.
+Text can be selected and copied in every format. It is on by default. The
+selected text is in `controller.selectedText`, and `copySelection` puts it on
+the clipboard, for a copy button of your own.
 
 ```dart
-DocumentViewer.file(path: path, enableTextSelection: false);
+if (await controller.copySelection()) {
+  // Tell the user the text was copied.
+}
+
+DocumentViewer.file(path: path, enableTextSelection: false); // turn it off
 ```
 
-Word, PowerPoint and Excel do not have a selectable text layout yet.
+Search highlights are not part of the selection.
+
+### Reading position
+
+`onPositionChanged` reports the page, the place on the page and the zoom
+shortly after the reader stops scrolling. Store it as JSON and pass it to
+`initialPosition` next time:
+
+```dart
+DocumentViewer.file(
+  path: path,
+  initialPosition: saved == null
+      ? null
+      : DocumentPosition.fromJson(jsonDecode(saved) as Map<String, Object?>),
+  onPositionChanged: (position) =>
+      preferences.setString(path, jsonEncode(position.toJson())),
+);
+```
+
+`controller.position` reads the current place and `controller.goToPosition`
+returns to one.
 
 ### Dark mode and screen readers
 
@@ -216,9 +250,9 @@ PdfrxLocalizations.delegate((locale) => switch (locale.languageCode) {
 `DocumentRenderer.outline` reads the outline without a widget.
 `DocumentController.outline` is filled after the document opens, and
 `goToOutline` scrolls to an entry. The toolbar's outline button does the
-same. A PDF without bookmarks, and every other format, has an empty outline,
-and then the toolbar shows no outline button. The example's `colorful.pdf`
-has bookmarks.
+same. The entries are PDF bookmarks, Word and Markdown headings, PowerPoint
+slide titles, or the sheets of a workbook. The toolbar shows no outline button
+for a document without them.
 
 ```dart
 final outline = await DocumentRenderer.outline(DocumentSource.file(path));
@@ -288,7 +322,7 @@ DocumentViewer.file(path: path, minZoom: 0.5, maxZoom: 3);
 ### Scroll direction and paper size
 
 `scrollDirection` makes pages follow each other vertically or horizontally.
-Without it, PDF and Word scroll vertically, and PowerPoint, Excel and Word
+Without it, PDF, Word, text and Markdown scroll vertically, and PowerPoint, Excel and Word
 97-2003 show one page at a time, swiping horizontally. The toolbar's layout
 menu and `controller.setScrollDirection` change it while the document is
 shown, keeping the current page in view.
@@ -297,8 +331,8 @@ shown, keeping the current page in view.
 DocumentViewer.file(path: path, scrollDirection: Axis.horizontal);
 ```
 
-Excel and Word 97-2003 pages are laid out by the viewer, so they can use a
-paper size. Without `pageSize` a sheet is one page as large as its cells,
+Excel, CSV and Word 97-2003 pages are laid out by the viewer, so they can
+use a paper size. Without `pageSize` a sheet is one page as large as its cells,
 and text pages are as wide as the screen. With a size, every page has that
 shape and scales with the zoom: a sheet is split into as many pages as its
 cells need, down then across, and text flows from page to page. PDF, Word
@@ -430,8 +464,22 @@ final summary = await DocumentRenderer.summarize(
 );
 ```
 
+### Scanned PDFs and OCR
+
 Scanned PDFs without a text layer have no text: search finds nothing and
-`summarize` throws `DocumentErrorCode.noText`. OCR is not included.
+`summarize` throws `DocumentErrorCode.noText`. The package has no OCR engine,
+but it can use yours. The engine gets a picture of each page without text:
+
+```dart
+DocumentRenderer.configure(
+  DocumentRendererConfig(
+    ocr: (page) async => DocumentOcrResult(await myOcrEngine(page.png)),
+  ),
+);
+```
+
+Return the words with their places as well (`DocumentOcrWord`) to have
+matches highlighted on the page.
 
 ## Thumbnail generation
 
@@ -485,24 +533,25 @@ print('${info.format.name}: ${info.pageCount} pages');
 
 ## Capability matrix
 
-| Feature | PDF | DOCX | PPTX | XLSX | DOC |
-| --- | --- | --- | --- | --- | --- |
-| Viewer with scrolling | Yes | Yes | Yes | Yes | Yes (text) |
-| Zoom | Pinch and controls | Pinch and controls | Pinch and controls | Pinch and controls | Pinch and controls |
-| Text selection and copy | Yes | No | No | No | No |
-| Outline | Yes, when the PDF has bookmarks | No | No | No | No |
-| Share the original file | Yes | Yes | Yes | Yes | Yes |
-| Print | Yes | No | No | No | No |
-| Vertical or horizontal scrolling | Yes | Yes | Yes | Yes | Yes |
-| Paper size | No (own pages) | No (own pages) | No (own slides) | Yes | Yes |
-| Page count and navigation | Yes | Yes (laid out) | Yes (one slide) | Yes (one sheet) | Yes (reading pages) |
-| Thumbnail of any page | Yes | Yes | Yes | Yes | Yes |
-| Page and viewer overlays | Yes | Yes | Yes | Yes | Yes |
-| Links | Yes | Yes | Yes, including other slides | Yes | No |
-| Password-protected documents | Yes | No | No | No | No |
-| Text search with highlights | Yes | Yes | Yes | Yes | Yes |
-| Text extraction and on-device summary | Yes | Yes | Yes | Yes | Yes |
-| Local file, bytes, HTTP(S) URL | Yes | Yes | Yes | Yes | Yes |
+| Feature | PDF | DOCX | PPTX | XLSX, CSV | DOC | TXT, Markdown |
+| --- | --- | --- | --- | --- | --- | --- |
+| Viewer with scrolling and zoom | Yes | Yes | Yes | Yes | Yes (text) | Yes |
+| Text selection and copy | Yes | Yes | Yes | Yes | Yes | Yes |
+| Text search with highlights | Yes | Yes | Yes | Yes | Yes | Yes |
+| Text extraction and on-device summary | Yes | Yes | Yes | Yes | Yes | Yes |
+| Outline | Bookmarks | Headings | Slide titles | Sheets | No | Markdown headings |
+| Reading position | Yes | Yes | Yes | Yes | Yes | Yes |
+| Charts | Yes | No | Yes | Yes (XLSX) | No | No |
+| Links | Yes | Yes | Yes, including other slides | XLSX, including other sheets | No | Markdown |
+| Page and viewer overlays | Yes | Yes | Yes | Yes | Yes | Yes |
+| Vertical or horizontal scrolling | Yes | Yes | Yes | Yes | Yes | Yes |
+| Paper size | No (own pages) | No (own pages) | No (own slides) | Yes | Yes | No |
+| One page is | A page | A laid-out page | A slide | A sheet | A reading page | A reading page |
+| Thumbnail of any page | Yes | Yes | Yes | Yes | Yes | Yes |
+| Password-protected documents | Yes | No | No | No | No | – |
+| Share the original file | Yes | Yes | Yes | Yes | Yes | Yes |
+| Print | Yes | No | No | No | No | No |
+| Local file, bytes, HTTP(S) URL | Yes | Yes | Yes | Yes | Yes | Yes |
 
 | Platform | Status |
 | --- | --- |
@@ -588,35 +637,41 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
 - DOCX pinch zoom and the zoom buttons share the same limits. Pages follow
   the breaks saved in the file. Tables are drawn by the bundled renderer
   and can differ from Word.
-- PPTX is a preview of text, solid fills, pictures and links. Placeholders
-  take their position, size, color and alignment from the slide layout and
-  master, and backgrounds and master pictures are drawn. Charts, SmartArt,
-  animations, bullets, gradients, shadows and color tints are omitted, and
-  a text box uses one style for all of its text. Grouped shapes are placed
-  and scaled with the group; rotation and flips are not applied.
+- DOCX charts are not drawn.
+- PPTX slides are drawn with their theme, layout and master: text with its
+  own formatting, bullets and numbering, shapes, gradients, shadows,
+  pictures, tables, charts, and SmartArt that PowerPoint saved with its
+  drawing. Animations, transitions, video, sound, 3-D effects and speaker
+  notes are not shown. Fonts the device does not have are replaced, so line
+  breaks can differ. 3-D charts are drawn flat.
 - XLSX shows the cached value of a formula, not a recalculated result.
-  Number formats (dates, times, currencies, percentages, decimals) are
-  applied as Excel does with an English (United States) locale; fraction
-  formats show the plain number. One worksheet is one page,
-  or several with a paper size; the sheet's own print settings are not
-  read.
-  Bold, italic, underline, font colors, solid fills, horizontal and
-  vertical alignment, column widths, row heights and wrapped text are
-  drawn; long text runs into empty neighbouring cells as in Excel. Borders,
-  merged cells and color tints are not.
+  Number formats are applied as Excel does with an English (United States)
+  locale; fraction formats show the plain number. Charts, pictures, shapes,
+  borders, merged cells, sparklines, notes and frozen panes are drawn.
+  Conditional formatting covers color scales, data bars, icon sets and rules
+  on values, text, duplicates, top values and averages, plus formulas that
+  use common functions; date rules and other functions are left out. Pattern
+  and gradient fills become one color. Pivot tables show their saved cells.
+  One worksheet is one page, or several with a paper size; the sheet's own
+  print settings are not read.
+- CSV shows up to 100,000 rows and 1,000 columns. The separator is detected.
+- Markdown leaves HTML tags out and shows the description of a picture
+  instead of the picture.
+- Text formats have no signature, so bytes need a `name` ending in `.csv`,
+  `.tsv`, `.txt`, `.log` or `.md`.
 - DOC (Word 97-2003) shows extracted text. A page is a stored page break, or
   40 lines when a page is longer than that; with a paper size the text flows
   over pages of that size, in the viewer's own font. Images, tables and the
   printed layout are not reproduced. Word 6 and older are not supported.
-- Password-protected DOCX, PPTX, XLSX and DOC files are not decrypted. They
+- Password-protected PDFs open with their password. Password-protected DOCX,
+  PPTX, XLSX and DOC files are not decrypted. They
   fail with `passwordRequired`. Supplying a password and reloading fails
   again, because the password is never checked. Office Open XML archives
   that would expand beyond 256 MiB, or contain more than 10,000 parts, fail
   with `tooLarge`.
-- PDF text can be selected and copied. Annotations and form filling are
-  not included. Word, PowerPoint and Excel text cannot be selected yet.
-- Search and summaries need a text layer; scanned PDFs need OCR, which is
-  not included. Summaries are extractive and use English stop words by
+- Annotations and form filling are not included.
+- Search and summaries need a text layer; scanned PDFs need an OCR engine of
+  your own. Summaries are extractive and use English stop words by
   default.
 - Network documents are held in memory, up to `maxDocumentBytes`
   (100 MiB by default); larger documents fail with `tooLarge`.
@@ -627,7 +682,7 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
 ## Example
 
 The [example app](example/) shows a thumbnail gallery of PDF, DOCX, PPTX,
-XLSX and DOC files (from files and from bytes) with format badges, including
+XLSX, DOC, CSV, text and Markdown files (from files and from bytes) with format badges, including
 colorful sample documents, a full viewer with page navigation, zoom and an
 overlay toggle, a password prompt, error states, opening a URL and opening
 a file picked from the device.

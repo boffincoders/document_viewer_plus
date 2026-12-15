@@ -3,6 +3,30 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- New formats: CSV and TSV, plain text, and Markdown, with search, summaries,
+  thumbnails and links like the other formats. `DocumentFormat` has three new
+  values (`csv`, `txt`, `markdown`): add them to a `switch` over it.
+- PowerPoint slides are drawn with their theme: formatted text, bullets and
+  numbering, preset and custom shapes, gradients, shadows, rotation, tables,
+  charts and SmartArt saved with its drawing.
+- Excel sheets show charts, pictures, shapes, sparklines, borders, merged
+  cells, theme colors, table styles, conditional formatting, notes, turned
+  text, links between sheets and frozen panes. Gridlines cover empty rows.
+- Text can be selected and copied in every format, not only PDF.
+  `DocumentController.selectedText` and `copySelection` are new.
+- Reading position: `DocumentPosition`, `DocumentViewer.initialPosition` and
+  `onPositionChanged`, `DocumentController.position` and `goToPosition`.
+- `DocumentRendererConfig.ocr` takes your own OCR engine, so scanned PDFs can
+  be searched and summarised. No engine is included.
+- Word and Markdown headings, slide titles and sheet names make an outline.
+- Word: page numbers and other fields, headers and footers of later sections,
+  page orientation per section, Symbol and Wingdings bullets, and the default
+  paragraph style and fonts are shown.
+- Closing a DOCX viewer while it was still busy could report an unhandled
+  `cancelled` error. It no longer does.
+
 ## 0.6.0
 
 - macOS 12 or later. PDF, Word (DOC and DOCX), PowerPoint and Excel open
