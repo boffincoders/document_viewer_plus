@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -10,6 +11,17 @@ import '../helpers.dart';
 
 Matcher _throwsCode(DocumentErrorCode code) =>
     throwsA(isA<DocumentException>().having((e) => e.code, 'code', code));
+
+/// Holds messages back until [sending] completes.
+class _SlowSurface extends FakeDocxSurface {
+  Completer<void>? sending;
+
+  @override
+  Future<void> send(String message) async {
+    await sending?.future;
+    return super.send(message);
+  }
+}
 
 void main() {
   test('sends the document in chunks and reads the page sizes', () async {
@@ -65,6 +77,47 @@ void main() {
     expect(byCall['goToPage'], {'index': 1});
     expect(byCall['setZoom'], {'zoom': 1.5});
     expect(byCall['trackLayout'], {'enabled': true});
+    await session.dispose();
+  });
+
+  test('restores a place, switches selection and reads headings', () async {
+    final surface = FakeDocxSurface(
+      headings: [
+        {'level': 1, 'title': 'Start', 'page': 0},
+        {'level': 2, 'title': 'Detail', 'page': 1},
+      ],
+    );
+    final offsets = <double>[];
+    final selections = <String>[];
+    final session = DocxSession(
+      surface,
+      onScroll: offsets.add,
+      onSelection: selections.add,
+    );
+    await session.open(Uint8List(4));
+    await session.restore(1, 0.25, 1.5);
+    await session.restore(0, 0, null);
+    await session.setSelectable(enabled: false);
+    expect(await session.headings(), [
+      (level: 1, title: 'Start', pageIndex: 0),
+      (level: 2, title: 'Detail', pageIndex: 1),
+    ]);
+    expect(
+      [
+        for (final request in surface.requests)
+          if (request['call'] == 'restore') request['args'],
+      ],
+      [
+        {'index': 1, 'offset': 0.25, 'zoom': 1.5},
+        {'index': 0, 'offset': 0},
+      ],
+    );
+    surface
+      ..post({'event': 'scroll', 'offset': 0.5})
+      ..post({'event': 'selection', 'text': 'Detail'});
+    await pumpEventQueue();
+    expect(offsets, [0.5]);
+    expect(selections, ['Detail']);
     await session.dispose();
   });
 
@@ -164,6 +217,22 @@ void main() {
       _throwsCode(DocumentErrorCode.cancelled),
     );
     await session.dispose();
+  });
+
+  test('closing while a request is being sent leaks no error', () async {
+    final surface = _SlowSurface();
+    final session = DocxSession(surface);
+    await session.open(Uint8List(4));
+    surface.sending = Completer<void>();
+    final pending = expectLater(
+      session.goToPage(1),
+      _throwsCode(DocumentErrorCode.cancelled),
+    );
+    await session.dispose();
+    // The request hears about it only once the message is out.
+    await pumpEventQueue();
+    surface.sending!.complete();
+    await pending;
   });
 
   test('closing before the page loads fails the load', () async {

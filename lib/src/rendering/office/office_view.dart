@@ -7,6 +7,7 @@ import '../../models/document_overlay.dart';
 import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
 import '../renderer_adapter.dart';
+import 'office_selection.dart';
 
 /// The smallest zoom for a PowerPoint, Excel or Word page.
 const double officeMinZoom = 0.25;
@@ -126,6 +127,9 @@ class _OfficePageViewState extends State<OfficePageView>
   final Map<int, Offset> _pointers = {};
   late final PageController _pages;
   final ScrollController _list = ScrollController();
+
+  /// How each page of the pager is scrolled down.
+  final Map<int, ScrollController> _pageScrolls = {};
   double _zoom = 1;
   int _current = 0;
   Size _view = Size.zero;
@@ -182,6 +186,9 @@ class _OfficePageViewState extends State<OfficePageView>
     widget.binding.onDetach(this);
     _pages.dispose();
     _list.dispose();
+    for (final scroll in _pageScrolls.values) {
+      scroll.dispose();
+    }
     super.dispose();
   }
 
@@ -237,6 +244,7 @@ class _OfficePageViewState extends State<OfficePageView>
     if (!_list.hasClients || _view.isEmpty) {
       return;
     }
+    widget.binding.onScroll?.call();
     final position = _list.position;
     // At the end of the list the last page is in view, even when it is too
     // short to reach the current-page line.
@@ -270,6 +278,58 @@ class _OfficePageViewState extends State<OfficePageView>
       _pages.jumpToPage(index);
     }
     _setCurrent(index);
+  }
+
+  ScrollController _scrollOf(int index) =>
+      _pageScrolls[index] ??= ScrollController()
+        ..addListener(() => widget.binding.onScroll?.call());
+
+  @override
+  double get pageOffset {
+    if (_vertical) {
+      return _list.hasClients && !_view.isEmpty
+          ? (_list.offset + officePageGap - _offsetOf(_current)) /
+                _sizeOf(_current).height
+          : 0;
+    }
+    final scroll = _scrollOf(_current);
+    if (!scroll.hasClients) {
+      return 0;
+    }
+    final position = scroll.position;
+    return position.pixels /
+        (position.maxScrollExtent + position.viewportDimension);
+  }
+
+  @override
+  Future<void> restore(int pageIndex, double pageOffset, double? zoom) async {
+    if (zoom != null) {
+      _applyZoom(zoom);
+    }
+    final page = pageIndex.clamp(0, widget.pageCount - 1);
+    await goToPage(page);
+    // The page has its new size after the next frame.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        if (_vertical) {
+          _jumpInList(page, pageOffset * _sizeOf(page).height);
+          return;
+        }
+        final scroll = _scrollOf(page);
+        if (scroll.hasClients) {
+          final position = scroll.position;
+          scroll.jumpTo(
+            (pageOffset *
+                    (position.maxScrollExtent + position.viewportDimension))
+                .clamp(0, position.maxScrollExtent)
+                .toDouble(),
+          );
+        }
+      })
+      ..scheduleFrame();
   }
 
   @override
@@ -378,7 +438,11 @@ class _OfficePageViewState extends State<OfficePageView>
           onPointerCancel: _pointerEnd,
           child: ColoredBox(
             color: background,
-            child: _vertical ? _buildList() : _buildPager(constraints),
+            child: OfficeSelectionArea(
+              enabled: widget.binding.enableTextSelection,
+              onChanged: widget.binding.onSelectionChanged,
+              child: _vertical ? _buildList() : _buildPager(constraints),
+            ),
           ),
         );
       },
@@ -420,6 +484,7 @@ class _OfficePageViewState extends State<OfficePageView>
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: SingleChildScrollView(
+            controller: _scrollOf(index),
             child: SizedBox(
               width: math.max(constraints.maxWidth, size.width),
               height: math.max(constraints.maxHeight, size.height),
@@ -444,7 +509,12 @@ class _OfficePageViewState extends State<OfficePageView>
       height: size.height,
       child: Stack(
         fit: StackFit.expand,
-        children: [widget.pageBuilder(context, _details(index)), ?overlay],
+        children: [
+          OfficeSelectionPage(
+            child: widget.pageBuilder(context, _details(index)),
+          ),
+          if (overlay != null) SelectionContainer.disabled(child: overlay),
+        ],
       ),
     );
   }

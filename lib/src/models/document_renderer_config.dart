@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'document_ocr.dart';
+
 /// Limits for loading, rendering and caching documents.
 ///
 /// Apply it once at startup with `DocumentRenderer.configure`:
@@ -20,6 +22,7 @@ class DocumentRendererConfig {
     this.memoryCacheBytes = defaultMemoryCacheBytes,
     this.diskCacheBytes = defaultDiskCacheBytes,
     this.maxConcurrentRenders = defaultMaxConcurrentRenders,
+    this.ocr,
   }) : assert(maxDocumentBytes > 0, 'maxDocumentBytes must be positive'),
        assert(memoryCacheBytes >= 0, 'memoryCacheBytes cannot be negative'),
        assert(diskCacheBytes >= 0, 'diskCacheBytes cannot be negative'),
@@ -66,6 +69,23 @@ class DocumentRendererConfig {
   /// How many thumbnails may render at the same time.
   final int maxConcurrentRenders;
 
+  /// Reads the text of PDF pages that have none, such as scans, or `null`
+  /// for no OCR.
+  ///
+  /// The package has no OCR engine of its own. When this is set, text
+  /// extraction, search and summaries give it a picture of each page
+  /// without text and use what it returns. Results are kept while the
+  /// document is open.
+  ///
+  /// ```dart
+  /// DocumentRenderer.configure(
+  ///   DocumentRendererConfig(
+  ///     ocr: (page) async => DocumentOcrResult(await myOcrEngine(page.png)),
+  ///   ),
+  /// );
+  /// ```
+  final DocumentOcr? ocr;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentRendererConfig &&
@@ -74,7 +94,8 @@ class DocumentRendererConfig {
       other.downloadTimeout == downloadTimeout &&
       other.memoryCacheBytes == memoryCacheBytes &&
       other.diskCacheBytes == diskCacheBytes &&
-      other.maxConcurrentRenders == maxConcurrentRenders;
+      other.maxConcurrentRenders == maxConcurrentRenders &&
+      other.ocr == ocr;
 
   @override
   int get hashCode => Object.hash(
@@ -84,5 +105,6 @@ class DocumentRendererConfig {
     memoryCacheBytes,
     diskCacheBytes,
     maxConcurrentRenders,
+    ocr,
   );
 }

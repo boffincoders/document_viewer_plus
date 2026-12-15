@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
@@ -13,6 +14,16 @@ import 'package:flutter_test/flutter_test.dart';
 import '../helpers.dart';
 
 Widget _host(Widget child) => MaterialApp(home: Scaffold(body: child));
+
+/// Matches a box that is filled with a color other than white.
+final _filled = paints
+  ..something((method, arguments) {
+    if (method != #drawRect) {
+      return false;
+    }
+    final paint = arguments.last as Paint;
+    return paint.color != const Color(0xFFFFFFFF);
+  });
 
 void main() {
   setUp(() {
@@ -362,8 +373,9 @@ void main() {
     await tester.pump();
     final text = tester.widget<Text>(title);
     expect(text.textAlign, TextAlign.right);
-    expect(text.style?.fontWeight, FontWeight.w700);
-    expect(text.style?.color, const Color(0xFFABCDEF));
+    final style = text.textSpan?.style;
+    expect(style?.fontWeight, FontWeight.w700);
+    expect(style?.color, const Color(0xFFABCDEF));
     expect(find.text('Master logo'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
@@ -400,7 +412,7 @@ void main() {
     final runOver = find.text('This text runs across the empty cells');
     await _until(tester, runOver);
     Size boxOf(Finder text) => tester.getSize(
-      find.ancestor(of: text, matching: find.byType(Container)).first,
+      find.ancestor(of: text, matching: find.byType(CustomPaint)).first,
     );
     // B4 is 35 pixels wide in Excel; its text covers C4 to E4 as well.
     expect(boxOf(runOver).width, greaterThan(xlsxCellWidth * 2));
@@ -413,10 +425,8 @@ void main() {
     expect(find.text('123456789'), findsNothing);
     // The hidden row is not drawn.
     expect(find.text('Hidden row'), findsNothing);
-    final top = tester.widget<Container>(
-      find
-          .ancestor(of: find.text('Top'), matching: find.byType(Container))
-          .first,
+    final top = tester.widget<Align>(
+      find.ancestor(of: find.text('Top'), matching: find.byType(Align)).first,
     );
     expect(top.alignment, Alignment.topLeft);
   });
@@ -432,11 +442,14 @@ void main() {
     expect(text.style?.fontStyle, FontStyle.italic);
     expect(text.style?.decoration, TextDecoration.underline);
     expect(text.style?.color, const Color(0xFF4F81BD));
-    final box = tester.widget<Container>(
-      find.ancestor(of: heading, matching: find.byType(Container)).first,
+    final box = tester.widget<Align>(
+      find.ancestor(of: heading, matching: find.byType(Align)).first,
     );
     expect(box.alignment, Alignment.bottomCenter);
-    expect((box.decoration! as BoxDecoration).color, const Color(0xFFFFFF00));
+    expect(
+      find.ancestor(of: heading, matching: find.byType(CustomPaint)).first,
+      paints..rect(color: const Color(0xFFFFFF00)),
+    );
     expect(
       tester.widget<Text>(find.text('2')).style?.fontWeight,
       FontWeight.w400,
@@ -459,23 +472,79 @@ void main() {
     // keep its own filled box (a shared "no owner" id used to drop all but
     // the first one in each row).
     final emptyFilledColumns = <double>{};
-    for (final positioned in tester.widgetList<Positioned>(
-      find.byType(Positioned),
-    )) {
-      final child = positioned.child;
-      if (child is! Container) {
-        continue;
-      }
-      final decoration = child.decoration;
-      final text = child.child;
-      if (decoration is BoxDecoration &&
-          decoration.color != null &&
-          text is Text &&
-          text.data!.isEmpty) {
-        emptyFilledColumns.add(positioned.left!);
+    for (final positioned in find.byType(Positioned).evaluate()) {
+      final widget = positioned.widget as Positioned;
+      final child = widget.child;
+      if (child is CustomPaint &&
+          child.child == null &&
+          widget.left != null &&
+          (_filled as Matcher).matches(positioned.findRenderObject(), {})) {
+        emptyFilledColumns.add(widget.left!);
       }
     }
     expect(emptyFilledColumns.length, greaterThanOrEqualTo(4));
+  });
+
+  testWidgets('XLSX draws gridlines past the last value of a row', (
+    tester,
+  ) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('features.xlsx'),
+          name: 'features.xlsx',
+          controller: controller,
+        ),
+      ),
+    );
+    await _until(tester, find.text('Jan'));
+    unawaited(controller.goToPage(1));
+    await _until(tester, find.text('Thick box'));
+    await tester.pumpAndSettle();
+    // Row 2 has no cells at all, between the title and "Thick box" (row 3).
+    final title = tester.getRect(
+      find.text('Formats, borders and merged cells'),
+    );
+    final box = tester.getRect(find.text('Thick box'));
+    final between = find
+        .byWidgetPredicate((w) => w is CustomPaint)
+        .evaluate()
+        .map((e) => tester.getRect(find.byElementPredicate((x) => x == e)))
+        .where((r) => r.top > title.bottom && r.bottom < box.top + 1);
+    expect({for (final r in between) r.left}.length, greaterThanOrEqualTo(5));
+  });
+
+  testWidgets('XLSX keeps turned text inside its cell', (tester) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: fixtureBytes('features.xlsx'),
+          name: 'features.xlsx',
+          controller: controller,
+        ),
+      ),
+    );
+    await _until(tester, find.text('Jan'));
+    unawaited(controller.goToPage(1));
+    await _until(tester, find.text('Turned'));
+    await tester.pumpAndSettle();
+    final turned = find.text('Turned');
+    final cell = tester.getRect(
+      find.ancestor(of: turned, matching: find.byType(ClipRect)).first,
+    );
+    final text = tester.renderObject<RenderBox>(turned);
+    for (final corner in [
+      Offset.zero,
+      text.size.topRight(Offset.zero),
+      text.size.bottomLeft(Offset.zero),
+      text.size.bottomRight(Offset.zero),
+    ]) {
+      expect(cell.inflate(1).contains(text.localToGlobal(corner)), isTrue);
+    }
   });
 
   testWidgets('DOC pages the extracted text and highlights a match', (

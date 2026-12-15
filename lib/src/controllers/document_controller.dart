@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../exchange/document_file.dart';
@@ -9,6 +9,7 @@ import '../models/document_info.dart';
 import '../models/document_outline.dart';
 import '../models/document_overlay.dart';
 import '../models/document_page_size.dart';
+import '../models/document_position.dart';
 import '../models/document_source.dart';
 import '../models/document_text.dart';
 import '../rendering/cancellation.dart';
@@ -69,6 +70,9 @@ class DocumentController extends ChangeNotifier {
   OpenedDocument? _opened;
   ViewerDelegate? _delegate;
   int? _pendingPage;
+  DocumentPosition? _pendingPosition;
+  void Function()? _onMoved;
+  String _selectedText = '';
   CancellationToken? _loading;
   int _generation = 0;
 
@@ -99,9 +103,9 @@ class DocumentController extends ChangeNotifier {
   /// The outline of the open document.
   ///
   /// Empty until the document is ready, and still empty for a document
-  /// that has no outline (including every format other than PDF). The list
-  /// arrives after the document is ready; listen to the controller to hear
-  /// about it.
+  /// that has no outline. PDF bookmarks, Word and Markdown headings, slide
+  /// titles and sheet names make an outline. The list arrives after the
+  /// document is ready; listen to the controller to hear about it.
   ///
   /// ```dart
   /// for (final entry in controller.outline) {
@@ -123,6 +127,82 @@ class DocumentController extends ChangeNotifier {
   /// The current zoom level reported by the viewer (1.0 shows one PDF point
   /// per logical pixel), or `null` before the viewer is laid out.
   double? get zoom => _zoom;
+
+  /// Where the user is in the document, to store and come back to, or
+  /// `null` before the viewer is laid out and for formats without pages.
+  ///
+  /// The page index belongs to the current [pageSize]: with another paper
+  /// size the same text can be on another page.
+  ///
+  /// ```dart
+  /// final position = controller.position;
+  /// if (position != null) {
+  ///   await preferences.setString('place', jsonEncode(position.toJson()));
+  /// }
+  /// ```
+  DocumentPosition? get position {
+    final delegate = _delegate;
+    return delegate == null || !isReady || pageCount == null
+        ? null
+        : DocumentPosition(
+            pageIndex: _pageIndex,
+            pageOffset: delegate.pageOffset,
+            zoom: _zoom,
+          );
+  }
+
+  /// Returns to [position]. A page the document no longer has becomes its
+  /// last page.
+  ///
+  /// Throws a [StateError] before the document is ready or for formats
+  /// without pages.
+  ///
+  /// ```dart
+  /// await controller.goToPosition(saved);
+  /// ```
+  Future<void> goToPosition(DocumentPosition position) async {
+    final count = _requirePages();
+    final delegate = _delegate;
+    if (delegate == null) {
+      // The viewer is not laid out yet; apply when it attaches.
+      _pendingPosition = position;
+      return;
+    }
+    await delegate.restore(
+      position.pageIndex.clamp(0, count - 1),
+      position.pageOffset,
+      position.zoom,
+    );
+  }
+
+  /// The text the user has selected, or an empty string.
+  ///
+  /// Listeners are told when it changes. For a PDF that does not allow
+  /// copying, it stays empty.
+  String get selectedText => _selectedText;
+
+  /// Copies [selectedText] to the clipboard. Returns false when nothing is
+  /// selected.
+  ///
+  /// ```dart
+  /// if (await controller.copySelection()) {
+  ///   // Tell the user the text was copied.
+  /// }
+  /// ```
+  Future<bool> copySelection() async {
+    if (_selectedText.isEmpty) {
+      return false;
+    }
+    await Clipboard.setData(ClipboardData(text: _selectedText));
+    return true;
+  }
+
+  void _setSelectedText(String text) {
+    if (!_disposed && text != _selectedText) {
+      _selectedText = text;
+      notifyListeners();
+    }
+  }
 
   /// The direction pages follow each other in: the one set with
   /// [setScrollDirection] or `DocumentViewer.scrollDirection`, else the
@@ -196,6 +276,7 @@ class DocumentController extends ChangeNotifier {
     _pageIndex = (_pageIndex * after ~/ before).clamp(0, after - 1);
     _pendingPage = null;
     _delegate = null;
+    _selectedText = '';
     final query = _searchQuery;
     _resetSearch();
     return query;
@@ -419,6 +500,7 @@ class DocumentController extends ChangeNotifier {
     if (delegate == null) {
       // The viewer is not laid out yet; apply when it attaches.
       _pendingPage = pageIndex;
+      _pendingPosition = null;
       return;
     }
     await delegate.goToPage(pageIndex);
@@ -593,6 +675,7 @@ class DocumentController extends ChangeNotifier {
     }
     _opened = null;
     _delegate = null;
+    _selectedText = '';
     _resetSearch();
     // The viewer may still show this document until the next frame, so close
     // it only after the frame that removes the viewer.
@@ -606,15 +689,19 @@ class DocumentController extends ChangeNotifier {
       return;
     }
     _delegate = delegate;
+    final position = _pendingPosition;
+    _pendingPosition = null;
     final pending = _pendingPage;
     _pendingPage = null;
-    if (pending != null) {
+    if (position != null) {
+      unawaited(goToPosition(position));
+    } else if (pending != null) {
       unawaited(delegate.goToPage(pending));
     }
     final current = _currentMatch;
     if (_matches.isNotEmpty) {
       delegate.showSearchMatches(_matches, current);
-      if (current != null && pending == null) {
+      if (current != null && pending == null && position == null) {
         unawaited(delegate.goToMatch(_matches[current]));
       }
     }
@@ -658,6 +745,7 @@ class DocumentController extends ChangeNotifier {
     _error = null;
     _zoom = null;
     _pageIndex = 0;
+    _pendingPosition = null;
   }
 
   void _assertNotDisposed() {
@@ -684,12 +772,14 @@ Future<void> controllerLoad(
   DocumentSource source, {
   String? password,
   int initialPageIndex = 0,
+  DocumentPosition? initialPosition,
   RenderingEngine? engine,
   Object? owner,
   void Function(VoidCallback notify)? deferNotify,
 }) {
   controller
-    .._pageIndex = initialPageIndex
+    .._pageIndex = initialPosition?.pageIndex ?? initialPageIndex
+    .._pendingPosition = initialPosition
     .._owner = owner;
   return controller._load(
     engine ?? RenderingEngine.instance,
@@ -765,6 +855,22 @@ Future<Uint8List?> controllerDocumentBytes(
   return readDocumentBytes(source, engine);
 }
 
+/// Calls [onMoved] whenever the view moves over the document.
+void controllerListenToMoves(
+  DocumentController controller,
+  void Function() onMoved,
+) => controller._onMoved = onMoved;
+
+/// Stops calling [onMoved], unless a newer viewer already listens instead.
+void controllerStopListeningToMoves(
+  DocumentController controller,
+  void Function() onMoved,
+) {
+  if (controller._onMoved == onMoved) {
+    controller._onMoved = null;
+  }
+}
+
 /// Creates the binding a viewer uses to report to [controller].
 ViewerBinding controllerBinding(
   DocumentController controller, {
@@ -784,6 +890,8 @@ ViewerBinding controllerBinding(
   onDetach: controller._detach,
   onPageChanged: controller._setPage,
   onZoomChanged: controller._setZoom,
+  onScroll: () => controller._onMoved?.call(),
+  onSelectionChanged: controller._setSelectedText,
   backgroundColor: backgroundColor,
   searchHighlightColor:
       searchHighlightColor ?? ViewerBinding.defaultSearchHighlightColor,

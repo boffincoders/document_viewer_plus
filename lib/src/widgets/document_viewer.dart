@@ -7,6 +7,7 @@ import '../controllers/document_controller.dart';
 import '../models/document_exception.dart';
 import '../models/document_overlay.dart';
 import '../models/document_page_size.dart';
+import '../models/document_position.dart';
 import '../models/document_source.dart';
 import '../rendering/renderer_adapter.dart';
 import 'default_states.dart';
@@ -28,6 +29,12 @@ typedef DocumentOverlayBuilder = Widget Function(
   DocumentController controller,
 );
 
+/// Receives the place the user is at in a document.
+typedef DocumentPositionCallback = void Function(DocumentPosition position);
+
+/// How long the view must stay still before its place is reported.
+const Duration _settleTime = Duration(milliseconds: 300);
+
 /// Displays a document with scrolling, page navigation and pinch zoom.
 ///
 /// ```dart
@@ -37,13 +44,15 @@ typedef DocumentOverlayBuilder = Widget Function(
 /// );
 /// ```
 ///
-/// PDF, Word (DOCX and DOC), PowerPoint and Excel are supported. Other
-/// formats show the error state with [DocumentErrorCode.unsupportedFormat].
-/// On a PDF, text can be selected and copied when [enableTextSelection] is
-/// true (the default). Search highlights stay separate from that selection.
-/// A dark theme renders that PDF in dark mode, unless [darkMode] says
-/// otherwise: text and graphics invert and embedded images stay as they are. Screen readers name each PDF page
-/// through `PdfrxLocalizations`.
+/// PDF, Word (DOCX and DOC), PowerPoint, Excel, CSV, plain text and Markdown
+/// are supported. Other formats show the error state with
+/// [DocumentErrorCode.unsupportedFormat]. Text can be selected and copied
+/// when [enableTextSelection] is true (the default). Search highlights stay
+/// separate from that selection.
+///
+/// A dark theme renders a PDF in dark mode, unless [darkMode] says
+/// otherwise: text and graphics invert and embedded images stay as they
+/// are. Screen readers name each PDF page through `PdfrxLocalizations`.
 /// Pass a [DocumentController] to observe loading and page changes or to
 /// navigate and zoom from code.
 class DocumentViewer extends StatefulWidget {
@@ -54,6 +63,8 @@ class DocumentViewer extends StatefulWidget {
     this.controller,
     this.password,
     this.initialPageIndex = 0,
+    this.initialPosition,
+    this.onPositionChanged,
     this.backgroundColor,
     this.searchHighlightColor,
     this.activeSearchHighlightColor,
@@ -86,6 +97,8 @@ class DocumentViewer extends StatefulWidget {
     DocumentController? controller,
     String? password,
     int initialPageIndex = 0,
+    DocumentPosition? initialPosition,
+    DocumentPositionCallback? onPositionChanged,
     Color? backgroundColor,
     Color? searchHighlightColor,
     Color? activeSearchHighlightColor,
@@ -109,6 +122,8 @@ class DocumentViewer extends StatefulWidget {
          controller: controller,
          password: password,
          initialPageIndex: initialPageIndex,
+         initialPosition: initialPosition,
+         onPositionChanged: onPositionChanged,
          backgroundColor: backgroundColor,
          searchHighlightColor: searchHighlightColor,
          activeSearchHighlightColor: activeSearchHighlightColor,
@@ -136,6 +151,8 @@ class DocumentViewer extends StatefulWidget {
     DocumentController? controller,
     String? password,
     int initialPageIndex = 0,
+    DocumentPosition? initialPosition,
+    DocumentPositionCallback? onPositionChanged,
     Color? backgroundColor,
     Color? searchHighlightColor,
     Color? activeSearchHighlightColor,
@@ -159,6 +176,8 @@ class DocumentViewer extends StatefulWidget {
          controller: controller,
          password: password,
          initialPageIndex: initialPageIndex,
+         initialPosition: initialPosition,
+         onPositionChanged: onPositionChanged,
          backgroundColor: backgroundColor,
          searchHighlightColor: searchHighlightColor,
          activeSearchHighlightColor: activeSearchHighlightColor,
@@ -186,6 +205,8 @@ class DocumentViewer extends StatefulWidget {
     DocumentController? controller,
     String? password,
     int initialPageIndex = 0,
+    DocumentPosition? initialPosition,
+    DocumentPositionCallback? onPositionChanged,
     Color? backgroundColor,
     Color? searchHighlightColor,
     Color? activeSearchHighlightColor,
@@ -209,6 +230,8 @@ class DocumentViewer extends StatefulWidget {
          controller: controller,
          password: password,
          initialPageIndex: initialPageIndex,
+         initialPosition: initialPosition,
+         onPositionChanged: onPositionChanged,
          backgroundColor: backgroundColor,
          searchHighlightColor: searchHighlightColor,
          activeSearchHighlightColor: activeSearchHighlightColor,
@@ -240,6 +263,27 @@ class DocumentViewer extends StatefulWidget {
 
   /// The zero-based page shown first.
   final int initialPageIndex;
+
+  /// Where to open the document, such as the place the reader left it, or
+  /// `null` to start at [initialPageIndex].
+  ///
+  /// ```dart
+  /// DocumentViewer.file(path: path, initialPosition: saved)
+  /// ```
+  final DocumentPosition? initialPosition;
+
+  /// Called with the new place shortly after the user stops scrolling or
+  /// zooming, and when the viewer goes away. Store it and pass it to
+  /// [initialPosition] later.
+  ///
+  /// ```dart
+  /// DocumentViewer.file(
+  ///   path: path,
+  ///   initialPosition: saved,
+  ///   onPositionChanged: (position) => save(position.toJson()),
+  /// )
+  /// ```
+  final DocumentPositionCallback? onPositionChanged;
 
   /// The color behind the pages, or `null` for the renderer's default.
   final Color? backgroundColor;
@@ -354,12 +398,11 @@ class DocumentViewer extends StatefulWidget {
   /// ```
   final DocumentPageSize? pageSize;
 
-  /// Whether PDF text can be selected and copied.
+  /// Whether text can be selected and copied.
   ///
-  /// The default is true. The PDF viewer keeps its own copy menu. Search
-  /// highlights are painted separately and are not part of the selection.
-  /// Word, PowerPoint and Excel have no selectable text layout yet, so
-  /// this flag does not change them.
+  /// The default is true, for every format. The selected text is in
+  /// `DocumentController.selectedText`. Search highlights are not part of
+  /// the selection.
   ///
   /// ```dart
   /// DocumentViewer.file(path: path, enableTextSelection: false)
@@ -400,6 +443,9 @@ class _DocumentViewerState extends State<DocumentViewer> {
   bool _bindingTextSelection = true;
   bool _bindingDarkMode = false;
 
+  Timer? _moved;
+  DocumentPosition? _reported;
+
   bool _darkMode(BuildContext context) =>
       widget.darkMode ?? Theme.brightnessOf(context) == Brightness.dark;
 
@@ -411,6 +457,7 @@ class _DocumentViewerState extends State<DocumentViewer> {
     super.initState();
     _configure(_controller);
     _controller.addListener(_onControllerChanged);
+    controllerListenToMoves(_controller, _onMoved);
     _load();
   }
 
@@ -438,6 +485,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
       }
       _configure(_controller);
       _controller.addListener(_onControllerChanged);
+      controllerStopListeningToMoves(oldController, _onMoved);
+      controllerListenToMoves(_controller, _onMoved);
       _load();
       return;
     }
@@ -461,7 +510,39 @@ class _DocumentViewerState extends State<DocumentViewer> {
   }
 
   @override
+  void deactivate() {
+    if (_moved?.isActive ?? false) {
+      // The page is still there now, but not in dispose. Ancestors may not
+      // rebuild while the tree changes, so tell the app just after.
+      _moved!.cancel();
+      final position = _controller.position;
+      final report = widget.onPositionChanged;
+      if (position != null && report != null) {
+        scheduleMicrotask(() => report(position));
+      }
+    }
+    super.deactivate();
+  }
+
+  /// Waits for the view to settle, then reports where it is.
+  void _onMoved() {
+    if (!mounted || widget.onPositionChanged == null) {
+      return;
+    }
+    _moved?.cancel();
+    _moved = Timer(_settleTime, () {
+      final position = _controller.position;
+      if (mounted && position != null && position != _reported) {
+        _reported = position;
+        widget.onPositionChanged?.call(position);
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    _moved?.cancel();
+    controllerStopListeningToMoves(_controller, _onMoved);
     _controller.removeListener(_onControllerChanged);
     if (_ownController != null) {
       _ownController!.dispose();
@@ -472,12 +553,15 @@ class _DocumentViewerState extends State<DocumentViewer> {
   }
 
   void _load() {
+    _moved?.cancel();
+    _reported = null;
     unawaited(
       controllerLoad(
         _controller,
         widget.source,
         password: widget.password,
         initialPageIndex: widget.initialPageIndex,
+        initialPosition: widget.initialPosition,
         owner: this,
         // Called from initState and didUpdateWidget, during a build: other
         // widgets listening to the controller rebuild after this frame.
@@ -489,6 +573,11 @@ class _DocumentViewerState extends State<DocumentViewer> {
 
   void _onControllerChanged() {
     if (mounted) {
+      if (_controller.position case final position?
+          when position.pageIndex != _reported?.pageIndex ||
+              position.zoom != _reported?.zoom) {
+        _onMoved();
+      }
       setState(() {});
     }
   }

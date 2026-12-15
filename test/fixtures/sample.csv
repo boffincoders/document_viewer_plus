@@ -1,0 +1,26 @@
+Region,Product,Units,Revenue,Note
+North,Lantern,10,125.00,
+South,Compass,17,212.50,
+East,Tent,24,300.00,"Late, but ""fine"""
+West,Lantern,31,387.50,
+North,Compass,38,475.00,"Two
+lines"
+South,Tent,45,562.50,
+East,Lantern,52,650.00,
+West,Compass,59,737.50,
+North,Tent,66,825.00,
+South,Lantern,73,912.50,
+East,Compass,80,1000.00,
+West,Tent,87,1087.50,
+North,Lantern,94,1175.00,
+South,Compass,101,1262.50,
+East,Tent,108,1350.00,
+West,Lantern,115,1437.50,
+North,Compass,122,1525.00,
+South,Tent,129,1612.50,
+East,Lantern,136,1700.00,
+West,Compass,143,1787.50,
+North,Tent,150,1875.00,
+South,Lantern,157,1962.50,
+East,Compass,164,2050.00,
+West,Tent,171,2137.50,

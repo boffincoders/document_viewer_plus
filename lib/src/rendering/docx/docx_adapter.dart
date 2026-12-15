@@ -14,6 +14,7 @@ import '../../platform/docx_surface.dart';
 import '../../platform/platform.dart';
 import '../../widgets/default_states.dart';
 import '../cancellation.dart';
+import '../office/heading_outline.dart';
 import '../renderer_adapter.dart';
 import '../source_loader.dart';
 import 'docx_archive.dart';
@@ -175,7 +176,10 @@ class DocxOpenedDocument implements OpenedDocument {
   OpenedDocument withPageSize(DocumentPageSize? pageSize) => this;
 
   @override
-  Future<List<DocumentOutlineEntry>> loadOutline() async => const [];
+  Future<List<DocumentOutlineEntry>> loadOutline() async => headingOutline([
+    for (final heading in await session.headings())
+      (level: heading.level, title: heading.title, page: heading.pageIndex),
+  ]);
 
   @override
   Widget buildViewer(ViewerBinding binding) =>
@@ -213,6 +217,8 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
     onZoom: _onZoom,
     onLayout: _onLayout,
     onLink: _onLink,
+    onScroll: _onScroll,
+    onSelection: _onSelection,
   );
   late final Widget _surfaceView = _session.surface.buildView();
 
@@ -220,6 +226,7 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
   bool _attached = false;
   DocumentException? _error;
   double _zoom = 1;
+  double _pageOffset = 0;
   List<DocumentSearchMatch> _matches = const [];
   List<({int pageIndex, Rect rect})> _layout = const [];
 
@@ -244,6 +251,9 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
       }
       if (widget.binding.scrollDirection == Axis.horizontal) {
         await _session.setDirection(horizontal: true);
+      }
+      if (!widget.binding.enableTextSelection) {
+        await _session.setSelectable(enabled: false);
       }
       final initial = widget.binding.initialPageIndex;
       if (initial > 0) {
@@ -286,6 +296,10 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
     if (_ready && hadOverlays != hasOverlays) {
       unawaited(_ignoreClosed(_session.trackLayout(enabled: hasOverlays)));
     }
+    final selectable = binding.enableTextSelection;
+    if (_ready && oldWidget.binding.enableTextSelection != selectable) {
+      unawaited(_ignoreClosed(_session.setSelectable(enabled: selectable)));
+    }
     final direction = binding.scrollDirection;
     if (_ready && oldWidget.binding.scrollDirection != direction) {
       unawaited(
@@ -318,6 +332,19 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
     }
   }
 
+  void _onScroll(double pageOffset) {
+    _pageOffset = pageOffset;
+    if (mounted) {
+      widget.binding.onScroll?.call();
+    }
+  }
+
+  void _onSelection(String text) {
+    if (mounted) {
+      widget.binding.onSelectionChanged?.call(text);
+    }
+  }
+
   void _onLink(Uri uri) {
     if (mounted) {
       widget.binding.onLinkTap?.call(uri);
@@ -345,6 +372,21 @@ class _DocxDocumentViewState extends State<_DocxDocumentView>
   @override
   Future<void> goToPage(int pageIndex) =>
       _ignoreClosed(_session.goToPage(pageIndex));
+
+  @override
+  double get pageOffset => _pageOffset;
+
+  @override
+  Future<void> restore(int pageIndex, double pageOffset, double? zoom) =>
+      _ignoreClosed(
+        _session.restore(
+          pageIndex,
+          pageOffset,
+          zoom == null
+              ? null
+              : widget.binding.clampZoom(zoom, docxMinZoom, docxMaxZoom),
+        ),
+      );
 
   @override
   Future<void> setZoom(double zoom) => _ignoreClosed(

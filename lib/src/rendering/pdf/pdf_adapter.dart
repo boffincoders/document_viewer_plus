@@ -9,6 +9,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
 import '../../models/document_info.dart';
+import '../../models/document_ocr.dart';
 import '../../models/document_outline.dart';
 import '../../models/document_overlay.dart';
 import '../../models/document_page_size.dart';
@@ -152,7 +153,7 @@ int? _outlinePageIndex(int? pageNumber, int pageCount) {
 }
 
 /// An open pdfrx document.
-class PdfOpenedDocument implements OpenedDocument {
+class PdfOpenedDocument implements OpenedDocument, OcrDocument {
   /// Wraps [document].
   PdfOpenedDocument(this.document)
     : info = DocumentInfo(
@@ -242,18 +243,52 @@ class PdfOpenedDocument implements OpenedDocument {
   }
 
   // Structured page text (characters with positions), loaded on demand.
-  final Map<int, Future<PdfPageText>> _pageTexts = {};
+  final Map<int, Future<_PageText>> _pageTexts = {};
+
+  @override
+  DocumentOcr? ocr;
 
   /// Where each match from [search] is on its page, for highlighting.
   final Map<DocumentSearchMatch, PdfRect> matchBounds = {};
 
-  Future<PdfPageText> _pageText(int pageIndex) =>
-      _pageTexts[pageIndex] ??= document.pages[pageIndex].loadStructuredText();
+  Future<_PageText> _pageText(int pageIndex) =>
+      _pageTexts[pageIndex] ??= _readPageText(pageIndex);
 
-  Future<List<PdfPageText>> _allPageTexts(
-    CancellationToken? cancellation,
-  ) async {
-    final texts = <PdfPageText>[];
+  Future<_PageText> _readPageText(int pageIndex) async {
+    final page = document.pages[pageIndex];
+    final text = await page.loadStructuredText();
+    final read = ocr;
+    if (read == null || text.fullText.trim().isNotEmpty) {
+      return _PageText(
+        text.fullText,
+        (start, end) => text.charRects.boundingRect(start: start, end: end),
+      );
+    }
+    final size = fitInside(
+      Size(page.width, page.height),
+      _ocrPixels,
+      _ocrPixels,
+    );
+    final result = await read(
+      DocumentOcrPage(
+        pageIndex: pageIndex,
+        png: await renderThumbnail(
+          pageIndex: pageIndex,
+          maxWidth: _ocrPixels,
+          maxHeight: _ocrPixels,
+        ),
+        width: size.width.toInt(),
+        height: size.height.toInt(),
+      ),
+    );
+    return _PageText(result.text, (start, end) {
+      final bounds = ocrBounds(result, start, end);
+      return bounds?.toPdfRect(page: page, scaledPageSize: size);
+    });
+  }
+
+  Future<List<_PageText>> _allPageTexts(CancellationToken? cancellation) async {
+    final texts = <_PageText>[];
     for (var i = 0; i < document.pages.length; i++) {
       cancellation?.throwIfCancelled();
       try {
@@ -273,7 +308,7 @@ class PdfOpenedDocument implements OpenedDocument {
 
   @override
   Future<List<String>> extractText({CancellationToken? cancellation}) async => [
-    for (final text in await _allPageTexts(cancellation)) text.fullText,
+    for (final page in await _allPageTexts(cancellation)) page.text,
   ];
 
   @override
@@ -285,16 +320,16 @@ class PdfOpenedDocument implements OpenedDocument {
   }) async {
     final texts = await _allPageTexts(cancellation);
     final matches = findMatches(
-      [for (final text in texts) text.fullText],
+      [for (final page in texts) page.text],
       query,
       caseSensitive: caseSensitive,
       maxMatches: maxMatches,
     );
     for (final match in matches) {
-      matchBounds[match] = texts[match.pageIndex].charRects.boundingRect(
-        start: match.start,
-        end: match.end,
-      );
+      final bounds = texts[match.pageIndex].boundsOf(match.start, match.end);
+      if (bounds != null) {
+        matchBounds[match] = bounds;
+      }
     }
     return matches;
   }
@@ -318,7 +353,36 @@ class PdfOpenedDocument implements OpenedDocument {
   }
 }
 
-/// Space kept around a search match scrolled into view, in document points.
+/// The longest side, in pixels, of the picture given to an OCR engine:
+/// about 200 dots per inch for a letter page.
+const int _ocrPixels = 2200;
+
+/// The text of a page and where each stretch of it is.
+class _PageText {
+  const _PageText(this.text, this.boundsOf);
+
+  final String text;
+  final PdfRect? Function(int start, int end) boundsOf;
+}
+
+/// The area of the words of [result] that [start, end) of its text covers,
+/// in pixels of the page picture, or null when it covers none.
+Rect? ocrBounds(DocumentOcrResult result, int start, int end) {
+  var from = 0;
+  Rect? bounds;
+  for (final word in result.words) {
+    final at = result.text.indexOf(word.text, from);
+    if (at < 0) {
+      continue;
+    }
+    from = at + word.text.length;
+    if (at < end && from > start) {
+      bounds = bounds?.expandToInclude(word.bounds) ?? word.bounds;
+    }
+  }
+  return bounds;
+}
+
 /// pdfrx's own zoom limits unless the app set [ViewerBinding.minZoom] or
 /// [ViewerBinding.maxZoom]. Without a minimum the page may shrink only until
 /// it fits the viewer.
@@ -372,6 +436,7 @@ int? pdfCurrentPage(Rect visible, List<Rect> pages, Size document, Axis axis) {
   return current + 1;
 }
 
+/// Space kept around a search match scrolled into view, in document points.
 const double _matchMargin = 48;
 
 class _PdfDocumentView extends StatefulWidget {
@@ -456,6 +521,27 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
       _lastZoom = zoom;
       widget.binding.onZoomChanged(zoom);
     }
+    widget.binding.onScroll?.call();
+  }
+
+  // A method, not a closure, so the params stay equal between builds.
+  void _onTextSelectionChange(PdfTextSelection selection) {
+    if (mounted) {
+      unawaited(_reportSelection(selection));
+    }
+  }
+
+  int _selections = 0;
+
+  Future<void> _reportSelection(PdfTextSelection selection) async {
+    final generation = ++_selections;
+    final text = selection.hasSelectedText && selection.isCopyAllowed
+        ? await selection.getSelectedText()
+        : '';
+    // A later selection has its own report.
+    if (mounted && generation == _selections) {
+      widget.binding.onSelectionChanged?.call(text);
+    }
   }
 
   void _onViewerReady(PdfDocument document, PdfViewerController controller) {
@@ -488,6 +574,43 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   @override
   Future<void> goToPage(int pageIndex) =>
       _controller.goToPage(pageNumber: pageIndex + 1);
+
+  bool get _horizontal => widget.binding.scrollDirection == Axis.horizontal;
+
+  @override
+  double get pageOffset {
+    final page = _controller.isReady ? _controller.pageNumber : null;
+    if (page == null) {
+      return 0;
+    }
+    final view = _controller.visibleRect;
+    final area = _controller.layout.pageLayouts[page - 1];
+    return _horizontal
+        ? (view.left - area.left) / area.width
+        : (view.top - area.top) / area.height;
+  }
+
+  @override
+  Future<void> restore(int pageIndex, double pageOffset, double? zoom) {
+    final area = _controller.layout.pageLayouts[pageIndex];
+    final scale = zoom ?? _controller.currentZoom;
+    final view = _controller.viewSize / scale;
+    return _controller.goTo(
+      _controller.calcMatrixFor(
+        _horizontal
+            ? Offset(
+                area.left + pageOffset * area.width + view.width / 2,
+                area.center.dy,
+              )
+            : Offset(
+                area.center.dx,
+                area.top + pageOffset * area.height + view.height / 2,
+              ),
+        zoom: scale,
+      ),
+      duration: Duration.zero,
+    );
+  }
 
   @override
   Future<void> setZoom(double zoom) =>
@@ -616,6 +739,7 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
         linkHandlerParams: _linkHandler,
         textSelectionParams: PdfTextSelectionParams(
           enabled: widget.binding.enableTextSelection,
+          onTextSelectionChange: _onTextSelectionChange,
         ),
       ),
     );

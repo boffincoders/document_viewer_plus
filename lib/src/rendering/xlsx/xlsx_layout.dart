@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
+import 'xlsx_paint.dart';
+import 'xlsx_reference.dart';
 import 'xlsx_workbook.dart';
 
 /// The view's width of a default column (64 pixels in Excel), in points at
@@ -12,8 +14,19 @@ const double xlsxCellWidth = 112;
 /// 100% zoom. Other heights scale with it.
 const double xlsxCellHeight = 32;
 
-/// The cell font size at 100% zoom.
+/// The cell font size at 100% zoom, for text that sets none.
 const double xlsxCellFont = 13;
+
+/// The size of text at 100% zoom that is one point in Excel, whose default
+/// is 11 points.
+const double xlsxFontScale = xlsxCellFont / 11;
+
+/// The size at 100% zoom of a pixel in charts, shapes and their text, which
+/// keeps that text in step with the cells'.
+const double xlsxObjectScale = xlsxFontScale * 3 / 4;
+
+/// The width of one step of a cell's indent, at 100% zoom.
+const double xlsxIndent = 12;
 
 /// The space between a cell's border and its text, at 100% zoom.
 const double xlsxCellPaddingX = 4;
@@ -23,6 +36,12 @@ const double xlsxCellPaddingY = 2;
 
 const double _widthScale = xlsxCellWidth / xlsxDefaultColumnWidth;
 const double _heightScale = xlsxCellHeight / xlsxDefaultRowHeight;
+
+/// The height of a pixel: rows are sized in points, drawings in pixels.
+const double _pixelHeightScale = _heightScale * 3 / 4;
+
+/// The height of a line of text, as a multiple of its font size.
+const double _textLine = 1.2;
 
 /// Extra height for wrapped rows, so text measured at 100% still fits when
 /// rounding differs at other zooms.
@@ -38,19 +57,32 @@ TextStyle xlsxCellTextStyle(XlsxCell cell, double zoom) {
   final style = cell.style;
   return TextStyle(
     inherit: false,
-    fontSize: xlsxCellFont * zoom,
-    height: 1.2,
-    color: cell.link != null ? _linkColor : style.color ?? _defaultTextColor,
+    fontSize: xlsxFontSize(cell) * zoom,
+    height: _textLine,
+    color: style.color ?? (cell.linked ? _linkColor : _defaultTextColor),
     fontWeight: style.bold ? FontWeight.w700 : FontWeight.w400,
     fontStyle: style.italic ? FontStyle.italic : FontStyle.normal,
-    decoration: cell.link != null || style.underline
-        ? TextDecoration.underline
-        : null,
-    decorationColor: cell.link != null
-        ? _linkColor
-        : style.color ?? _defaultTextColor,
+    decoration: TextDecoration.combine([
+      if (cell.linked || style.underline) TextDecoration.underline,
+      if (style.strike) TextDecoration.lineThrough,
+    ]),
+    decorationColor:
+        style.color ?? (cell.linked ? _linkColor : _defaultTextColor),
   );
 }
+
+/// The font size of [cell] at 100% zoom.
+double xlsxFontSize(XlsxCell cell) {
+  final size = cell.style.fontSize;
+  return size == null ? xlsxCellFont : size * xlsxFontScale;
+}
+
+/// The room [cell] leaves next to its text, on both sides together, at 100%
+/// zoom.
+double xlsxTextInset(XlsxCell cell) =>
+    2 * xlsxCellPaddingX +
+    cell.style.indent * xlsxIndent +
+    (cell.extras.icon == null ? 0 : xlsxIconSize + xlsxIconGap);
 
 const Color _linkColor = Color(0xFF0563C1);
 
@@ -67,6 +99,7 @@ class XlsxLayout {
   /// final width = layout.width;
   /// ```
   XlsxLayout(this.sheet) {
+    _readMerges();
     final columns = _columnsWithRunOver();
     _columnLefts = List<double>.filled(columns + 1, 0);
     for (var c = 0; c < columns; c++) {
@@ -83,10 +116,91 @@ class XlsxLayout {
   /// The sheet laid out.
   final XlsxSheet sheet;
 
+  /// The merge each merged cell belongs to, by row and column.
+  final Map<(int, int), XlsxRange> _merges = {};
+
+  void _readMerges() {
+    for (final merge in sheet.merges) {
+      for (var r = merge.top; r <= merge.bottom; r++) {
+        for (var c = merge.left; c <= merge.right; c++) {
+          _merges[(r, c)] = merge;
+        }
+      }
+    }
+  }
+
+  /// The merged cells that the one at [row] and [column] is part of, or null.
+  XlsxRange? mergeAt(int row, int column) => _merges[(row, column)];
+
+  /// The bounds of the cell at [row] and [column]: its merged cells, or the
+  /// columns its text runs over.
+  Rect rectOf(int row, int column) {
+    final merge = mergeAt(row, column);
+    if (merge != null) {
+      return Rect.fromLTRB(
+        columnLeft(merge.left),
+        rowTop(merge.top),
+        columnLeft(merge.right + 1),
+        rowTop(merge.bottom + 1),
+      );
+    }
+    final (start, end) = spanOf(row, column);
+    return Rect.fromLTRB(
+      columnLeft(start),
+      rowTop(row),
+      columnLeft(end),
+      rowTop(row + 1),
+    );
+  }
+
+  /// The bounds of [object].
+  Rect objectRect(XlsxObject object) {
+    final placed = object.rect;
+    if (placed != null) {
+      return placed;
+    }
+    Offset at(XlsxAnchor anchor) => Offset(
+      columnLeft(math.min(anchor.column, columnCount)) +
+          anchor.dx * _widthScale,
+      rowTop(math.min(anchor.row, sheet.rows.length)) +
+          anchor.dy * _pixelHeightScale,
+    );
+    final from = at(object.from);
+    // An object with its own size keeps its proportions.
+    return object.keepsSize
+        ? from & object.size * _pixelHeightScale
+        : Rect.fromPoints(from, at(object.to));
+  }
+
+  /// The lines around the cell at [row] and [column], with those that the
+  /// cells next to it set on a shared edge.
+  XlsxBorders bordersOf(int row, int column) {
+    XlsxBorders? at(int r, int c) =>
+        r >= 0 && c >= 0 && r < sheet.rows.length && c < sheet.rows[r].length
+        ? sheet.rows[r][c].style.borders
+        : null;
+    final own = at(row, column) ?? XlsxBorders.none;
+    final merge = mergeAt(row, column);
+    final right = merge?.right ?? spanOf(row, column).$2 - 1;
+    final bottom = merge?.bottom ?? row;
+    return XlsxBorders(
+      left: own.left ?? at(row, column - 1)?.right,
+      top: own.top ?? at(row - 1, column)?.bottom,
+      right:
+          (right == column ? own.right : at(row, right)?.right) ??
+          at(row, right + 1)?.left,
+      bottom: own.bottom ?? at(bottom + 1, column)?.top,
+      diagonal: own.diagonal,
+      diagonalUp: own.diagonalUp,
+      diagonalDown: own.diagonalDown,
+    );
+  }
+
   /// The sheet's columns, plus any that the last text of a row runs into.
   int _columnsWithRunOver() {
     var columns = sheet.columnCount;
-    for (final cells in sheet.rows) {
+    for (var r = 0; r < sheet.rows.length; r++) {
+      final cells = sheet.rows[r];
       if (cells.isEmpty) {
         continue;
       }
@@ -96,12 +210,14 @@ class XlsxLayout {
       if (cell.text.isEmpty ||
           cell.numeric ||
           style.wrap ||
+          style.rotation != 0 ||
+          mergeAt(r, last) != null ||
           style.align == TextAlign.right) {
         continue;
       }
-      var room = sheet.columnWidth(last) * _widthScale - 2 * xlsxCellPaddingX;
+      var room = sheet.columnWidth(last) * _widthScale - xlsxTextInset(cell);
       // No glyph is wider than the font size, so short text cannot run over.
-      if (cell.text.length * xlsxCellFont <= room) {
+      if (cell.text.length * xlsxFontSize(cell) <= room) {
         continue;
       }
       final needed = textWidth(cell);
@@ -178,8 +294,19 @@ class XlsxLayout {
     final cells = sheet.rows[row];
     for (var c = 0; c < cells.length; c++) {
       final cell = cells[c];
-      final width = columnWidth(c) - 2 * xlsxCellPaddingX;
-      if (!cell.style.wrap || cell.text.isEmpty || width <= 0) {
+      final width = columnWidth(c) - xlsxTextInset(cell);
+      if (cell.text.isEmpty || width <= 0 || mergeAt(row, c) != null) {
+        continue;
+      }
+      final turned = cell.style.rotation != 0;
+      if (!cell.style.wrap || turned) {
+        // Larger text, and text that stands up, makes the row taller.
+        height = math.max(
+          height,
+          turned
+              ? textWidth(cell) + 2 * xlsxCellPaddingY
+              : lineHeight(cell) + 2 * xlsxCellPaddingY,
+        );
         continue;
       }
       final painter = TextPainter(
@@ -199,7 +326,10 @@ class XlsxLayout {
   List<int> _ownersOf(int row) => _owners.putIfAbsent(row, () {
     final cells = sheet.rows[row];
     final owners = List<int>.filled(columnCount, -1);
-    bool empty(int c) => c >= cells.length || cells[c].text.isEmpty;
+    bool empty(int c) =>
+        mergeAt(row, c) == null &&
+        (c >= cells.length ||
+            (cells[c].text.isEmpty && cells[c].extras.sparkline == null));
     for (var c = 0; c < cells.length; c++) {
       if (!empty(c)) {
         owners[c] = c;
@@ -207,10 +337,14 @@ class XlsxLayout {
     }
     for (var c = 0; c < cells.length; c++) {
       final cell = cells[c];
-      if (empty(c) || cell.numeric || cell.style.wrap) {
+      if (empty(c) ||
+          cell.numeric ||
+          cell.style.wrap ||
+          cell.style.rotation != 0 ||
+          mergeAt(row, c) != null) {
         continue;
       }
-      var room = columnWidth(c) - 2 * xlsxCellPaddingX;
+      var room = columnWidth(c) - xlsxTextInset(cell);
       final needed = textWidth(cell);
       if (needed <= room) {
         continue;
@@ -246,6 +380,9 @@ class XlsxLayout {
     }
     return owners;
   });
+
+  /// The height of one line of the text of [cell], at 100% zoom.
+  double lineHeight(XlsxCell cell) => xlsxFontSize(cell) * _textLine;
 
   /// The width of [cell]'s text on one line at 100% zoom.
   double textWidth(XlsxCell cell) => _widths.putIfAbsent(cell, () {

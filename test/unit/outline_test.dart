@@ -46,7 +46,7 @@ void main() {
     ]);
   });
 
-  test('PDF bookmarks are read and other files have none', () async {
+  test('PDF bookmarks and workbook sheets make an outline', () async {
     RenderingEngine.instance = testEngine(
       adapters: [testPdfAdapter, const XlsxRendererAdapter()],
       config: const DocumentRendererConfig(diskCacheBytes: 0),
@@ -77,7 +77,10 @@ void main() {
       await DocumentRenderer.outline(
         DocumentSource.bytes(fixtureBytes('sample.xlsx'), name: 'sample.xlsx'),
       ),
-      isEmpty,
+      [
+        isA<DocumentOutlineEntry>().having((e) => e.pageIndex, 'page', 0),
+        isA<DocumentOutlineEntry>().having((e) => e.pageIndex, 'page', 1),
+      ],
     );
   });
 }

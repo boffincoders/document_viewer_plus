@@ -10,14 +10,15 @@ enum DocumentFormat {
 
   /// Office Open XML word processing document (`.docx`).
   ///
-  /// Rendered in a local page without network access (WebView on Android
-  /// and iOS, iframe on the web); layout fidelity depends on the document.
+  /// Rendered in a local page without network access (WebView on Android,
+  /// iOS and macOS, iframe on the web); layout fidelity depends on the document.
   docx,
 
   /// Office Open XML presentation (`.pptx`).
   ///
-  /// One slide is one page. The viewer draws text, solid fills, pictures
-  /// and links. Charts, SmartArt and animations are omitted.
+  /// One slide is one page. The viewer draws formatted text, shapes,
+  /// pictures, tables, charts and links. Animations, video and sound are
+  /// omitted.
   pptx,
 
   /// Office Open XML workbook (`.xlsx`).
@@ -31,6 +32,22 @@ enum DocumentFormat {
   /// Pages are reading pages of the extracted text, not the layout Word
   /// would print.
   doc,
+
+  /// Comma-, semicolon- or tab-separated values (`.csv`, `.tsv`).
+  ///
+  /// Shown as one sheet. The separator is found from the contents.
+  csv,
+
+  /// Plain text (`.txt`, `.text`, `.log`).
+  ///
+  /// Long files are split into pages that follow each other.
+  txt,
+
+  /// Markdown (`.md`, `.markdown`).
+  ///
+  /// Shown with its formatting. HTML tags are left out and pictures appear
+  /// as their description.
+  markdown,
 
   /// A format the package does not recognise.
   unknown;
@@ -46,7 +63,8 @@ enum DocumentFormat {
   /// when this header contains that package's main part, and otherwise when
   /// the extension is `.docx`, `.pptx` or `.xlsx`. An OLE compound file is a
   /// Word 97-2003 document when the header contains `WordDocument` or the
-  /// extension is `.doc`. When the whole file is available, the loader
+  /// extension is `.doc`. Text formats have no signature, so the extension
+  /// decides between CSV, text and Markdown. When the whole file is available, the loader
   /// prefers the ZIP central directory or the compound-file streams over
   /// the extension.
   ///
@@ -72,8 +90,12 @@ enum DocumentFormat {
         }
         return _fromOleExtension(extension) ?? DocumentFormat.unknown;
       }
-      // Content was provided and did not match a known signature.
-      return DocumentFormat.unknown;
+      // Text has no signature: its extension says what it is, as long as
+      // the content can be text.
+      final text = _fromTextExtension(extension);
+      return text != null && _looksLikeText(header)
+          ? text
+          : DocumentFormat.unknown;
     }
     return _fromExtension(extension);
   }
@@ -122,8 +144,23 @@ DocumentFormat _fromExtension(String? extension) => switch (extension) {
   'pptx' => DocumentFormat.pptx,
   'xlsx' => DocumentFormat.xlsx,
   'doc' => DocumentFormat.doc,
-  _ => DocumentFormat.unknown,
+  _ => _fromTextExtension(extension) ?? DocumentFormat.unknown,
 };
+
+/// The extension of a text format, or null.
+DocumentFormat? _fromTextExtension(String? extension) => switch (extension) {
+  'csv' || 'tsv' => DocumentFormat.csv,
+  'txt' || 'text' || 'log' => DocumentFormat.txt,
+  'md' || 'markdown' => DocumentFormat.markdown,
+  _ => null,
+};
+
+/// Whether [bytes] can be text: UTF-16 with a byte order mark, or anything
+/// without a zero byte.
+bool _looksLikeText(Uint8List bytes) =>
+    _startsWith(bytes, const [0xFF, 0xFE]) ||
+    _startsWith(bytes, const [0xFE, 0xFF]) ||
+    !bytes.contains(0);
 
 /// A ZIP extension, or null when [extension] is not an Office Open XML name.
 DocumentFormat? _fromOfficeExtension(String? extension) => switch (extension) {

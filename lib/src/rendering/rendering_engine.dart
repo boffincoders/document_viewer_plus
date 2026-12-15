@@ -21,6 +21,7 @@ import 'pdf/pdf_adapter.dart';
 import 'pptx/pptx_adapter.dart';
 import 'renderer_adapter.dart';
 import 'source_loader.dart';
+import 'text/text_adapters.dart';
 import 'xlsx/xlsx_adapter.dart';
 
 /// Loads, opens and renders documents; owns the thumbnail caches.
@@ -36,6 +37,9 @@ class RenderingEngine {
       PptxRendererAdapter(),
       XlsxRendererAdapter(),
       DocRendererAdapter(),
+      CsvRendererAdapter(),
+      TextRendererAdapter(),
+      MarkdownRendererAdapter(),
     ],
     DocumentRendererConfig config = const DocumentRendererConfig(),
     ThumbnailStore? diskCache,
@@ -123,13 +127,17 @@ class RenderingEngine {
       await opened.dispose();
       throw cancelledException;
     }
+    if (opened case final OcrDocument scanned) {
+      scanned.ocr = config.ocr;
+    }
     return opened;
   }
 
   /// Opens [source], reads its outline and closes it.
   ///
-  /// PDF bookmarks are returned with zero-based pages. Every other format,
-  /// and a PDF without bookmarks, returns an empty list. This does not
+  /// PDF bookmarks, slide titles, sheet names and Markdown headings are
+  /// returned with zero-based pages. Every other format, and a document
+  /// without any, returns an empty list. This does not
   /// require a text layer.
   Future<List<DocumentOutlineEntry>> outline(
     DocumentSource source, {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/cache/disk_cache.dart';
@@ -271,6 +272,25 @@ class FakeViewerState extends State<FakeViewer> implements ViewerDelegate {
     widget.binding.onPageChanged(match.pageIndex);
   }
 
+  @override
+  double pageOffset = 0;
+
+  @override
+  Future<void> restore(int pageIndex, double pageOffset, double? zoom) async {
+    calls.add('restore($pageIndex, $pageOffset, $zoom)');
+    this.pageOffset = pageOffset;
+    widget.binding.onPageChanged(pageIndex);
+  }
+
+  /// Simulates scrolling within the page to [offset].
+  void scrollWithin(double offset) {
+    pageOffset = offset;
+    widget.binding.onScroll?.call();
+  }
+
+  /// Simulates selecting [text].
+  void select(String text) => widget.binding.onSelectionChanged?.call(text);
+
   /// Simulates a tap on a link to [uri].
   void tapLink(Uri uri) => widget.binding.onLinkTap?.call(uri);
 
@@ -298,7 +318,11 @@ class FakeDocxSurface implements DocxSurface {
     this.failCalls = const {},
     this.silentCalls = const {},
     this.postLoaded = true,
+    this.headings = const [],
   });
+
+  /// What the page answers to `headings`.
+  final List<Map<String, Object?>> headings;
 
   /// The text of each page; also sets the page count.
   final List<String> pageTexts;
@@ -364,6 +388,7 @@ class FakeDocxSurface implements DocxSurface {
         ],
       },
       'text' => pageTexts,
+      'headings' => headings,
       'thumbnail' => base64Encode(fakePng),
       _ => null,
     };
@@ -598,4 +623,24 @@ Uint8List styledXlsx() {
     ('xl/styles.xml', utf8.encode(styles)),
     ('xl/theme/theme1.xml', utf8.encode(theme)),
   ]);
+}
+
+/// The opaque colors found in a picture of [size] drawn by [paint].
+Future<Set<int>> paintedColors(
+  Size size,
+  void Function(Canvas canvas) paint,
+) async {
+  final recorder = PictureRecorder();
+  paint(Canvas(recorder));
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(size.width.ceil(), size.height.ceil());
+  final data = await image.toByteData(format: ImageByteFormat.rawRgba);
+  image.dispose();
+  picture.dispose();
+  final bytes = data!.buffer.asUint8List();
+  return {
+    for (var i = 0; i < bytes.length; i += 4)
+      if (bytes[i + 3] == 0xFF)
+        0xFF000000 | bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2],
+  };
 }

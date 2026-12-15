@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../models/document_format.dart';
 import '../models/document_info.dart';
+import '../models/document_ocr.dart';
 import '../models/document_outline.dart';
 import '../models/document_overlay.dart';
 import '../models/document_page_size.dart';
@@ -55,9 +56,10 @@ abstract class OpenedDocument {
   /// Builds the interactive viewer for this document.
   Widget buildViewer(ViewerBinding binding);
 
-  /// The document outline. PDF bookmarks become entries with a zero-based
-  /// page. Formats without an outline, and documents that have none, return
-  /// an empty list.
+  /// The document outline: PDF bookmarks, headings of a Word or Markdown
+  /// document, slide titles or sheet names, with zero-based pages. Formats
+  /// without an outline, and documents that have none, return an empty
+  /// list.
   Future<List<DocumentOutlineEntry>> loadOutline() async => const [];
 
   /// This document laid out on pages of [pageSize], or with the format's
@@ -91,6 +93,20 @@ abstract class ViewerDelegate {
 
   /// Scrolls so that [match] is in view.
   Future<void> goToMatch(DocumentSearchMatch match);
+
+  /// How far down the current page the top of the view is, as a share of
+  /// the page's height. See `DocumentPosition.pageOffset`.
+  double get pageOffset;
+
+  /// Shows page [pageIndex] with the top of the view at [pageOffset], at
+  /// [zoom] when that is not null.
+  Future<void> restore(int pageIndex, double pageOffset, double? zoom);
+}
+
+/// An open document whose pages may be pictures of text.
+abstract interface class OcrDocument {
+  /// Reads the text of pages that have none, or null.
+  abstract DocumentOcr? ocr;
 }
 
 /// Connects an adapter's viewer widget to a `DocumentController`.
@@ -113,6 +129,8 @@ class ViewerBinding {
     this.scrollDirection = Axis.vertical,
     this.enableTextSelection = true,
     this.darkMode = false,
+    this.onScroll,
+    this.onSelectionChanged,
   });
 
   /// The default color of search matches: translucent yellow.
@@ -161,9 +179,14 @@ class ViewerBinding {
   /// The direction pages follow each other in.
   final Axis scrollDirection;
 
-  /// Whether the user can select and copy text. PDF uses this; other
-  /// formats have no selectable text layout yet, so they ignore it.
+  /// Whether the user can select and copy text.
   final bool enableTextSelection;
+
+  /// Called when the document scrolls, also within a page.
+  final void Function()? onScroll;
+
+  /// Called with the selected text, empty when nothing is selected.
+  final void Function(String text)? onSelectionChanged;
 
   /// Whether a PDF renders in dark mode. The viewer sets this from the
   /// surrounding theme. Other formats ignore it. Embedded images stay as

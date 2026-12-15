@@ -32,6 +32,9 @@ String documentMimeType(DocumentFormat? format) => switch (format) {
   DocumentFormat.xlsx =>
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   DocumentFormat.doc => 'application/msword',
+  DocumentFormat.csv => 'text/csv',
+  DocumentFormat.txt => 'text/plain',
+  DocumentFormat.markdown => 'text/markdown',
   DocumentFormat.unknown || null => 'application/octet-stream',
 };
 
@@ -73,6 +76,9 @@ String? _extensionFor(DocumentFormat? format) => switch (format) {
   DocumentFormat.pptx => 'pptx',
   DocumentFormat.xlsx => 'xlsx',
   DocumentFormat.doc => 'doc',
+  DocumentFormat.csv => 'csv',
+  DocumentFormat.txt => 'txt',
+  DocumentFormat.markdown => 'md',
   DocumentFormat.unknown || null => null,
 };
 

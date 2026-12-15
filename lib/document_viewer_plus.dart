@@ -1,4 +1,5 @@
-/// Flutter viewer for PDF, Word, PowerPoint and Excel documents.
+/// Flutter viewer for PDF, Word, PowerPoint, Excel, CSV, text and Markdown
+/// documents.
 ///
 /// Display a document with [DocumentViewer], show a cached preview with
 /// [DocumentThumbnail], or render PNG thumbnails without a widget through
@@ -23,10 +24,13 @@ export 'src/models/document_exception.dart'
     show DocumentErrorCode, DocumentException;
 export 'src/models/document_format.dart' show DocumentFormat;
 export 'src/models/document_info.dart' show DocumentCapabilities, DocumentInfo;
+export 'src/models/document_ocr.dart'
+    show DocumentOcr, DocumentOcrPage, DocumentOcrResult, DocumentOcrWord;
 export 'src/models/document_outline.dart' show DocumentOutlineEntry;
 export 'src/models/document_overlay.dart'
     show DocumentPageOverlay, DocumentPageOverlayBuilder;
 export 'src/models/document_page_size.dart' show DocumentPageSize;
+export 'src/models/document_position.dart' show DocumentPosition;
 export 'src/models/document_renderer_config.dart' show DocumentRendererConfig;
 export 'src/models/document_source.dart'
     show
@@ -55,4 +59,5 @@ export 'src/widgets/document_viewer.dart'
         DocumentErrorBuilder,
         DocumentLoadingBuilder,
         DocumentOverlayBuilder,
+        DocumentPositionCallback,
         DocumentViewer;

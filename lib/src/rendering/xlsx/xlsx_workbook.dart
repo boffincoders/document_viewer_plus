@@ -5,10 +5,21 @@ import 'dart:ui';
 
 import '../../models/document_exception.dart';
 import '../../widgets/document_links.dart';
+import '../drawing/chart_data.dart';
+import '../drawing/drawing_color.dart';
 import '../office/office_format.dart';
 import '../ooxml/xml_events.dart';
+import '../ooxml/xml_tree.dart';
 import '../ooxml/zip_package.dart';
+import '../pptx/pptx_deck.dart';
+import '../pptx/pptx_style.dart';
+import 'xlsx_conditional.dart';
+import 'xlsx_model.dart';
 import 'xlsx_number_format.dart';
+import 'xlsx_reference.dart';
+import 'xlsx_styles.dart';
+
+export 'xlsx_model.dart';
 
 /// The most rows kept from one worksheet.
 const int xlsxMaxRows = 10000;
@@ -18,13 +29,6 @@ const int xlsxMaxColumns = 256;
 
 /// The most cells kept from one workbook.
 const int xlsxMaxCells = 200000;
-
-/// Excel's default column width, in pixels at 100% (8.43 characters of the
-/// default font).
-const double xlsxDefaultColumnWidth = 64;
-
-/// Excel's default row height, in points.
-const double xlsxDefaultRowHeight = 15;
 
 /// The width of a digit in Excel's default font (Calibri 11), in pixels:
 /// the unit of column widths in the file.
@@ -38,103 +42,18 @@ const double _widthUnits = 256;
 /// The base column width Excel's default width of 64 pixels comes from.
 const double _defaultBaseWidth = 8;
 
-/// A cell's vertical alignment.
-enum XlsxVerticalAlign {
-  /// At the top of the cell.
-  top,
+/// Pixels in a point at 96 dots per inch.
+const double _pixelsPerPoint = 4 / 3;
 
-  /// In the middle of the cell.
-  center,
+/// How far past the last used column or row a merge may widen the sheet.
+/// Merges across whole rows or columns stop at the used cells instead.
+const int _mergeReach = 40;
 
-  /// At the bottom of the cell, Excel's default.
-  bottom,
-}
+/// The most cells a chart or sparkline reads from one reference.
+const int _maxSeries = 4096;
 
 /// The most significant digits shown for a number, as in Excel.
 const int xlsxSignificantDigits = 15;
-
-/// How a cell is drawn: its font and fill from the workbook's cell styles.
-class XlsxCellStyle {
-  /// Creates a style.
-  ///
-  /// ```dart
-  /// const heading = XlsxCellStyle(bold: true, fill: Color(0xFFDDEBF7));
-  /// ```
-  const XlsxCellStyle({
-    this.bold = false,
-    this.italic = false,
-    this.underline = false,
-    this.color,
-    this.fill,
-    this.align,
-    this.wrap = false,
-    this.verticalAlign = XlsxVerticalAlign.bottom,
-  });
-
-  /// Whether the text is bold.
-  final bool bold;
-
-  /// Whether the text is italic.
-  final bool italic;
-
-  /// Whether the text is underlined.
-  final bool underline;
-
-  /// The text color, or null for the viewer's default.
-  final Color? color;
-
-  /// A solid background, or null for none.
-  final Color? fill;
-
-  /// The horizontal alignment the cell sets, or null for none, which the
-  /// viewer draws on the left.
-  final TextAlign? align;
-
-  /// Whether long text wraps onto more lines instead of running into the
-  /// next cells.
-  final bool wrap;
-
-  /// Where the text sits between the top and bottom of the cell.
-  final XlsxVerticalAlign verticalAlign;
-
-  /// A cell with no formatting.
-  static const XlsxCellStyle plain = XlsxCellStyle();
-}
-
-/// A cell in a worksheet.
-class XlsxCell {
-  /// Creates a cell whose text occupies [start, end) in the sheet text.
-  const XlsxCell({
-    required this.text,
-    required this.start,
-    required this.end,
-    this.link,
-    this.style = XlsxCellStyle.plain,
-    this.numeric = false,
-  });
-
-  /// The displayed value. Formulas use the cached result stored in the file.
-  final String text;
-
-  /// The start of [text] in [XlsxSheet.text].
-  final int start;
-
-  /// The end of [text] in [XlsxSheet.text], exclusive.
-  final int end;
-
-  /// An external link, when the cell has one that can be opened.
-  final Uri? link;
-
-  /// The cell's font and fill.
-  final XlsxCellStyle style;
-
-  /// Whether the cell holds a number, date or time. Numbers never run into
-  /// the next cells, as in Excel.
-  final bool numeric;
-
-  /// An empty cell.
-  static const XlsxCell empty = XlsxCell(text: '', start: 0, end: 0);
-}
 
 /// Where a sheet's pages start: the first column of each band of
 /// columns and the first row of each band of rows, both starting at 0.
@@ -143,18 +62,30 @@ typedef XlsxPageBreaks = ({List<int> columns, List<int> rows});
 /// [workbook] split into pages at the [breaks] each sheet gives.
 ///
 /// A sheet's pages run down, then across, as Excel prints them. A sheet
-/// that needs more than one page is named "Name (2/4)". Column widths and
-/// row heights go with their cells.
+/// that needs more than one page is named "Name (2/4)". Column widths, row
+/// heights and merges go with their cells. [place] gives the bounds of an
+/// object on a page that shows the cells of an area, or null when it is not
+/// on that page.
 XlsxWorkbook xlsxPages(
   XlsxWorkbook workbook,
-  XlsxPageBreaks Function(XlsxSheet sheet) breaks,
-) {
+  XlsxPageBreaks Function(XlsxSheet sheet) breaks, {
+  Rect? Function(XlsxSheet sheet, XlsxObject object, XlsxRange area)? place,
+}) {
+  final all = [for (final sheet in workbook.sheets) breaks(sheet)];
+  // Links between sheets go to the first page of their sheet.
+  final firstPages = <int>[];
+  var count = 0;
+  for (final (:columns, :rows) in all) {
+    firstPages.add(count);
+    count += math.max(1, columns.length) * math.max(1, rows.length);
+  }
   final pages = <XlsxSheet>[];
-  for (final sheet in workbook.sheets) {
-    final (:columns, :rows) = breaks(sheet);
+  for (var s = 0; s < workbook.sheets.length; s++) {
+    final sheet = workbook.sheets[s];
+    final (:columns, :rows) = all[s];
     final width = sheet.columnCount;
-    final across = columns.isEmpty ? 1 : columns.length;
-    final down = rows.isEmpty ? 1 : rows.length;
+    final across = math.max(1, columns.length);
+    final down = math.max(1, rows.length);
     final total = down * across;
     for (var x = 0; x < across; x++) {
       final left = columns.isEmpty ? 0 : columns[x];
@@ -164,25 +95,60 @@ XlsxWorkbook xlsxPages(
         final last = y + 1 < rows.length
             ? math.min(rows[y + 1], sheet.rows.length)
             : sheet.rows.length;
-        final grid = [
-          for (final row in sheet.rows.sublist(first, last))
-            row.length <= left
-                ? const <XlsxCell>[]
-                : row.sublist(left, math.min(row.length, right)),
-        ];
-        final name = total == 1
-            ? sheet.name
-            : '${sheet.name} (${x * down + y + 1}/$total)';
+        final area = (
+          top: first,
+          left: left,
+          bottom: last - 1,
+          right: right - 1,
+        );
         pages.add(
-          _reoffset(
-            name,
-            grid,
+          _compose(
+            total == 1
+                ? sheet.name
+                : '${sheet.name} (${x * down + y + 1}/$total)',
+            [
+              for (final row in sheet.rows.sublist(first, last))
+                row.length <= left
+                    ? const <XlsxCell>[]
+                    : [
+                        for (final cell in row.sublist(
+                          left,
+                          math.min(row.length, right),
+                        ))
+                          cell.movedTo(
+                            0,
+                            sheetLink: cell.sheetLink == null
+                                ? null
+                                : firstPages[cell.sheetLink!],
+                          ),
+                      ],
+            ],
             columnWidths: [
               for (var c = left; c < right; c++) sheet.columnWidth(c),
             ],
             rowHeights: [for (var r = first; r < last; r++) sheet.rowHeight(r)],
             defaultColumnWidth: sheet.defaultColumnWidth,
             defaultRowHeight: sheet.defaultRowHeight,
+            merges: [
+              for (final merge in sheet.merges)
+                if (merge.top < last &&
+                    merge.bottom >= first &&
+                    merge.left < right &&
+                    merge.right >= left)
+                  (
+                    top: math.max(merge.top, first) - first,
+                    left: math.max(merge.left, left) - left,
+                    bottom: math.min(merge.bottom, last - 1) - first,
+                    right: math.min(merge.right, right - 1) - left,
+                  ),
+            ],
+            objects: [
+              for (final object in sheet.objects)
+                if (place?.call(sheet, object, area) case final Rect rect)
+                  object.placed(rect),
+            ],
+            gridlines: sheet.gridlines,
+            leastColumns: math.max(1, right - left),
           ),
         );
       }
@@ -191,33 +157,30 @@ XlsxWorkbook xlsxPages(
   return XlsxWorkbook(pages);
 }
 
-/// A sheet of [grid], with cell offsets into its own text.
-XlsxSheet _reoffset(
+/// A sheet of [grid], with cell offsets into its own text, followed by the
+/// text of its [objects].
+XlsxSheet _compose(
   String name,
   List<List<XlsxCell>> grid, {
   required List<double> columnWidths,
   required List<double?> rowHeights,
   required double defaultColumnWidth,
   required double defaultRowHeight,
+  List<XlsxRange> merges = const [],
+  List<XlsxObject> objects = const [],
+  bool gridlines = true,
+  int leastColumns = 1,
+  int leastRows = 0,
+  int frozenRows = 0,
+  int frozenColumns = 0,
 }) {
   final buffer = StringBuffer();
   final rows = <List<XlsxCell>>[];
   for (final row in grid) {
     final cells = <XlsxCell>[];
     for (var column = 0; column < row.length; column++) {
-      final cell = row[column];
-      final start = buffer.length;
-      buffer.write(cell.text);
-      cells.add(
-        XlsxCell(
-          text: cell.text,
-          start: start,
-          end: buffer.length,
-          link: cell.link,
-          style: cell.style,
-          numeric: cell.numeric,
-        ),
-      );
+      cells.add(row[column].movedTo(buffer.length));
+      buffer.write(row[column].text);
       if (column + 1 < row.length) {
         buffer.write('\t');
       }
@@ -225,6 +188,10 @@ XlsxSheet _reoffset(
     buffer.writeln();
     rows.add(cells);
   }
+  while (rows.length < leastRows) {
+    rows.add(const []);
+  }
+  final shapes = [for (final object in objects) object.build(buffer)];
   return XlsxSheet(
     name: name,
     rows: rows,
@@ -233,60 +200,14 @@ XlsxSheet _reoffset(
     rowHeights: rowHeights,
     defaultColumnWidth: defaultColumnWidth,
     defaultRowHeight: defaultRowHeight,
+    merges: merges,
+    objects: objects,
+    shapes: shapes,
+    leastColumns: leastColumns,
+    gridlines: gridlines,
+    frozenRows: frozenRows,
+    frozenColumns: frozenColumns,
   );
-}
-
-/// One worksheet, which the viewer treats as a page.
-class XlsxSheet {
-  /// Creates a sheet.
-  const XlsxSheet({
-    required this.name,
-    required this.rows,
-    required this.text,
-    this.columnWidths = const [],
-    this.rowHeights = const [],
-    this.defaultColumnWidth = xlsxDefaultColumnWidth,
-    this.defaultRowHeight = xlsxDefaultRowHeight,
-  });
-
-  /// The sheet name.
-  final String name;
-
-  /// The used rows. Each row is dense from column A.
-  final List<List<XlsxCell>> rows;
-
-  /// The sheet text, one line per row and a tab between cells.
-  final String text;
-
-  /// The widths the file sets for the first columns, in pixels at 100%;
-  /// 0 for a hidden column. Later columns use [defaultColumnWidth].
-  final List<double> columnWidths;
-
-  /// The heights the file sets for the rows, in points; 0 for a hidden row
-  /// and null where the file sets none.
-  final List<double?> rowHeights;
-
-  /// The width of columns the file does not size, in pixels at 100%.
-  final double defaultColumnWidth;
-
-  /// The height of rows the file does not size, in points.
-  final double defaultRowHeight;
-
-  /// The number of columns: the widest row, and at least one.
-  int get columnCount =>
-      rows.fold<int>(1, (widest, row) => math.max(widest, row.length));
-
-  /// The width of [column], in pixels at 100%.
-  ///
-  /// ```dart
-  /// sheet.columnWidth(0); // 64 unless the file sizes column A
-  /// ```
-  double columnWidth(int column) =>
-      column < columnWidths.length ? columnWidths[column] : defaultColumnWidth;
-
-  /// The height the file sets for [row] in points, or null for none.
-  double? rowHeight(int row) =>
-      row < rowHeights.length ? rowHeights[row] : null;
 }
 
 /// A workbook parsed from an XLSX package.
@@ -294,7 +215,7 @@ class XlsxWorkbook {
   /// Creates a workbook.
   const XlsxWorkbook(this.sheets);
 
-  /// The sheets, in workbook order.
+  /// The sheets, in workbook order. Hidden sheets are left out.
   final List<XlsxSheet> sheets;
 
   /// Parses [bytes].
@@ -313,28 +234,100 @@ class XlsxWorkbook {
     if (listing.tooLarge) {
       throw _tooLarge;
     }
-    final parts = readZipParts(bytes, 'Excel workbook');
-    final workbook = _text(parts, 'xl/workbook.xml');
-    final rels = relationshipTargets(
-      _text(parts, 'xl/_rels/workbook.xml.rels'),
-    );
-    final shared = _sharedStrings(_text(parts, 'xl/sharedStrings.xml'));
-    final stylesXml = _text(parts, _related(rels, 'styles') ?? 'xl/styles.xml');
-    final numberFormats = _numberFormats(stylesXml);
-    final date1904 = _date1904(workbook);
-    final styles = _cellStyles(
-      stylesXml,
-      _themeColors(
-        _text(parts, _related(rels, 'theme') ?? 'xl/theme/theme1.xml'),
-      ),
-    );
-    final sheets = <XlsxSheet>[];
+    return _WorkbookReader(readZipParts(bytes, 'Excel workbook')).read();
+  }
+}
+
+/// A cell as the file states it.
+final class _RawCell {
+  const _RawCell(this.text, this.style, this.value, {this.linkTarget});
+
+  /// The text shown.
+  final String text;
+
+  /// The index of the cell format.
+  final int style;
+
+  /// A number, text, true or false, or null for an empty cell.
+  final Object? value;
+
+  /// The address a HYPERLINK formula opens.
+  final String? linkTarget;
+
+  static const _RawCell empty = _RawCell('', 0, null);
+}
+
+/// A worksheet with its cells read but not yet styled, so that charts and
+/// conditional formats can refer to any sheet.
+final class _RawSheet {
+  _RawSheet(this.name, this.part, this.root, this.targets);
+
+  final String name;
+  final String part;
+
+  /// Everything in the part but its cells.
+  final XmlNode root;
+
+  /// The relationship targets of the part.
+  final Map<String, String> targets;
+
+  final List<List<_RawCell>> grid = [];
+  final List<double> columnWidths = [];
+  final List<double?> rowHeights = [];
+  double defaultColumnWidth = xlsxDefaultColumnWidth;
+  double defaultRowHeight = xlsxDefaultRowHeight;
+
+  int get columnCount =>
+      grid.fold(0, (widest, row) => math.max(widest, row.length));
+
+  _RawCell at(int row, int column) =>
+      row >= 0 && column >= 0 && row < grid.length && column < grid[row].length
+      ? grid[row][column]
+      : _RawCell.empty;
+
+  double columnWidth(int column) =>
+      column < columnWidths.length ? columnWidths[column] : defaultColumnWidth;
+
+  /// The height of [row] in pixels.
+  double rowPixels(int row) =>
+      ((row < rowHeights.length ? rowHeights[row] : null) ?? defaultRowHeight) *
+      _pixelsPerPoint;
+}
+
+final class _WorkbookReader {
+  _WorkbookReader(this.parts);
+
+  final Map<String, Uint8List> parts;
+  final List<_RawSheet> sheets = [];
+  late final XmlNode? workbook = parseXmlTree(_text(parts, 'xl/workbook.xml'));
+  late final Map<String, String> rels = relationshipTargets(
+    _text(parts, 'xl/_rels/workbook.xml.rels'),
+  );
+  late final List<String> shared = _sharedStrings(
+    _text(parts, 'xl/sharedStrings.xml'),
+  );
+  late final Map<String, Color> palette = themeColors(
+    parseXmlTree(
+      _text(parts, _related(rels, 'theme') ?? 'xl/theme/theme1.xml'),
+    ),
+  );
+  late final XlsxStyles styles = XlsxStyles.read(
+    parseXmlTree(_text(parts, _related(rels, 'styles') ?? 'xl/styles.xml')),
+    palette,
+  );
+
+  /// Whether the workbook counts dates from 1904 instead of 1900.
+  late final bool date1904 = _on(workbook?.child('workbookPr')?['date1904']);
+
+  XlsxWorkbook read() {
+    final nodes = workbook?.child('sheets')?.all('sheet').toList() ?? const [];
+    final visible = [
+      for (final node in nodes)
+        if (!(node['state'] ?? '').toLowerCase().contains('hidden')) node,
+    ];
     var cells = 0;
-    for (final event in parseXml(workbook ?? '')) {
-      if (event is! XmlStart || event.name != 'sheet') {
-        continue;
-      }
-      final target = rels[event.attributes['id']];
+    for (final node in visible.isEmpty ? nodes : visible) {
+      final target = rels[node['id']];
       if (target == null || target.contains('://')) {
         continue;
       }
@@ -343,24 +336,17 @@ class XlsxWorkbook {
       if (xml == null) {
         continue;
       }
-      final sheetRels = relationshipTargets(_text(parts, _relsPart(part)));
-      final links = _links(xml, sheetRels, part);
-      final name = event.attributes['name'];
-      final sheet = _sheet(
+      final events = parseXml(xml);
+      final name = node['name'];
+      final sheet = _RawSheet(
         name == null || name.isEmpty ? 'Sheet ${sheets.length + 1}' : name,
-        xml,
-        shared,
-        links,
-        styles,
-        (value, styleIndex) => _formatted(
-          value,
-          styleIndex >= 0 && styleIndex < numberFormats.length
-              ? numberFormats[styleIndex]
-              : null,
-          date1904,
-        ),
+        part,
+        xmlTree(events, skip: const {'sheetData'}) ?? XmlNode('worksheet'),
+        relationshipTargets(_text(parts, _relsPart(part))),
       );
-      cells += sheet.rows.fold<int>(0, (sum, row) => sum + row.length);
+      _readSizes(sheet);
+      _readCells(sheet, events);
+      cells += sheet.grid.fold<int>(0, (sum, row) => sum + row.length);
       if (cells > xlsxMaxCells) {
         throw const DocumentException(
           DocumentErrorCode.tooLarge,
@@ -372,233 +358,694 @@ class XlsxWorkbook {
     if (sheets.isEmpty) {
       throw _invalid;
     }
-    return XlsxWorkbook(sheets);
-  }
-}
-
-XlsxSheet _sheet(
-  String name,
-  String xml,
-  List<String> shared,
-  Map<String, Uri> links,
-  List<XlsxCellStyle> styles,
-  String Function(String value, int styleIndex) number,
-) {
-  // Each cell is its text, its index into [styles] and whether it holds a
-  // number.
-  final grid = <List<(String, int, bool)>>[];
-  final columnWidths = <double>[];
-  final rowHeights = <double?>[];
-  var defaultColumnWidth = xlsxDefaultColumnWidth;
-  var defaultRowHeight = xlsxDefaultRowHeight;
-  var rowIndex = -1;
-  var column = 0;
-  String? ref;
-  String? type;
-  var styleIndex = 0;
-  var inValue = false;
-  var inInline = false;
-  var inText = false;
-  final value = StringBuffer();
-
-  void ensureRow(int index) {
-    if (index >= xlsxMaxRows) {
-      throw const DocumentException(
-        DocumentErrorCode.tooLarge,
-        'The worksheet has too many rows.',
-      );
-    }
-    while (grid.length <= index) {
-      grid.add([]);
-    }
+    return XlsxWorkbook([for (final sheet in sheets) _finish(sheet)]);
   }
 
-  void commit() {
-    if (ref == null && rowIndex < 0) {
-      value.clear();
-      return;
+  void _readSizes(_RawSheet sheet) {
+    final format = sheet.root.child('sheetFormatPr');
+    final width = double.tryParse(format?['defaultColWidth'] ?? '');
+    final base = double.tryParse(format?['baseColWidth'] ?? '');
+    if (width != null && width > 0) {
+      sheet.defaultColumnWidth = _columnPixels(width);
+    } else if (base != null && base > 0) {
+      sheet.defaultColumnWidth =
+          xlsxDefaultColumnWidth * base / _defaultBaseWidth;
     }
-    final position = ref == null ? null : _cellRef(ref!);
-    final row = position?.$2 ?? (rowIndex < 0 ? 0 : rowIndex);
-    final col = position?.$1 ?? column;
-    if (col >= xlsxMaxColumns) {
-      throw const DocumentException(
-        DocumentErrorCode.tooLarge,
-        'The worksheet has too many columns.',
-      );
+    final height = double.tryParse(format?['defaultRowHeight'] ?? '');
+    if (height != null && height > 0) {
+      sheet.defaultRowHeight = height;
     }
-    ensureRow(row);
-    final rowCells = grid[row];
-    while (rowCells.length <= col) {
-      rowCells.add(('', 0, false));
+    final widths = sheet.columnWidths;
+    for (final node
+        in sheet.root.child('cols')?.all('col') ?? const <XmlNode>[]) {
+      final min = int.tryParse(node['min'] ?? '');
+      final max = int.tryParse(node['max'] ?? '');
+      if (min == null || max == null || min < 1 || max < min) {
+        continue;
+      }
+      final stated = double.tryParse(node['width'] ?? '');
+      final last = math.min(max, xlsxMaxColumns);
+      while (widths.length < last) {
+        widths.add(sheet.defaultColumnWidth);
+      }
+      for (var c = min - 1; c < last; c++) {
+        widths[c] = _on(node['hidden'])
+            ? 0
+            : stated == null
+            ? sheet.defaultColumnWidth
+            : _columnPixels(stated);
+      }
     }
-    final raw = value.toString();
-    final isNumber = (type == null || type == 'n') && raw.isNotEmpty;
-    rowCells[col] = (
-      isNumber ? number(raw, styleIndex) : _cellValue(type, raw, shared),
-      styleIndex,
-      isNumber,
-    );
-    column = col + 1;
-    value.clear();
-    ref = null;
-    type = null;
   }
 
-  for (final event in parseXml(xml)) {
-    switch (event) {
-      case XmlStart(:final name, :final attributes, :final closed):
-        switch (name) {
-          case 'sheetFormatPr':
-            final width = double.tryParse(attributes['defaultColWidth'] ?? '');
-            final base = double.tryParse(attributes['baseColWidth'] ?? '');
-            if (width != null && width > 0) {
-              defaultColumnWidth = _columnPixels(width);
-            } else if (base != null && base > 0) {
-              defaultColumnWidth =
-                  xlsxDefaultColumnWidth * base / _defaultBaseWidth;
-            }
-            final height = double.tryParse(
-              attributes['defaultRowHeight'] ?? '',
-            );
-            if (height != null && height > 0) {
-              defaultRowHeight = height;
-            }
-          case 'col':
-            final min = int.tryParse(attributes['min'] ?? '');
-            final max = int.tryParse(attributes['max'] ?? '');
-            if (min == null || max == null || min < 1 || max < min) {
-              break;
-            }
-            final width = double.tryParse(attributes['width'] ?? '');
-            final hidden = _on(attributes['hidden']);
-            final last = math.min(max, xlsxMaxColumns);
-            while (columnWidths.length < last) {
-              columnWidths.add(defaultColumnWidth);
-            }
-            for (var c = min - 1; c < last; c++) {
-              columnWidths[c] = hidden
-                  ? 0
-                  : width == null
-                  ? defaultColumnWidth
-                  : _columnPixels(width);
-            }
-          case 'row':
-            final stated = int.tryParse(attributes['r'] ?? '');
-            rowIndex = stated == null || stated < 1 ? rowIndex + 1 : stated - 1;
-            column = 0;
-            final height = double.tryParse(attributes['ht'] ?? '');
-            final hidden = _on(attributes['hidden']);
-            if ((hidden || height != null) && rowIndex < xlsxMaxRows) {
-              while (rowHeights.length <= rowIndex) {
-                rowHeights.add(null);
+  void _readCells(_RawSheet sheet, List<XmlEvent> events) {
+    final grid = sheet.grid;
+    var rowIndex = -1;
+    var column = 0;
+    String? ref;
+    String? type;
+    var styleIndex = 0;
+    String? reading;
+    var inInline = false;
+    final value = StringBuffer();
+    final formula = StringBuffer();
+
+    void commit() {
+      final position = ref == null ? null : xlsxCellRef(ref!);
+      final row = position?.row ?? math.max(0, rowIndex);
+      final col = position?.column ?? column;
+      if (col >= xlsxMaxColumns) {
+        throw const DocumentException(
+          DocumentErrorCode.tooLarge,
+          'The worksheet has too many columns.',
+        );
+      }
+      if (row >= xlsxMaxRows) {
+        throw const DocumentException(
+          DocumentErrorCode.tooLarge,
+          'The worksheet has too many rows.',
+        );
+      }
+      while (grid.length <= row) {
+        grid.add([]);
+      }
+      final cells = grid[row];
+      while (cells.length <= col) {
+        cells.add(_RawCell.empty);
+      }
+      cells[col] = _raw(type, value.toString(), styleIndex, formula.toString());
+      column = col + 1;
+      ref = null;
+      type = null;
+    }
+
+    for (final event in events) {
+      switch (event) {
+        case XmlStart(:final name, :final attributes, :final closed):
+          switch (name) {
+            case 'row':
+              final stated = int.tryParse(attributes['r'] ?? '');
+              rowIndex = stated == null || stated < 1
+                  ? rowIndex + 1
+                  : stated - 1;
+              column = 0;
+              final height = double.tryParse(attributes['ht'] ?? '');
+              final hidden = _on(attributes['hidden']);
+              if ((hidden || height != null) && rowIndex < xlsxMaxRows) {
+                while (sheet.rowHeights.length <= rowIndex) {
+                  sheet.rowHeights.add(null);
+                }
+                sheet.rowHeights[rowIndex] = hidden ? 0 : height;
               }
-              rowHeights[rowIndex] = hidden ? 0 : height;
-            }
-          case 'c':
-            ref = attributes['r'];
-            type = attributes['t'];
-            styleIndex = int.tryParse(attributes['s'] ?? '') ?? 0;
-            value.clear();
-            if (closed) {
-              commit();
-            }
-          case 'v':
-            inValue = true;
-          case 'is':
-            inInline = true;
-          case 't' when inInline:
-            inText = true;
-          case 'f':
-            inValue = false;
-        }
-      case XmlEnd(:final name):
-        switch (name) {
-          case 'c':
+            case 'c':
+              ref = attributes['r'];
+              type = attributes['t'];
+              styleIndex = int.tryParse(attributes['s'] ?? '') ?? 0;
+              value.clear();
+              formula.clear();
+              if (closed) {
+                commit();
+              }
+            case 'v' || 'f' when !closed:
+              reading = name;
+            case 'is':
+              inInline = !closed;
+            case 't' when inInline && !closed:
+              reading = name;
+          }
+        case XmlEnd(:final name):
+          if (name == 'c') {
             commit();
             inInline = false;
-          case 'v':
-            inValue = false;
-          case 'is':
+          } else if (name == 'is') {
             inInline = false;
-          case 't':
-            inText = false;
-        }
-      case XmlText(:final text):
-        if (inValue || inText) {
-          value.write(text);
-        }
+          }
+          if (name == reading) {
+            reading = null;
+          }
+        case XmlText(:final text):
+          if (reading == 'f') {
+            formula.write(text);
+          } else if (reading != null) {
+            value.write(text);
+          }
+      }
     }
   }
-  return _withOffsets(
-    name,
-    grid,
-    links,
-    styles,
-    columnWidths: columnWidths,
-    rowHeights: rowHeights.length > grid.length
-        ? rowHeights.sublist(0, grid.length)
-        : rowHeights,
-    defaultColumnWidth: defaultColumnWidth,
-    defaultRowHeight: defaultRowHeight,
-  );
+
+  _RawCell _raw(String? type, String raw, int style, String formula) {
+    final link = formula.isEmpty
+        ? null
+        : _hyperlink.firstMatch(formula)?.group(1);
+    if ((type == null || type == 'n') && raw.isNotEmpty) {
+      return _RawCell(
+        _formatted(raw, styles.format(style), date1904),
+        style,
+        double.tryParse(raw) ?? raw,
+        linkTarget: link,
+      );
+    }
+    final text = _cellValue(type, raw, shared);
+    return _RawCell(
+      text,
+      style,
+      type == 'b'
+          ? raw == '1'
+          : text.isEmpty
+          ? null
+          : text,
+      linkTarget: link,
+    );
+  }
+
+  /// Reads a cell of [from], or of the sheet called [name].
+  Object? _valueAt(_RawSheet from, String? name, int row, int column) =>
+      _sheetNamed(from, name)?.at(row, column).value;
+
+  _RawSheet? _sheetNamed(_RawSheet from, String? name) => name == null
+      ? from
+      : sheets.where((sheet) => _same(sheet.name, name)).firstOrNull;
+
+  /// The cells of [reference], such as `Data!$B$2:$B$9`.
+  List<ChartCell> _series(_RawSheet from, String reference) {
+    final found = xlsxReference(reference);
+    final sheet = found == null ? null : _sheetNamed(from, found.sheet);
+    if (found == null || sheet == null) {
+      return const [];
+    }
+    final range = found.range;
+    final bottom = math.min(
+      range.bottom,
+      math.max(range.top, sheet.grid.length),
+    );
+    final right = math.min(
+      range.right,
+      math.max(range.left, sheet.columnCount),
+    );
+    final cells = <ChartCell>[];
+    for (var r = range.top; r <= bottom; r++) {
+      for (var c = range.left; c <= right && cells.length < _maxSeries; c++) {
+        final cell = sheet.at(r, c);
+        final value = cell.value;
+        cells.add((text: cell.text, value: value is double ? value : null));
+      }
+    }
+    return cells;
+  }
+
+  XlsxSheet _finish(_RawSheet sheet) {
+    final grid = sheet.grid;
+    final usedColumns = sheet.columnCount;
+    final objects = _objects(sheet);
+    final merges = <XlsxRange>[];
+    for (final node
+        in sheet.root.child('mergeCells')?.all('mergeCell') ??
+            const <XmlNode>[]) {
+      final range = xlsxRange(node['ref'] ?? '');
+      if (range == null ||
+          range.top >= math.min(grid.length + _mergeReach, xlsxMaxRows) ||
+          range.left >= math.min(usedColumns + _mergeReach, xlsxMaxColumns)) {
+        continue;
+      }
+      int end(int stated, int start, int used, int most) =>
+          stated < math.min(used + _mergeReach, most)
+          ? stated
+          : math.max(start, used - 1);
+      merges.add((
+        top: range.top,
+        left: range.left,
+        bottom: end(range.bottom, range.top, grid.length, xlsxMaxRows),
+        right: end(range.right, range.left, usedColumns, xlsxMaxColumns),
+      ));
+    }
+    var leastRows = grid.length;
+    var leastColumns = math.max(1, usedColumns);
+    for (final merge in merges) {
+      leastRows = math.max(leastRows, merge.bottom + 1);
+      leastColumns = math.max(leastColumns, merge.right + 1);
+    }
+    for (final object in objects) {
+      leastRows = math.max(leastRows, object.to.row + 1);
+      leastColumns = math.max(leastColumns, object.to.column + 1);
+    }
+    final view = sheet.root.at(['sheetViews', 'sheetView']);
+    final pane = view?.child('pane');
+    final frozen = (pane?['state'] ?? '').startsWith('frozen');
+    int split(String name) =>
+        frozen ? (double.tryParse(pane?[name] ?? '') ?? 0).round() : 0;
+    return _compose(
+      sheet.name,
+      _cells(sheet, merges, usedColumns),
+      columnWidths: sheet.columnWidths,
+      rowHeights: sheet.rowHeights.length > leastRows
+          ? sheet.rowHeights.sublist(0, leastRows)
+          : sheet.rowHeights,
+      defaultColumnWidth: sheet.defaultColumnWidth,
+      defaultRowHeight: sheet.defaultRowHeight,
+      merges: merges,
+      objects: objects,
+      gridlines: !_isOff(view?['showGridLines']),
+      leastColumns: math.min(leastColumns, xlsxMaxColumns),
+      leastRows: math.min(leastRows, xlsxMaxRows),
+      frozenRows: split('ySplit').clamp(0, leastRows),
+      frozenColumns: split('xSplit').clamp(0, leastColumns),
+    );
+  }
+
+  List<List<XlsxCell>> _cells(
+    _RawSheet sheet,
+    List<XlsxRange> merges,
+    int usedColumns,
+  ) {
+    final conditional = XlsxConditionalFormats(
+      sheet.root,
+      styles,
+      (name, row, column) => _valueAt(sheet, name, row, column),
+      rowCount: sheet.grid.length,
+      columnCount: usedColumns,
+    );
+    final tables = _tables(sheet);
+    final links = _links(sheet);
+    final notes = _notes(sheet);
+    final sparklines = _sparklines(sheet);
+    final rows = <List<XlsxCell>>[];
+    for (var r = 0; r < sheet.grid.length; r++) {
+      rows.add([
+        for (var c = 0; c < sheet.grid[r].length; c++)
+          _cell(
+            sheet.grid[r][c],
+            conditional.at(r, c),
+            [
+              for (final table in tables)
+                if (r >= table.range.top &&
+                    r <= table.range.bottom &&
+                    c >= table.range.left &&
+                    c <= table.range.right)
+                  table,
+            ].firstOrNull?.style(r),
+            links[(r, c)] ?? _linkTo(sheet, sheet.grid[r][c].linkTarget),
+            note: notes[(r, c)],
+            sparkline: sparklines[(r, c)],
+          ),
+      ]);
+    }
+    // Small charts and notes may sit in cells the file does not list.
+    for (final at in {...sparklines.keys, ...notes.keys}) {
+      final (row, column) = at;
+      if (row >= xlsxMaxRows || column >= xlsxMaxColumns) {
+        continue;
+      }
+      while (rows.length <= row) {
+        rows.add([]);
+      }
+      if (rows[row].length > column) {
+        continue;
+      }
+      while (rows[row].length < column) {
+        rows[row].add(XlsxCell.empty);
+      }
+      rows[row].add(
+        XlsxCell(
+          text: '',
+          start: 0,
+          end: 0,
+          extras: XlsxExtras(sparkline: sparklines[at], note: notes[at]),
+        ),
+      );
+    }
+    for (final merge in merges) {
+      _joinMerge(rows, merge);
+    }
+    return rows;
+  }
+
+  XlsxCell _cell(
+    _RawCell raw,
+    XlsxConditional? conditional,
+    XlsxCellStyle? table,
+    ({Uri? uri, int? sheet})? link, {
+    String? note,
+    XlsxSparkline? sparkline,
+  }) {
+    var style = styles.style(raw.style);
+    if (table != null) {
+      // A table's look sits under whatever the cell sets itself.
+      style = table
+          .over(style)
+          .over(
+            styles.defaultFont.contains(raw.style) && table.color != null
+                ? XlsxCellStyle(color: table.color)
+                : XlsxCellStyle.plain,
+          );
+    }
+    final value = raw.value;
+    final colored = value is double
+        ? xlsxFormatColor(value, styles.format(raw.style) ?? '')
+        : null;
+    if (colored != null) {
+      style = style.over(XlsxCellStyle(color: Color(colored)));
+    }
+    if (conditional != null) {
+      style = style.over(conditional.style);
+    }
+    var extras = conditional?.extras ?? XlsxExtras.none;
+    if (note != null || sparkline != null) {
+      extras = extras.copyWith(note: note, sparkline: sparkline);
+    }
+    return XlsxCell(
+      text: extras.hideText ? '' : raw.text,
+      start: 0,
+      end: 0,
+      link: link?.uri,
+      sheetLink: link?.sheet,
+      style: style,
+      numeric: value is double,
+      extras: extras,
+    );
+  }
+
+  /// Gives every cell of [merge] the look of its first cell, with the lines
+  /// along the edges that the cells there set.
+  void _joinMerge(List<List<XlsxCell>> rows, XlsxRange merge) {
+    XlsxCell? at(int row, int column) =>
+        row < rows.length && column < rows[row].length
+        ? rows[row][column]
+        : null;
+    final first = at(merge.top, merge.left);
+    if (first == null) {
+      return;
+    }
+    final joined = first.style.over(
+      XlsxCellStyle(
+        borders: XlsxBorders(
+          right: at(merge.top, merge.right)?.style.borders.right,
+          bottom: at(merge.bottom, merge.left)?.style.borders.bottom,
+        ),
+      ),
+    );
+    for (var r = merge.top; r <= merge.bottom && r < rows.length; r++) {
+      for (var c = merge.left; c <= merge.right && c < rows[r].length; c++) {
+        final own = r == merge.top && c == merge.left;
+        rows[r][c] = XlsxCell(
+          text: own ? first.text : '',
+          start: 0,
+          end: 0,
+          link: own ? first.link : null,
+          sheetLink: own ? first.sheetLink : null,
+          style: joined,
+          numeric: own && first.numeric,
+          extras: own ? first.extras : XlsxExtras.none,
+        );
+      }
+    }
+  }
+
+  Map<(int, int), ({Uri? uri, int? sheet})> _links(_RawSheet sheet) {
+    final links = <(int, int), ({Uri? uri, int? sheet})>{};
+    for (final node
+        in sheet.root.child('hyperlinks')?.all('hyperlink') ??
+            const <XmlNode>[]) {
+      final range = xlsxRange(node['ref'] ?? '');
+      final target = sheet.targets[node['id']];
+      final location = node['location'];
+      final link = target != null
+          ? _external(sheet, target)
+          : location == null
+          ? null
+          : _linkTo(sheet, '#$location');
+      if (range != null && link != null) {
+        links[(range.top, range.left)] = link;
+      }
+    }
+    return links;
+  }
+
+  ({Uri? uri, int? sheet})? _external(_RawSheet sheet, String target) {
+    final uri = Uri.tryParse(
+      target.contains('://') || target.startsWith('mailto:')
+          ? target
+          : resolveZipTarget(sheet.part, target),
+    );
+    return uri != null && isOpenableLink(uri) ? (uri: uri, sheet: null) : null;
+  }
+
+  /// The link of a HYPERLINK formula: an address, or a place in the workbook
+  /// that starts with `#`.
+  ({Uri? uri, int? sheet})? _linkTo(_RawSheet sheet, String? target) {
+    if (target == null) {
+      return null;
+    }
+    if (!target.startsWith('#')) {
+      return _external(sheet, target);
+    }
+    final found = xlsxReference(target.substring(1));
+    final to = found?.sheet == null ? null : _sheetNamed(sheet, found!.sheet);
+    return to == null ? null : (uri: null, sheet: sheets.indexOf(to));
+  }
+
+  Map<(int, int), String> _notes(_RawSheet sheet) {
+    final part = sheet.targets.values
+        .where((target) => target.toLowerCase().contains('comments'))
+        .where((target) => !target.toLowerCase().contains('threaded'))
+        .firstOrNull;
+    final root = part == null
+        ? null
+        : parseXmlTree(_text(parts, resolveZipTarget(sheet.part, part)));
+    final notes = <(int, int), String>{};
+    for (final node
+        in root?.child('commentList')?.all('comment') ?? const <XmlNode>[]) {
+      final cell = xlsxCellRef(node['ref'] ?? '');
+      final text = node.descendants('t').map((t) => t.text).join().trim();
+      if (cell != null && text.isNotEmpty) {
+        notes[(cell.row, cell.column)] = text;
+      }
+    }
+    return notes;
+  }
+
+  Map<(int, int), XlsxSparkline> _sparklines(_RawSheet sheet) {
+    final found = <(int, int), XlsxSparkline>{};
+    for (final group in sheet.root.descendants('sparklineGroup')) {
+      final color =
+          styles.color(group.child('colorSeries')) ?? chartAccent(palette, 0);
+      final negative = styles.color(group.child('colorNegative'));
+      for (final node
+          in group.child('sparklines')?.all('sparkline') ?? const <XmlNode>[]) {
+        final cell = xlsxCellRef(node.child('sqref')?.text ?? '');
+        final values = _series(sheet, node.child('f')?.text ?? '');
+        if (cell == null || values.isEmpty) {
+          continue;
+        }
+        found[(cell.row, cell.column)] = XlsxSparkline(
+          kind: switch (group['type']) {
+            'column' => XlsxSparklineKind.column,
+            'stacked' => XlsxSparklineKind.winLoss,
+            _ => XlsxSparklineKind.line,
+          },
+          values: [for (final value in values) value.value],
+          color: color,
+          negativeColor: _on(group['negative']) ? negative ?? color : color,
+          markers: _on(group['markers']),
+        );
+      }
+    }
+    return found;
+  }
+
+  List<_Table> _tables(_RawSheet sheet) => [
+    for (final node
+        in sheet.root.child('tableParts')?.all('tablePart') ??
+            const <XmlNode>[])
+      if (sheet.targets[node['id']] case final String target)
+        ?_Table.read(
+          parseXmlTree(_text(parts, resolveZipTarget(sheet.part, target))),
+          palette,
+        ),
+  ];
+
+  late final Map<_RawSheet, OfficeDrawingReader> _drawings = Map.identity();
+
+  List<XlsxObject> _objects(_RawSheet sheet) {
+    final target = sheet.targets[sheet.root.child('drawing')?['id']];
+    if (target == null) {
+      return const [];
+    }
+    final part = resolveZipTarget(sheet.part, target);
+    final reader = _drawings[sheet] = OfficeDrawingReader(
+      parts,
+      palette,
+      resolve: (reference) => _series(sheet, reference),
+    );
+    final objects = <XlsxObject>[];
+    for (final node in reader.root(part)?.children ?? const <XmlNode>[]) {
+      final from = _anchor(node.child('from'));
+      if (from == null ||
+          from.row >= xlsxMaxRows ||
+          from.column >= xlsxMaxColumns) {
+        continue;
+      }
+      final holder = node.child('AlternateContent');
+      final content = [
+        ...node.children,
+        ...?holder?.child('Choice')?.children,
+        ...?holder?.child('Fallback')?.children,
+      ].where((child) => _drawn.contains(child.name)).firstOrNull;
+      if (content == null) {
+        continue;
+      }
+      final stated = node.child('ext');
+      final to =
+          _anchor(node.child('to')) ??
+          _reach(
+            sheet,
+            from,
+            Size(pptxPixels(stated?['cx']), pptxPixels(stated?['cy'])),
+          );
+      final size = stated != null
+          ? Size(pptxPixels(stated['cx']), pptxPixels(stated['cy']))
+          : _between(sheet, from, to);
+      if (size.isEmpty && content.name != 'cxnSp') {
+        continue;
+      }
+      objects.add(
+        XlsxObject(
+          from: from,
+          to: to,
+          size: size,
+          keepsSize: stated != null,
+          build: (text) => reader.read(part, content, size, text),
+        ),
+      );
+    }
+    return objects;
+  }
+
+  XlsxAnchor? _anchor(XmlNode? node) {
+    final row = int.tryParse(node?.child('row')?.text.trim() ?? '');
+    final column = int.tryParse(node?.child('col')?.text.trim() ?? '');
+    return row == null || column == null || row < 0 || column < 0
+        ? null
+        : (
+            row: math.min(row, xlsxMaxRows - 1),
+            column: math.min(column, xlsxMaxColumns - 1),
+            dx: pptxPixels(node?.child('colOff')?.text.trim()),
+            dy: pptxPixels(node?.child('rowOff')?.text.trim()),
+          );
+  }
+
+  /// The cell that the bottom-right corner of [size] reaches from [from].
+  XlsxAnchor _reach(_RawSheet sheet, XlsxAnchor from, Size size) {
+    var (row, column) = (from.row, from.column);
+    var (dx, dy) = (from.dx + size.width, from.dy + size.height);
+    while (dx > sheet.columnWidth(column) && column + 1 < xlsxMaxColumns) {
+      dx -= sheet.columnWidth(column);
+      column++;
+    }
+    while (dy > sheet.rowPixels(row) && row + 1 < xlsxMaxRows) {
+      dy -= sheet.rowPixels(row);
+      row++;
+    }
+    return (row: row, column: column, dx: dx, dy: dy);
+  }
+
+  Size _between(_RawSheet sheet, XlsxAnchor from, XlsxAnchor to) {
+    var width = to.dx - from.dx;
+    for (var c = from.column; c < to.column; c++) {
+      width += sheet.columnWidth(c);
+    }
+    var height = to.dy - from.dy;
+    for (var r = from.row; r < to.row; r++) {
+      height += sheet.rowPixels(r);
+    }
+    return Size(math.max(0, width), math.max(0, height));
+  }
 }
+
+/// The elements of a worksheet's drawing that are drawn.
+const Set<String> _drawn = {'sp', 'pic', 'graphicFrame', 'grpSp', 'cxnSp'};
+
+/// The address in a HYPERLINK formula that starts with one.
+final RegExp _hyperlink = RegExp(
+  r'^\s*(?:_xlfn\.)?HYPERLINK\(\s*"([^"]+)"',
+  caseSensitive: false,
+);
+
+/// A table with one of Excel's built-in styles. The file names the style but
+/// does not describe it.
+final class _Table {
+  const _Table(
+    this.range, {
+    required this.accent,
+    required this.light,
+    required this.headerRows,
+    required this.totalRows,
+    required this.stripes,
+  });
+
+  static _Table? read(XmlNode? root, Map<String, Color> palette) {
+    final range = xlsxRange(root?['ref'] ?? '');
+    final info = root?.child('tableStyleInfo');
+    final style = RegExp(r'^TableStyle(Light|Medium|Dark)(\d+)$')
+        .firstMatch(info?['name'] ?? '');
+    if (root == null || range == null || style == null) {
+      return null;
+    }
+    // Styles come in groups of seven: black, then each accent color.
+    final number = (int.parse(style.group(2)!) - 1) % 7;
+    return _Table(
+      range,
+      accent: number == 0
+          ? palette['dk1'] ?? const Color(0xFF000000)
+          : chartAccent(palette, number - 1),
+      light: style.group(1) == 'Light',
+      headerRows: int.tryParse(root['headerRowCount'] ?? '') ?? 1,
+      totalRows: int.tryParse(root['totalsRowCount'] ?? '') ?? 0,
+      stripes: _on(info?['showRowStripes']),
+    );
+  }
+
+  final XlsxRange range;
+  final Color accent;
+  final bool light;
+  final int headerRows;
+  final int totalRows;
+  final bool stripes;
+
+  /// The look of a cell in [row], below what the cell sets itself.
+  XlsxCellStyle style(int row) {
+    final line = XlsxEdge(color: accent);
+    final at = row - range.top;
+    if (at < headerRows) {
+      return light
+          ? XlsxCellStyle(
+              bold: true,
+              borders: XlsxBorders(top: line, bottom: line),
+            )
+          : XlsxCellStyle(
+              bold: true,
+              fill: accent,
+              color: const Color(0xFFFFFFFF),
+            );
+    }
+    if (row > range.bottom - totalRows) {
+      return XlsxCellStyle(bold: true, borders: XlsxBorders(top: line));
+    }
+    return XlsxCellStyle(
+      fill: stripes && (at - headerRows).isEven ? softColor(accent, 0.2) : null,
+      borders: XlsxBorders(bottom: row == range.bottom ? line : null),
+    );
+  }
+}
+
+bool _on(String? value) => value == '1' || value == 'true';
+
+bool _isOff(String? value) => value == '0' || value == 'false';
 
 /// A column width in characters, as the file stores it, in pixels.
 double _columnPixels(double characters) =>
     (((_widthUnits * characters + _widthPadding.truncate()) / _widthUnits) *
             _digitWidth)
         .truncateToDouble();
-
-bool _on(String? value) => value == '1' || value == 'true';
-
-XlsxSheet _withOffsets(
-  String name,
-  List<List<(String, int, bool)>> grid,
-  Map<String, Uri> links,
-  List<XlsxCellStyle> styles, {
-  required List<double> columnWidths,
-  required List<double?> rowHeights,
-  required double defaultColumnWidth,
-  required double defaultRowHeight,
-}) {
-  final rows = <List<XlsxCell>>[];
-  final buffer = StringBuffer();
-  for (var row = 0; row < grid.length; row++) {
-    final cells = <XlsxCell>[];
-    for (var column = 0; column < grid[row].length; column++) {
-      final (text, styleIndex, numeric) = grid[row][column];
-      final start = buffer.length;
-      buffer.write(text);
-      cells.add(
-        XlsxCell(
-          text: text,
-          start: start,
-          end: buffer.length,
-          link: links['${_columnName(column)}${row + 1}'],
-          style: styleIndex >= 0 && styleIndex < styles.length
-              ? styles[styleIndex]
-              : XlsxCellStyle.plain,
-          numeric: numeric,
-        ),
-      );
-      if (column + 1 < grid[row].length) {
-        buffer.write('\t');
-      }
-    }
-    buffer.writeln();
-    rows.add(cells);
-  }
-  return XlsxSheet(
-    name: name,
-    rows: rows,
-    text: buffer.toString(),
-    columnWidths: columnWidths,
-    rowHeights: rowHeights,
-    defaultColumnWidth: defaultColumnWidth,
-    defaultRowHeight: defaultRowHeight,
-  );
-}
 
 String _cellValue(String? type, String raw, List<String> shared) {
   switch (type) {
@@ -628,53 +1075,6 @@ String _formatted(String raw, String? code, bool date1904) {
     return _number(raw);
   }
   return xlsxFormatNumber(value, code, date1904: date1904) ?? _number(raw);
-}
-
-/// Whether [workbook] counts dates from 1904 instead of 1900.
-bool _date1904(String? workbook) {
-  for (final event in parseXml(workbook ?? '')) {
-    if (event is XmlStart && event.name == 'workbookPr') {
-      final value = event.attributes['date1904'];
-      return value == '1' || value == 'true';
-    }
-  }
-  return false;
-}
-
-/// The number format code of each cell style (`cellXfs`), by index: a
-/// custom format from `numFmts` or one of Excel's built-in formats.
-List<String?> _numberFormats(String? xml) {
-  if (xml == null) {
-    return const [];
-  }
-  final custom = <int, String>{};
-  final codes = <String?>[];
-  String? section;
-  for (final event in parseXml(xml)) {
-    switch (event) {
-      case XmlStart(:final name, :final attributes, :final closed):
-        switch (name) {
-          case 'numFmts' || 'cellXfs' || 'cellStyleXfs' || 'dxfs':
-            section = closed ? null : name;
-          case 'numFmt' when section == 'numFmts':
-            final id = int.tryParse(attributes['numFmtId'] ?? '');
-            final code = attributes['formatCode'];
-            if (id != null && code != null) {
-              custom[id] = code;
-            }
-          case 'xf' when section == 'cellXfs':
-            final id = int.tryParse(attributes['numFmtId'] ?? '') ?? 0;
-            codes.add(custom[id] ?? xlsxBuiltInFormat(id));
-        }
-      case XmlEnd(:final name):
-        if (name == section) {
-          section = null;
-        }
-      case XmlText():
-        break;
-    }
-  }
-  return codes;
 }
 
 String _number(String raw) {
@@ -753,63 +1153,6 @@ List<String> _sharedStrings(String? xml) {
   return strings;
 }
 
-Map<String, Uri> _links(
-  String xml,
-  Map<String, String> rels,
-  String sheetPart,
-) {
-  final links = <String, Uri>{};
-  for (final event in parseXml(xml)) {
-    if (event is! XmlStart || event.name != 'hyperlink') {
-      continue;
-    }
-    final ref = event.attributes['ref'];
-    final id = event.attributes['id'];
-    if (ref == null || id == null) {
-      continue;
-    }
-    final target = rels[id];
-    if (target == null) {
-      continue;
-    }
-    final resolved = target.contains('://')
-        ? target
-        : resolveZipTarget(sheetPart, target);
-    final uri = Uri.tryParse(resolved);
-    if (uri != null && isOpenableLink(uri)) {
-      links[ref.split(':').first.toUpperCase()] = uri;
-    }
-  }
-  return links;
-}
-
-(int, int)? _cellRef(String ref) {
-  final match = RegExp(r'^([A-Za-z]+)(\d+)$').firstMatch(ref);
-  if (match == null) {
-    return null;
-  }
-  var column = 0;
-  for (final code in match.group(1)!.toUpperCase().codeUnits) {
-    column = column * 26 + code - 64;
-  }
-  final row = int.tryParse(match.group(2)!);
-  if (row == null || row < 1 || column < 1) {
-    return null;
-  }
-  return (column - 1, row - 1);
-}
-
-String _columnName(int index) {
-  var number = index + 1;
-  final codes = <int>[];
-  while (number > 0) {
-    number--;
-    codes.add(65 + number % 26);
-    number ~/= 26;
-  }
-  return String.fromCharCodes(codes.reversed);
-}
-
 String? _text(Map<String, Uint8List> parts, String name) {
   final bytes = zipPart(parts, name);
   if (bytes == null) {
@@ -837,184 +1180,6 @@ const DocumentException _tooLarge = DocumentException(
   DocumentErrorCode.tooLarge,
   'The workbook expands beyond the size limit.',
 );
-
-/// The cell styles (`cellXfs`) of a styles part, by index.
-List<XlsxCellStyle> _cellStyles(String? xml, Map<int, Color> theme) {
-  if (xml == null) {
-    return const [];
-  }
-  final fonts = <_Font>[];
-  final fills = <Color?>[];
-  final formats = <_Format>[];
-  String? section;
-  var inPattern = false;
-  var solid = false;
-  for (final event in parseXml(xml)) {
-    switch (event) {
-      case XmlStart(:final name, :final attributes, :final closed):
-        switch (name) {
-          case 'fonts' || 'fills' || 'cellXfs' || 'cellStyleXfs' || 'dxfs':
-            section = closed ? null : name;
-          case 'font' when section == 'fonts':
-            fonts.add(_Font());
-          case 'b' || 'i' when section == 'fonts' && fonts.isNotEmpty:
-            final on = !_off(attributes['val']);
-            if (name == 'b') {
-              fonts.last.bold = on;
-            } else {
-              fonts.last.italic = on;
-            }
-          case 'u' when section == 'fonts' && fonts.isNotEmpty:
-            fonts.last.underline = attributes['val'] != 'none';
-          case 'color' when section == 'fonts' && fonts.isNotEmpty:
-            fonts.last.color = _cellColor(attributes, theme);
-          case 'fill' when section == 'fills':
-            fills.add(null);
-          case 'patternFill' when section == 'fills':
-            solid = attributes['patternType'] == 'solid';
-            inPattern = !closed;
-          case 'fgColor' when inPattern && solid && fills.isNotEmpty:
-            fills.last = _cellColor(attributes, theme);
-          case 'xf' when section == 'cellXfs':
-            formats.add(
-              _Format(
-                int.tryParse(attributes['fontId'] ?? '') ?? 0,
-                int.tryParse(attributes['fillId'] ?? '') ?? 0,
-              ),
-            );
-          case 'alignment' when section == 'cellXfs' && formats.isNotEmpty:
-            formats.last
-              ..align = _horizontal(attributes['horizontal'])
-              ..wrap = _on(attributes['wrapText'])
-              ..vertical = _vertical(attributes['vertical']);
-        }
-      case XmlEnd(:final name):
-        if (name == section) {
-          section = null;
-        } else if (name == 'patternFill') {
-          inPattern = false;
-        }
-      case XmlText():
-        break;
-    }
-  }
-  return [
-    for (final _Format(:font, :fill, :align, :wrap, :vertical) in formats)
-      XlsxCellStyle(
-        bold: font < fonts.length && fonts[font].bold,
-        italic: font < fonts.length && fonts[font].italic,
-        underline: font < fonts.length && fonts[font].underline,
-        color: font < fonts.length ? fonts[font].color : null,
-        fill: fill < fills.length ? fills[fill] : null,
-        align: align,
-        wrap: wrap,
-        verticalAlign: vertical,
-      ),
-  ];
-}
-
-/// A cell style (`xf`) as read: indexes into the fonts and fills, and the
-/// alignment.
-final class _Format {
-  _Format(this.font, this.fill);
-
-  final int font;
-  final int fill;
-  TextAlign? align;
-  bool wrap = false;
-  XlsxVerticalAlign vertical = XlsxVerticalAlign.bottom;
-}
-
-XlsxVerticalAlign _vertical(String? value) => switch (value) {
-  'top' => XlsxVerticalAlign.top,
-  'center' || 'justify' || 'distributed' => XlsxVerticalAlign.center,
-  _ => XlsxVerticalAlign.bottom,
-};
-
-final class _Font {
-  bool bold = false;
-  bool italic = false;
-  bool underline = false;
-  Color? color;
-}
-
-bool _off(String? value) => value == '0' || value == 'false';
-
-TextAlign? _horizontal(String? value) => switch (value) {
-  'left' => TextAlign.left,
-  'center' || 'centerContinuous' => TextAlign.center,
-  'right' => TextAlign.right,
-  'justify' || 'distributed' => TextAlign.justify,
-  _ => null,
-};
-
-/// A color given as `rgb` (ARGB hex) or a `theme` index. Tints and the
-/// legacy `indexed` palette are not applied.
-Color? _cellColor(Map<String, String> attributes, Map<int, Color> theme) {
-  final rgb = attributes['rgb'];
-  if (rgb != null) {
-    final value = int.tryParse(rgb, radix: 16);
-    return value == null || (rgb.length != 6 && rgb.length != 8)
-        ? null
-        : Color(_opaque | value);
-  }
-  final index = int.tryParse(attributes['theme'] ?? '');
-  return index == null ? null : theme[index];
-}
-
-const int _opaque = 0xFF000000;
-
-/// Excel numbers theme colors light first: `lt1`, `dk1`, `lt2`, `dk2`,
-/// then the accents and links.
-const List<String> _themeOrder = [
-  'lt1',
-  'dk1',
-  'lt2',
-  'dk2',
-  'accent1',
-  'accent2',
-  'accent3',
-  'accent4',
-  'accent5',
-  'accent6',
-  'hlink',
-  'folHlink',
-];
-
-/// The theme colors of a theme part, by the index cell styles use.
-Map<int, Color> _themeColors(String? xml) {
-  final colors = <int, Color>{};
-  if (xml == null) {
-    return colors;
-  }
-  String? slot;
-  for (final event in parseXml(xml)) {
-    switch (event) {
-      case XmlStart(:final name, :final attributes):
-        final index = _themeOrder.indexOf(name);
-        if (index >= 0) {
-          slot = name;
-        } else if (slot != null && (name == 'srgbClr' || name == 'sysClr')) {
-          final hex = attributes[name == 'sysClr' ? 'lastClr' : 'val'];
-          final value = int.tryParse(hex ?? '', radix: 16);
-          if (value != null && hex!.length == 6) {
-            colors.putIfAbsent(
-              _themeOrder.indexOf(slot),
-              () => Color(_opaque | value),
-            );
-          }
-          slot = null;
-        }
-      case XmlEnd(:final name):
-        if (name == slot) {
-          slot = null;
-        }
-      case XmlText():
-        break;
-    }
-  }
-  return colors;
-}
 
 /// The target, from the workbook, of the first relationship mentioning
 /// [kind].

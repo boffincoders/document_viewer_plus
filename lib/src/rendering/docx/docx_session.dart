@@ -29,6 +29,8 @@ class DocxSession {
     this.onZoom,
     this.onLayout,
     this.onLink,
+    this.onScroll,
+    this.onSelection,
   });
 
   /// The page the document is rendered in.
@@ -47,6 +49,13 @@ class DocxSession {
   /// Called when the user taps a link to a web page, email address or phone
   /// number. Bookmarks inside the document scroll in the page instead.
   void Function(Uri uri)? onLink;
+
+  /// Called when the page scrolls, with how far down the page in view the
+  /// top of the view is, as a share of the page's height.
+  void Function(double pageOffset)? onScroll;
+
+  /// Called with the selected text, empty when nothing is selected.
+  void Function(String text)? onSelection;
 
   final Map<int, Completer<Object?>> _pending = {};
   final Completer<void> _loaded = Completer();
@@ -166,6 +175,31 @@ class DocxSession {
   Future<void> goToPage(int pageIndex) =>
       _call('goToPage', {'index': pageIndex});
 
+  /// The headings of the document, in order.
+  Future<List<({int level, String title, int pageIndex})>> headings() async {
+    final found = await _call('headings', const {});
+    return [
+      for (final heading
+          in (found! as List<Object?>).whereType<Map<String, Object?>>())
+        (
+          level: (heading['level']! as num).toInt(),
+          title: heading['title']! as String,
+          pageIndex: (heading['page']! as num).toInt(),
+        ),
+    ];
+  }
+
+  /// Turns text selection on or off.
+  Future<void> setSelectable({required bool enabled}) =>
+      _call('setSelectable', {'enabled': enabled});
+
+  /// Shows page [pageIndex] with the top of the view at [pageOffset], at
+  /// [zoom] when that is not null.
+  Future<void> restore(int pageIndex, double pageOffset, double? zoom) => _call(
+    'restore',
+    {'index': pageIndex, 'offset': pageOffset, 'zoom': ?zoom},
+  );
+
   /// Sets the zoom level (1.0 is one CSS pixel per logical pixel).
   Future<void> setZoom(double zoom) => _call('setZoom', {'zoom': zoom});
 
@@ -213,6 +247,9 @@ class DocxSession {
     cancellation?.throwIfCancelled();
     final id = _nextId++;
     final completer = Completer<Object?>();
+    // Closing can fail the request while its message is still being sent,
+    // before anyone waits for the answer.
+    completer.future.ignore();
     _pending[id] = completer;
     try {
       await surface.send(jsonEncode({'id': id, 'call': name, 'args': args}));
@@ -266,6 +303,10 @@ class DocxSession {
         onPage?.call(index);
       case {'event': 'zoom', 'zoom': final num zoom}:
         onZoom?.call(zoom.toDouble());
+      case {'event': 'scroll', 'offset': final num offset}:
+        onScroll?.call(offset.toDouble());
+      case {'event': 'selection', 'text': final String text}:
+        onSelection?.call(text);
       case {'event': 'link', 'url': final String url}:
         final uri = Uri.tryParse(url);
         if (uri != null) {

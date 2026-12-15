@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -17,6 +16,8 @@ import '../office/office_view.dart';
 import '../renderer_adapter.dart';
 import '../source_loader.dart';
 import 'pptx_deck.dart';
+import 'pptx_paint.dart';
+import 'pptx_shape_view.dart';
 
 /// PowerPoint capabilities: one page per slide, zoom, thumbnails and text.
 const DocumentCapabilities pptxCapabilities = DocumentCapabilities(
@@ -84,15 +85,6 @@ class PptxOpenedDocument implements OpenedDocument {
     final slide = deck.slides[pageIndex];
     final fitted = fitInside(deck.size, maxWidth, maxHeight);
     final scale = fitted.width / deck.size.width;
-    final rects = [
-      for (final shape in slide.shapes)
-        ui.Rect.fromLTWH(
-          shape.rect.left * scale,
-          shape.rect.top * scale,
-          shape.rect.width * scale,
-          shape.rect.height * scale,
-        ),
-    ];
     final images = <ui.Image?>[];
     ui.Image? backdrop;
     try {
@@ -106,48 +98,35 @@ class PptxOpenedDocument implements OpenedDocument {
         cancellation?.throwIfCancelled();
         _checkOpen();
       }
-      for (var i = 0; i < slide.shapes.length; i++) {
-        final data = slide.shapes[i].imageBytes;
-        images.add(
-          data == null
-              ? null
-              : await decodeOfficeImage(
-                  data,
-                  width: math.min(rects[i].width, fitted.width).ceil(),
-                  height: math.min(rects[i].height, fitted.height).ceil(),
-                ),
-        );
-        cancellation?.throwIfCancelled();
-        _checkOpen();
-      }
+      images.addAll(
+        await decodePptxPictures(
+          slide.shapes,
+          (shape) => shape.rect.size * scale,
+          fitted,
+          () {
+            cancellation?.throwIfCancelled();
+            _checkOpen();
+          },
+        ),
+      );
       return await rasterize(fitted.width, fitted.height, (canvas, size) {
-        canvas.drawRect(
-          ui.Offset.zero & size,
-          ui.Paint()..color = slide.background,
-        );
+        final page = ui.Offset.zero & size;
+        canvas.drawRect(page, ui.Paint()..color = slide.background);
+        final gradient = slide.backgroundFill;
+        if (gradient != null) {
+          canvas.drawRect(page, pptxFillPaint(gradient, page));
+        }
         if (backdrop != null) {
-          _drawImage(canvas, backdrop, ui.Offset.zero & size);
+          paintOfficeImage(canvas, backdrop, page);
         }
         for (var i = 0; i < slide.shapes.length; i++) {
           final shape = slide.shapes[i];
-          final rect = rects[i];
-          final fill = shape.fill;
-          if (fill != null) {
-            canvas.drawRect(rect, ui.Paint()..color = fill);
-          }
-          final image = images[i];
-          if (image != null) {
-            _drawImage(canvas, image, rect);
-          }
-          paintOfficeText(
+          paintPptxObject(
             canvas,
-            shape.text,
-            _textArea(rect, scale),
-            fontSize: shape.fontSize * scale,
-            color: shape.color,
-            bold: shape.bold,
-            textAlign: shape.textAlign,
-            verticalAlign: shape.verticalAlign,
+            shape,
+            _scaled(shape.rect, scale),
+            images[i],
+            scale,
           );
         }
       });
@@ -182,7 +161,14 @@ class PptxOpenedDocument implements OpenedDocument {
   OpenedDocument withPageSize(DocumentPageSize? pageSize) => this;
 
   @override
-  Future<List<DocumentOutlineEntry>> loadOutline() async => const [];
+  Future<List<DocumentOutlineEntry>> loadOutline() async {
+    final titles = [for (final slide in deck.slides) slide.title];
+    return [
+      for (var i = 0; i < titles.length; i++)
+        if (titles[i].isNotEmpty)
+          DocumentOutlineEntry(title: titles[i], pageIndex: i),
+    ];
+  }
 
   @override
   Widget buildViewer(ViewerBinding binding) =>
@@ -240,198 +226,68 @@ class _PptxView extends StatelessWidget {
     // the slide's own pixel size to that page.
     return LayoutBuilder(
       builder: (context, constraints) {
-        final scaleX = deck.size.width == 0
+        final scale = deck.size.width == 0
             ? 1.0
             : constraints.maxWidth / deck.size.width;
-        final scaleY = deck.size.height == 0
-            ? 1.0
-            : constraints.maxHeight / deck.size.height;
         final pixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
-        var usedCurrentKey = false;
-        final backgroundBytes = slide.backgroundImage;
-        return ColoredBox(
-          color: slide.background,
-          child: Stack(
-            children: [
-              if (backgroundBytes != null)
-                Positioned.fill(
-                  child: Image(
-                    image: ResizeImage(
-                      MemoryImage(backgroundBytes),
-                      width: _decodeSize(constraints.maxWidth * pixelRatio),
-                      height: _decodeSize(constraints.maxHeight * pixelRatio),
-                      policy: ResizeImagePolicy.fit,
+        final gradient = slide.backgroundFill;
+        final background = slide.backgroundImage;
+        final current = slide.shapes.indexWhere(
+          (shape) =>
+              shape.end > shape.start &&
+              officeCurrentHit(
+                details.matches,
+                details.currentMatch,
+                details.index,
+                shape.start,
+                shape.end,
+              ),
+        );
+        return ClipRect(
+          child: ColoredBox(
+            color: slide.background,
+            child: Stack(
+              children: [
+                if (gradient != null)
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: PptxPaintWith(
+                        gradient,
+                        scale,
+                        (canvas, size) => canvas.drawRect(
+                          Offset.zero & size,
+                          pptxFillPaint(gradient, Offset.zero & size),
+                        ),
+                      ),
                     ),
-                    fit: BoxFit.fill,
-                    gaplessPlayback: true,
-                    errorBuilder: (context, error, stackTrace) =>
-                        const SizedBox.shrink(),
                   ),
-                ),
-              for (final shape in slide.shapes)
-                _shape(
-                  shape,
-                  details,
-                  scaleX,
-                  scaleY,
-                  pixelRatio,
-                  usedKey: usedCurrentKey,
-                  claimKey: () => usedCurrentKey = true,
-                ),
-            ],
+                if (background != null)
+                  Positioned.fill(
+                    child: pptxPicture(
+                      background,
+                      constraints.biggest,
+                      pixelRatio,
+                    ),
+                  ),
+                for (var i = 0; i < slide.shapes.length; i++)
+                  PptxShapeView(
+                    shape: slide.shapes[i],
+                    rect: _scaled(slide.shapes[i].rect, scale),
+                    details: details,
+                    scale: scale,
+                    current: i == current,
+                  ),
+              ],
+            ),
           ),
         );
       },
     );
   }
-
-  Widget _shape(
-    PptxShape shape,
-    OfficePageDetails details,
-    double scaleX,
-    double scaleY,
-    double pixelRatio, {
-    required bool usedKey,
-    required void Function() claimKey,
-  }) {
-    final current =
-        !usedKey &&
-        shape.end > shape.start &&
-        officeCurrentHit(
-          details.matches,
-          details.currentMatch,
-          details.index,
-          shape.start,
-          shape.end,
-        );
-    if (current) {
-      claimKey();
-    }
-    final hit =
-        shape.end > shape.start &&
-        officeHit(details.matches, details.index, shape.start, shape.end);
-    final box = Container(
-      key: current
-          ? details.currentKey
-          : hit
-          ? const ValueKey('office-hit')
-          : null,
-      color: current
-          ? details.activeHighlightColor
-          : hit
-          ? details.highlightColor
-          : shape.fill,
-      alignment: shape.imageBytes == null
-          ? Alignment(_horizontal(shape.textAlign), shape.verticalAlign)
-          : Alignment.center,
-      padding: shape.imageBytes == null
-          ? EdgeInsets.symmetric(
-              horizontal: pptxTextInset.width * scaleX,
-              vertical: pptxTextInset.height * scaleY,
-            )
-          : null,
-      child: _shapeBody(shape, scaleX, scaleY, pixelRatio),
-    );
-    final open = details.onLinkTap;
-    final link = shape.link;
-    VoidCallback? onTap;
-    if (shape.slideLink != null) {
-      final target = shape.slideLink!;
-      onTap = () => details.goToPage(target);
-    } else if (link != null && open != null) {
-      onTap = () => open(link);
-    }
-    return Positioned(
-      left: shape.rect.left * scaleX,
-      top: shape.rect.top * scaleY,
-      width: shape.rect.width * scaleX,
-      height: shape.rect.height * scaleY,
-      child: onTap == null ? box : GestureDetector(onTap: onTap, child: box),
-    );
-  }
-
-  /// A picture when the shape has one, otherwise its text. A picture that
-  /// cannot be decoded falls back to the text.
-  Widget _shapeBody(
-    PptxShape shape,
-    double scaleX,
-    double scaleY,
-    double pixelRatio,
-  ) {
-    final bytes = shape.imageBytes;
-    if (bytes == null) {
-      return _shapeText(shape, scaleX);
-    }
-    return Image(
-      image: ResizeImage(
-        MemoryImage(bytes),
-        width: _decodeSize(shape.rect.width * scaleX * pixelRatio),
-        height: _decodeSize(shape.rect.height * scaleY * pixelRatio),
-        policy: ResizeImagePolicy.fit,
-      ),
-      fit: BoxFit.fill,
-      gaplessPlayback: true,
-      errorBuilder: (context, error, stackTrace) => _shapeText(shape, scaleX),
-    );
-  }
-
-  Widget _shapeText(PptxShape shape, double scaleX) {
-    return Text(
-      shape.text,
-      textAlign: shape.textAlign,
-      style: TextStyle(
-        fontSize: shape.fontSize * scaleX,
-        fontWeight: shape.bold ? FontWeight.w700 : FontWeight.w400,
-        color: shape.color,
-      ),
-    );
-  }
 }
 
-/// Where text aligned by [align] sits across its shape, from -1 to 1.
-double _horizontal(TextAlign align) => switch (align) {
-  TextAlign.center => 0,
-  TextAlign.right || TextAlign.end => 1,
-  _ => -1,
-};
-
-/// The part of [rect] text is drawn in once the shape's insets, in slide
-/// pixels scaled by [scale], are taken off.
-ui.Rect _textArea(ui.Rect rect, double scale) {
-  final dx = math.min(pptxTextInset.width * scale, rect.width / 2);
-  final dy = math.min(pptxTextInset.height * scale, rect.height / 2);
-  return ui.Rect.fromLTRB(
-    rect.left + dx,
-    rect.top + dy,
-    rect.right - dx,
-    rect.bottom - dy,
-  );
-}
-
-void _drawImage(ui.Canvas canvas, ui.Image image, ui.Rect rect) {
-  canvas.drawImageRect(
-    image,
-    ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-    rect,
-    ui.Paint(),
-  );
-}
-
-/// The most pixels a picture is decoded to along either side.
-const int _maxDecodePixels = 4096;
-
-/// A decode size of at least [pixels], rounded up to a power of two so that
-/// small zoom changes reuse the same decoded picture.
-int _decodeSize(double pixels) {
-  if (!pixels.isFinite || pixels <= 1) {
-    return 1;
-  }
-  var size = 1;
-  while (size < pixels && size < _maxDecodePixels) {
-    size *= 2;
-  }
-  return size;
-}
+ui.Rect _scaled(ui.Rect rect, double scale) =>
+    rect.topLeft * scale & rect.size * scale;
 
 Future<Uint8List> _bytes(LoadedDocument document) => switch (document) {
   LoadedBytes(:final bytes) => Future.value(bytes),

@@ -1,15 +1,21 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
 import '../../models/document_exception.dart';
 import '../../widgets/document_links.dart';
+import '../drawing/chart_data.dart';
+import '../drawing/drawing_color.dart';
+import '../drawing/shape_geometry.dart';
 import '../office/office_format.dart';
 import '../ooxml/xml_events.dart';
+import '../ooxml/xml_tree.dart';
 import '../ooxml/zip_package.dart';
+import 'pptx_model.dart';
+import 'pptx_style.dart';
 
-/// English Metric Units in one CSS pixel at 96 dots per inch.
-const double pptxEmusPerPixel = 9525;
+export 'pptx_model.dart';
 
 /// The most slides a presentation may contain.
 const int pptxMaxSlides = 500;
@@ -17,99 +23,8 @@ const int pptxMaxSlides = 500;
 /// The default slide size, 13.333 by 7.5 inches, in pixels.
 const Size pptxDefaultSlideSize = Size(1280, 720);
 
-/// The default space between a shape's edge and its text, 0.1 by 0.05
-/// inches, in pixels.
-const Size pptxTextInset = Size(9.6, 4.8);
-
-/// The font size, in pixels, of text that sets none (18 points).
-const double pptxDefaultFontSize = 24;
-
-/// The text color of a presentation that defines no theme.
-const Color pptxDefaultTextColor = Color(0xFF222222);
-
-/// One drawn object on a slide.
-class PptxShape {
-  /// Creates a shape. [text] occupies [start, end) in the slide text.
-  const PptxShape({
-    required this.rect,
-    required this.text,
-    required this.start,
-    required this.end,
-    this.fill,
-    this.fontSize = pptxDefaultFontSize,
-    this.bold = false,
-    this.color = pptxDefaultTextColor,
-    this.textAlign = TextAlign.left,
-    this.verticalAlign = -1,
-    this.imageBytes,
-    this.link,
-    this.slideLink,
-  });
-
-  /// The shape bounds in slide pixels, before the view scales it.
-  final Rect rect;
-
-  /// The shape's text.
-  final String text;
-
-  /// The start of [text] in [PptxSlide.text]. Equal to [end] for shapes
-  /// from the slide's layout or master, which are drawn but not searched.
-  final int start;
-
-  /// The end of [text] in [PptxSlide.text], exclusive.
-  final int end;
-
-  /// A solid fill, or null for none.
-  final Color? fill;
-
-  /// The font size in pixels.
-  final double fontSize;
-
-  /// Whether the text is bold.
-  final bool bold;
-
-  /// The text color.
-  final Color color;
-
-  /// How the text lines up across the shape.
-  final TextAlign textAlign;
-
-  /// Where the text sits down the shape: -1 at the top, 0 in the middle
-  /// and 1 at the bottom.
-  final double verticalAlign;
-
-  /// A picture's bytes, when the shape is a picture.
-  final Uint8List? imageBytes;
-
-  /// An external link.
-  final Uri? link;
-
-  /// The zero-based slide a link inside the presentation points at.
-  final int? slideLink;
-}
-
-/// One slide, which the viewer treats as a page.
-class PptxSlide {
-  /// Creates a slide.
-  const PptxSlide({
-    required this.shapes,
-    required this.text,
-    this.background = const Color(0xFFFFFFFF),
-    this.backgroundImage,
-  });
-
-  /// The shapes in painting order, those of the master and layout first.
-  final List<PptxShape> shapes;
-
-  /// The slide text, with a newline between shapes.
-  final String text;
-
-  /// The slide background color.
-  final Color background;
-
-  /// A picture stretched over the whole slide, drawn over [background].
-  final Uint8List? backgroundImage;
-}
+/// The deepest nesting of groups that is drawn.
+const int _maxGroupDepth = 32;
 
 /// A presentation parsed from a PPTX package.
 class PptxDeck {
@@ -122,10 +37,11 @@ class PptxDeck {
   /// The slides, in presentation order.
   final List<PptxSlide> slides;
 
-  /// Parses [bytes]. Charts, SmartArt and animations are not drawn. Text in
-  /// ordinary shapes, solid fills, pictures and links are. Placeholders
-  /// take their position and text style from the slide layout and master,
-  /// and theme colors are resolved.
+  /// Parses [bytes]. Text with its formatting, shapes, pictures, tables,
+  /// charts, SmartArt saved with its drawing, and links are read.
+  /// Animations, transitions, video and sound are not. Placeholders take
+  /// their position and text style from the slide layout and master, and
+  /// theme colors are resolved.
   static PptxDeck parse(Uint8List bytes) {
     requireOfficeZip(bytes, 'PowerPoint presentation');
     final listing = listZip(bytes);
@@ -138,25 +54,16 @@ class PptxDeck {
     if (listing.tooLarge) {
       throw _tooLarge;
     }
-    final parts = readZipParts(bytes, 'PowerPoint presentation');
-    final presentation = _text(parts, 'ppt/presentation.xml');
-    if (presentation == null) {
+    final package = _Package(readZipParts(bytes, 'PowerPoint presentation'));
+    final part = package.part('ppt/presentation.xml');
+    if (part == null) {
       throw _invalid;
     }
-    final rels = relationshipTargets(
-      _text(parts, 'ppt/_rels/presentation.xml.rels'),
-    );
-    final size = _slideSize(presentation);
-    final slideParts = <String>[];
-    for (final event in parseXml(presentation)) {
-      if (event is XmlStart && event.name == 'sldId') {
-        final target = rels[event.attributes['id']];
-        if (target == null || target.contains('://')) {
-          continue;
-        }
-        slideParts.add(resolveZipTarget('ppt/presentation.xml', target));
-      }
-    }
+    final slideParts = <String>[
+      for (final id
+          in part.root.child('sldIdLst')?.all('sldId') ?? const <XmlNode>[])
+        ?part.target(id['id']),
+    ];
     if (slideParts.isEmpty) {
       throw _invalid;
     }
@@ -166,681 +73,887 @@ class PptxDeck {
         'The presentation has too many slides.',
       );
     }
-    final templates = _Templates(parts);
-    final slides = [
-      for (final part in slideParts)
-        _slide(parts, part, size, slideParts, templates),
-    ];
-    return PptxDeck(size: size, slides: slides);
+    final stated = part.root.child('sldSz');
+    final size = Size(pptxPixels(stated?['cx']), pptxPixels(stated?['cy']));
+    final reader = _DeckReader(
+      package,
+      slideParts,
+      size.isEmpty ? pptxDefaultSlideSize : size,
+      PptxTextStyles.read(part.root.child('defaultTextStyle'), const {}),
+    );
+    return PptxDeck(
+      size: reader.size,
+      slides: [for (final slide in slideParts) reader.slide(slide)],
+    );
   }
 }
 
-PptxSlide _slide(
-  Map<String, Uint8List> parts,
-  String part,
-  Size size,
-  List<String> slideParts,
-  _Templates templates,
-) {
-  final xml = _text(parts, part);
-  if (xml == null) {
-    throw _invalid;
+/// The parts of the file, each parsed once.
+final class _Package {
+  _Package(this._files);
+
+  final Map<String, Uint8List> _files;
+  final Map<String, _Part?> _parts = {};
+
+  Uint8List? bytes(String name) => zipPart(_files, name);
+
+  _Part? part(String name) => _parts.putIfAbsent(name, () {
+    final content = bytes(name);
+    final root = content == null
+        ? null
+        : parseXmlTree(utf8.decode(content, allowMalformed: true));
+    if (root == null) {
+      return null;
+    }
+    final slash = name.lastIndexOf('/') + 1;
+    final rels = bytes(
+      '${name.substring(0, slash)}_rels/${name.substring(slash)}.rels',
+    );
+    return _Part(
+      this,
+      name,
+      root,
+      relationshipTargets(
+        rels == null ? null : utf8.decode(rels, allowMalformed: true),
+      ),
+    );
+  });
+}
+
+/// One XML part with the parts and addresses it refers to.
+final class _Part {
+  _Part(this.package, this.name, this.root, this.targets);
+
+  final _Package package;
+  final String name;
+  final XmlNode root;
+  final Map<String, String> targets;
+
+  /// The name of the part that relationship [id] points at, or null.
+  String? target(String? id) {
+    final target = targets[id];
+    return target == null || target.contains('://')
+        ? null
+        : resolveZipTarget(name, target);
   }
-  final rels = relationshipTargets(_text(parts, _relsPart(part)));
-  final layoutPart = _related(part, rels, 'slideLayout');
-  final layout = layoutPart == null ? null : templates.tree(layoutPart);
-  final masterPart = layout?.masterPart;
-  final master = masterPart == null ? null : templates.tree(masterPart);
-  final palette = masterPart == null
-      ? const <String, Color>{}
-      : templates.palette(masterPart);
-  final slide = _parseTree(parts, part, xml, rels, palette);
-  final defaultColor = palette['tx1'] ?? pptxDefaultTextColor;
 
-  final built = <PptxShape>[];
-  final slideText = StringBuffer();
-
-  void add(_RawShape raw, {required bool searchable}) {
-    final value = raw.text.toString().trimRight();
-    final layoutMatch = raw.placeholder && layout != null
-        ? layout.placeholder(raw.phType, raw.phIdx)
-        : null;
-    final type = raw.phType ?? layoutMatch?.phType;
-    final masterMatch = raw.placeholder && master != null
-        ? master.placeholder(type, null)
-        : null;
-    final style = raw.placeholder ? master?.styles[_category(type)] : null;
-    final inherited = [?layoutMatch, ?masterMatch];
-    final fill = raw.fill ?? _first(inherited, (shape) => shape.fill);
-    if (value.isEmpty && fill == null && raw.imageBytes == null) {
-      return;
+  /// The first related part whose target mentions [kind].
+  String? related(String kind) {
+    for (final target in targets.values) {
+      if (!target.contains('://') && target.contains(kind)) {
+        return resolveZipTarget(name, target);
+      }
     }
-    final placed = [
-      raw,
-      ...inherited,
-    ].where((shape) => shape.placed && shape.width > 0 && shape.height > 0);
-    final rect = placed.isEmpty
-        ? Offset.zero & size
-        : Rect.fromLTWH(
-            placed.first.x,
-            placed.first.y,
-            placed.first.width,
-            placed.first.height,
+    return null;
+  }
+
+  Uint8List? image(String? id) {
+    final part = target(id);
+    return part == null ? null : package.bytes(part);
+  }
+}
+
+/// Where the children of a group land on the slide.
+final class _Frame {
+  const _Frame({
+    this.scaleX = 1,
+    this.scaleY = 1,
+    this.offset = Offset.zero,
+    this.center = Offset.zero,
+    this.rotation = 0,
+    this.flipX = false,
+    this.flipY = false,
+    this.parent,
+  });
+
+  final double scaleX;
+  final double scaleY;
+  final Offset offset;
+
+  /// The middle of the group, which it is turned and mirrored around.
+  final Offset center;
+  final double rotation;
+  final bool flipX;
+  final bool flipY;
+  final _Frame? parent;
+
+  /// Moves [box] from the group's coordinates to the slide's.
+  _Box place(_Box box) {
+    var middle = Offset(
+      offset.dx + box.rect.center.dx * scaleX,
+      offset.dy + box.rect.center.dy * scaleY,
+    );
+    var turn = box.rotation;
+    if (flipX) {
+      middle = Offset(2 * center.dx - middle.dx, middle.dy);
+      turn = -turn;
+    }
+    if (flipY) {
+      middle = Offset(middle.dx, 2 * center.dy - middle.dy);
+      turn = -turn;
+    }
+    if (rotation != 0) {
+      final from = middle - center;
+      final (sin, cos) = (math.sin(rotation), math.cos(rotation));
+      middle =
+          center +
+          Offset(from.dx * cos - from.dy * sin, from.dx * sin + from.dy * cos);
+    }
+    final placed = _Box(
+      Rect.fromCenter(
+        center: middle,
+        width: box.rect.width * scaleX,
+        height: box.rect.height * scaleY,
+      ),
+      rotation: turn + rotation,
+      flipX: box.flipX != flipX,
+      flipY: box.flipY != flipY,
+    );
+    return parent?.place(placed) ?? placed;
+  }
+}
+
+final class _Box {
+  const _Box(
+    this.rect, {
+    this.rotation = 0,
+    this.flipX = false,
+    this.flipY = false,
+  });
+
+  /// Reads an `xfrm` element, or returns null when it states no size.
+  static _Box? read(XmlNode? node) {
+    final off = node?.child('off');
+    final ext = node?.child('ext');
+    if (node == null || off == null || ext == null) {
+      return null;
+    }
+    return _Box(
+      Rect.fromLTWH(
+        pptxPixels(off['x']),
+        pptxPixels(off['y']),
+        pptxPixels(ext['cx']),
+        pptxPixels(ext['cy']),
+      ),
+      rotation:
+          (double.tryParse(node['rot'] ?? '') ?? 0) /
+          drawingDegree *
+          math.pi /
+          180,
+      flipX: pptxOn(node['flipH']) ?? false,
+      flipY: pptxOn(node['flipV']) ?? false,
+    );
+  }
+
+  final Rect rect;
+  final double rotation;
+  final bool flipX;
+  final bool flipY;
+}
+
+/// A shape as it stands in a slide, layout or master.
+final class _RawShape {
+  _RawShape(this.node, this.frame);
+
+  final XmlNode node;
+  final _Frame frame;
+
+  /// The `ph` element, when the shape is a placeholder.
+  late final XmlNode? placeholder = node.children
+      .where((child) => child.name.startsWith('nv'))
+      .map((child) => child.at(['nvPr', 'ph']))
+      .nonNulls
+      .firstOrNull;
+
+  /// The `cNvPr` element with the shape's name and link.
+  late final XmlNode? properties = node.children
+      .where((child) => child.name.startsWith('nv'))
+      .map((child) => child.child('cNvPr'))
+      .nonNulls
+      .firstOrNull;
+
+  XmlNode? get shape => node.child('spPr');
+}
+
+/// A slide, layout or master with its shapes listed.
+final class _Template {
+  _Template(this.part, this.shapes, this.palette, this.styles);
+
+  final _Part part;
+  final List<_RawShape> shapes;
+  final Map<String, Color> palette;
+
+  /// The text styles of the master.
+  final Map<String, PptxTextStyles> styles;
+
+  bool get showsMaster => part.root['showMasterSp'] != '0';
+
+  XmlNode? get background => part.root.at(['cSld', 'bg']);
+
+  /// The placeholder one of [type] and [index] inherits from: the same
+  /// index first, then the same type, then the same kind.
+  _RawShape? placeholder(String? type, String? index) {
+    final all = shapes.where((shape) => shape.placeholder != null).toList();
+    _RawShape? find(bool Function(XmlNode ph) test) =>
+        all.where((shape) => test(shape.placeholder!)).firstOrNull;
+    final wanted = type ?? 'obj';
+    return (index == null ? null : find((ph) => ph['idx'] == index)) ??
+        find((ph) => (ph['type'] ?? 'obj') == wanted) ??
+        find((ph) => pptxStyleOf(ph['type']) == pptxStyleOf(type));
+  }
+}
+
+/// Reads the drawings of other Office formats, such as the shapes, pictures
+/// and charts of a worksheet.
+final class OfficeDrawingReader {
+  /// Creates a reader of the package [files]. [resolve] gives charts the
+  /// cells they refer to when the file stores no values with them.
+  OfficeDrawingReader(
+    Map<String, Uint8List> files,
+    this._palette, {
+    this.resolve,
+  }) : _package = _Package(files);
+
+  final _Package _package;
+  final Map<String, Color> _palette;
+
+  /// Reads the cells a chart refers to.
+  final List<ChartCell> Function(String reference)? resolve;
+
+  /// The root of the part [name], or null.
+  XmlNode? root(String name) => _package.part(name)?.root;
+
+  /// The shapes of [node], an element of the drawing part [name], filling
+  /// [size]. Their text is added to [text].
+  List<PptxShape> read(
+    String name,
+    XmlNode node,
+    Size size,
+    StringBuffer text,
+  ) {
+    final part = _package.part(name);
+    if (part == null) {
+      return const [];
+    }
+    final reader = _DeckReader(_package, const [], size, _drawingDefaults);
+    final builder = _SlideBuilder(
+      reader,
+      null,
+      null,
+      _palette,
+      text: text,
+      resolve: resolve,
+    );
+    if (node.name == 'grpSp') {
+      final found = <_RawShape>[];
+      final box = _Box.read(node.at(['grpSpPr', 'xfrm']));
+      final own = box?.rect ?? Offset.zero & size;
+      final frame = _Frame(
+        scaleX: own.width == 0 ? 1 : size.width / own.width,
+        scaleY: own.height == 0 ? 1 : size.height / own.height,
+        offset: Offset(
+          own.width == 0 ? 0 : -own.left * size.width / own.width,
+          own.height == 0 ? 0 : -own.top * size.height / own.height,
+        ),
+      );
+      reader._collect(node, reader._group(node, frame), found, 0);
+      for (final raw in found) {
+        builder.add(raw, part, searchable: true);
+      }
+    } else {
+      builder.add(
+        _RawShape(node, const _Frame()),
+        part,
+        searchable: true,
+        bounds: Offset.zero & size,
+      );
+    }
+    return builder.shapes;
+  }
+}
+
+/// Text in a worksheet's shapes is 11 points unless it says otherwise.
+final PptxTextStyles _drawingDefaults = PptxTextStyles.sized(1100);
+
+final class _DeckReader {
+  _DeckReader(this.package, this.slideParts, this.size, this.defaults);
+
+  final _Package package;
+  final List<String> slideParts;
+  final Size size;
+  final PptxTextStyles defaults;
+  final Map<String, _Template?> _templates = {};
+  final Map<String, Map<String, Color>> _palettes = {};
+  final Map<String, Map<String, String>> _fonts = {};
+
+  PptxSlide slide(String name) {
+    final part = package.part(name);
+    if (part == null) {
+      throw _invalid;
+    }
+    final layoutPart = part.related('slideLayout');
+    final layout = layoutPart == null ? null : _template(layoutPart);
+    final masterPart = layout?.part.related('slideMaster');
+    final master = masterPart == null ? null : _template(masterPart);
+    final palette = master?.palette ?? const <String, Color>{};
+    final slide = _Template(part, _shapes(part), palette, const {});
+    final builder = _SlideBuilder(this, layout, master, palette);
+
+    final showLayout = slide.showsMaster;
+    final showMaster = showLayout && (layout?.showsMaster ?? true);
+    for (final tree in [if (showMaster) ?master, if (showLayout) ?layout]) {
+      for (final raw in tree.shapes) {
+        if (raw.placeholder == null) {
+          builder.add(raw, tree.part, searchable: false);
+        }
+      }
+    }
+    for (final raw in slide.shapes) {
+      builder.add(raw, part, searchable: true);
+    }
+
+    final backdrop = [
+      slide,
+      ?layout,
+      ?master,
+    ].where((tree) => tree.background != null).firstOrNull;
+    final properties = backdrop?.background?.child('bgPr');
+    final fill = properties != null
+        ? pptxFill(properties, palette)
+        : pptxPlain(
+            drawingColor(backdrop?.background?.child('bgRef'), palette),
           );
-    final text = [
-      raw.runs,
-      raw.list,
-      for (final shape in inherited) shape.list,
-      ?style,
-    ];
-    final start = slideText.length;
-    if (searchable) {
-      slideText.write(value);
-    }
-    final end = slideText.length;
-    if (searchable && slideText.isNotEmpty) {
-      slideText.writeln();
-    }
-    final target = searchable ? raw.linkTarget : null;
-    built.add(
-      PptxShape(
-        rect: rect,
-        text: value,
-        start: start,
-        end: end,
-        fill: fill,
-        fontSize: _first(text, (props) => props.size) ?? pptxDefaultFontSize,
-        bold: _first(text, (props) => props.bold) ?? false,
-        color: _first(text, (props) => props.color) ?? defaultColor,
-        textAlign: _first(text, (props) => props.align) ?? TextAlign.left,
-        verticalAlign:
-            raw.anchor ?? _first(inherited, (shape) => shape.anchor) ?? -1,
-        imageBytes: raw.imageBytes,
-        link: _external(target),
-        slideLink: _slideIndex(target, part, slideParts),
+    final base = palette['bg1'] ?? const Color(0xFFFFFFFF);
+    return PptxSlide(
+      shapes: builder.shapes,
+      text: builder.text.toString(),
+      title: builder.title,
+      background: fill?.colors.length == 1 ? fill!.colors.single : base,
+      backgroundFill: (fill?.colors.length ?? 0) > 1 ? fill : null,
+      backgroundImage: backdrop?.part.image(
+        properties?.at(['blipFill', 'blip'])?['embed'],
       ),
     );
   }
 
-  final showLayout = slide.showMasterShapes;
-  final showMaster = showLayout && (layout?.showMasterShapes ?? true);
-  for (final (tree, shown) in [(master, showMaster), (layout, showLayout)]) {
-    if (tree == null || !shown) {
-      continue;
+  _Template? _template(String name) => _templates.putIfAbsent(name, () {
+    final part = package.part(name);
+    if (part == null) {
+      return null;
     }
-    for (final raw in tree.shapes) {
-      if (!raw.placeholder) {
-        add(raw, searchable: false);
+    // A layout's colors come from its master's theme.
+    final master = name.contains('slideMaster')
+        ? name
+        : part.related('slideMaster');
+    final palette = master == null ? const <String, Color>{} : _palette(master);
+    final styles = part.root.child('txStyles');
+    return _Template(part, _shapes(part), palette, {
+      for (final MapEntry(:key, :value) in _masterStyles.entries)
+        value: PptxTextStyles.read(styles?.child(key), palette),
+    });
+  });
+
+  /// The theme colors of [master], under both their theme names and the
+  /// names the master maps them to (`bg1`, `tx1`, `bg2`, `tx2`).
+  Map<String, Color> _palette(String master) =>
+      _palettes.putIfAbsent(master, () {
+        final part = package.part(master);
+        final theme = part?.related('theme');
+        return themeColors(theme == null ? null : package.part(theme)?.root, {
+          ...?part?.root.child('clrMap')?.attributes,
+        });
+      });
+
+  /// The theme fonts of [master], by the names text refers to them with.
+  Map<String, String> fonts(_Part? master) =>
+      _fonts.putIfAbsent(master?.name ?? '', () {
+        final theme = master?.related('theme');
+        final scheme = theme == null
+            ? null
+            : package.part(theme)?.root.at(['themeElements', 'fontScheme']);
+        final major = scheme?.at(['majorFont', 'latin'])?['typeface'] ?? '';
+        final minor = scheme?.at(['minorFont', 'latin'])?['typeface'] ?? '';
+        return {
+          if (major.isNotEmpty) '+mj-lt': major,
+          if (minor.isNotEmpty) '+mn-lt': minor,
+        };
+      });
+
+  List<_RawShape> _shapes(_Part part) {
+    final found = <_RawShape>[];
+    final tree = part.root.at(['cSld', 'spTree']);
+    if (tree != null) {
+      _collect(tree, const _Frame(), found, 0);
+    }
+    return found;
+  }
+
+  /// Adds the shapes in [tree] to [found], in painting order.
+  void _collect(XmlNode tree, _Frame frame, List<_RawShape> found, int depth) {
+    for (final node in tree.children) {
+      switch (node.name) {
+        case 'sp' || 'pic' || 'cxnSp' || 'graphicFrame':
+          found.add(_RawShape(node, frame));
+        case 'grpSp' when depth < _maxGroupDepth:
+          _collect(node, _group(node, frame), found, depth + 1);
+        case 'AlternateContent':
+          // Newer content comes with an older form every program can draw.
+          final fallback = node.child('Fallback');
+          final choice = fallback == null || fallback.children.isEmpty
+              ? node.child('Choice')
+              : fallback;
+          if (choice != null && depth < _maxGroupDepth) {
+            _collect(choice, frame, found, depth + 1);
+          }
       }
     }
   }
-  for (final raw in slide.shapes) {
-    add(raw, searchable: true);
-  }
 
-  final backdrop = [slide, ?layout, ?master].firstWhere(
-    (tree) => tree.background != null || tree.backgroundImage != null,
-    orElse: () => slide,
-  );
-  return PptxSlide(
-    shapes: built,
-    text: slideText.toString(),
-    background:
-        backdrop.background ?? palette['bg1'] ?? const Color(0xFFFFFFFF),
-    backgroundImage: backdrop.backgroundImage,
-  );
+  _Frame _group(XmlNode node, _Frame parent) {
+    final transform = node.at(['grpSpPr', 'xfrm']);
+    final box = _Box.read(transform);
+    if (box == null) {
+      return parent;
+    }
+    final childOff = transform!.child('chOff');
+    final childExt = transform.child('chExt');
+    final width = pptxPixels(childExt?['cx']);
+    final height = pptxPixels(childExt?['cy']);
+    final sx = width == 0 ? 1.0 : box.rect.width / width;
+    final sy = height == 0 ? 1.0 : box.rect.height / height;
+    final from = childOff == null
+        ? box.rect.topLeft
+        : Offset(pptxPixels(childOff['x']), pptxPixels(childOff['y']));
+    return _Frame(
+      scaleX: sx,
+      scaleY: sy,
+      offset: box.rect.topLeft - Offset(from.dx * sx, from.dy * sy),
+      center: box.rect.center,
+      rotation: box.rotation,
+      flipX: box.flipX,
+      flipY: box.flipY,
+      parent: parent,
+    );
+  }
 }
 
-/// Reads the shapes, background and text styles of a slide, layout or
-/// master part.
-_Tree _parseTree(
-  Map<String, Uint8List> parts,
-  String part,
-  String xml,
-  Map<String, String> rels,
-  Map<String, Color> palette,
-) {
-  final tree = _Tree();
-  // Open elements, innermost last. Empty elements are never pushed.
-  final path = <String>[];
-  final groups = <_Group>[_Group.root()];
-  _RawShape? shape;
-  String? embedId;
-  String? linkId;
-  String? backgroundId;
+/// Builds the shapes and the text of one slide.
+final class _SlideBuilder {
+  _SlideBuilder(
+    this.deck,
+    this.layout,
+    this.master,
+    this.palette, {
+    StringBuffer? text,
+    this.resolve,
+  }) : text = text ?? StringBuffer();
 
-  String parent([int depth = 1]) =>
-      path.length >= depth ? path[path.length - depth] : '';
+  final _DeckReader deck;
+  final _Template? layout;
+  final _Template? master;
+  final Map<String, Color> palette;
+  final List<PptxShape> shapes = [];
+  final StringBuffer text;
+  final List<ChartCell> Function(String reference)? resolve;
+  String title = '';
 
-  /// The master text style being read, if any.
-  _TextProps? style() {
-    for (final MapEntry(:key, :value) in _styleNames.entries) {
-      if (path.contains(key)) {
-        return tree.styles.putIfAbsent(value, _TextProps.new);
-      }
-    }
-    return null;
-  }
-
-  void color(Color value) {
-    final owner = parent(2);
-    final current = shape;
-    if (current != null) {
-      switch (owner) {
-        case 'rPr' || 'endParaRPr':
-          current.runs.color = value;
-        case 'defRPr' when parent(3) == 'lvl1pPr':
-          current.list.color = value;
-        case 'spPr':
-          current.fill = value;
-      }
+  /// Adds [raw]. [bounds] is where it goes when its place comes from
+  /// elsewhere, such as the cells of a worksheet.
+  void add(
+    _RawShape raw,
+    _Part part, {
+    required bool searchable,
+    Rect? bounds,
+  }) {
+    if (raw.properties?['hidden'] == '1') {
       return;
     }
-    if (owner == 'bgPr' || parent() == 'bgRef') {
-      tree.background = value;
-    } else if (owner == 'defRPr' && parent(3) == 'lvl1pPr') {
-      style()?.color = value;
+    if (raw.node.name == 'graphicFrame') {
+      _graphic(raw, part, searchable: searchable, bounds: bounds);
+      return;
     }
-  }
-
-  for (final event in parseXml(xml)) {
-    switch (event) {
-      case XmlStart(:final name, :final attributes, :final closed):
-        final current = shape;
-        switch (name) {
-          case 'sld' || 'sldLayout':
-            tree.showMasterShapes = attributes['showMasterSp'] != '0';
-          case 'grpSp':
-            groups.add(_Group(groups.last));
-          case 'sp' || 'pic':
-            shape = _RawShape();
-            embedId = null;
-            linkId = null;
-          case 'ph' when current != null:
-            current
-              ..placeholder = true
-              ..phType = attributes['type']
-              ..phIdx = attributes['idx'];
-          case 'off' || 'ext' || 'chOff' || 'chExt' when parent() == 'xfrm':
-            final x = _emu(attributes[name.endsWith('ff') ? 'x' : 'cx']);
-            final y = _emu(attributes[name.endsWith('ff') ? 'y' : 'cy']);
-            final owner = parent(2);
-            if (owner == 'grpSpPr' && current == null) {
-              groups.last.set(name, x, y);
-            } else if (owner == 'spPr' && current != null) {
-              current.set(name, x, y);
-            }
-          case 'srgbClr' || 'schemeClr' || 'sysClr'
-              when parent() == 'solidFill' || parent() == 'bgRef':
-            final value = switch (name) {
-              'srgbClr' => _color(attributes['val']),
-              'sysClr' => _color(attributes['lastClr']),
-              _ => palette[attributes['val']],
-            };
-            if (value != null) {
-              color(value);
-            }
-          case 'bodyPr' when current != null:
-            current.anchor = _anchor(attributes['anchor']);
-          case 'pPr' when current != null:
-            current.runs.align ??= _align(attributes['algn']);
-          case 'lvl1pPr':
-            final align = _align(attributes['algn']);
-            final target = current?.list ?? style();
-            if (align != null && target != null) {
-              target.align = align;
-            }
-          case 'rPr' || 'endParaRPr' when current != null:
-            current.runs.read(attributes);
-          case 'defRPr' when parent() == 'lvl1pPr':
-            (current?.list ?? style())?.read(attributes);
-          case 'br' when current != null:
-            current.text.writeln();
-          case 'hlinkClick' when current != null:
-            linkId = attributes['id'];
-          case 'blip' when current != null:
-            embedId = attributes['embed'];
-          case 'blip' when path.contains('bgPr'):
-            backgroundId = attributes['embed'];
-          case 'p' when closed && current != null:
-            _break(current.text);
-        }
-        if (!closed) {
-          path.add(name);
-        }
-      case XmlEnd(:final name):
-        final open = path.lastIndexOf(name);
-        if (open >= 0) {
-          path.removeRange(open, path.length);
-        }
-        switch (name) {
-          case 'grpSp':
-            if (groups.length > 1) {
-              groups.removeLast();
-            }
-          case 'grpSpPr' when shape == null:
-            groups.last.resolve();
-          case 'sp' || 'pic':
-            final finished = shape;
-            shape = null;
-            if (finished != null) {
-              finished
-                ..place(groups.last)
-                ..imageBytes = embedId == null
-                    ? null
-                    : _image(parts, part, rels[embedId])
-                ..linkTarget = linkId == null ? null : rels[linkId];
-              tree.shapes.add(finished);
-            }
-          case 'p' when shape != null:
-            _break(shape.text);
-        }
-      case XmlText(:final text):
-        if (shape != null && parent() == 't') {
-          shape.text.write(text);
-        }
-    }
-  }
-  if (backgroundId != null) {
-    tree.backgroundImage = _image(parts, part, rels[backgroundId]);
-  }
-  tree.masterPart = _related(part, rels, 'slideMaster');
-  return tree;
-}
-
-/// Parses each layout and master once, however many slides use it.
-final class _Templates {
-  _Templates(this.parts);
-
-  final Map<String, Uint8List> parts;
-  final Map<String, _Tree?> _trees = {};
-  final Map<String, Map<String, Color>> _palettes = {};
-
-  _Tree? tree(String part) {
-    if (_trees.containsKey(part)) {
-      return _trees[part];
-    }
-    final xml = _text(parts, part);
-    final rels = relationshipTargets(_text(parts, _relsPart(part)));
-    // A layout's colors come from its master's theme.
-    final masterPart = part.contains('slideMaster')
-        ? part
-        : _related(part, rels, 'slideMaster');
-    final result = xml == null
+    final ph = raw.placeholder;
+    final fromLayout = ph == null
         ? null
-        : _parseTree(
-            parts,
-            part,
-            xml,
-            rels,
-            masterPart == null ? const {} : palette(masterPart),
+        : layout?.placeholder(ph['type'], ph['idx']);
+    final type = ph?['type'] ?? fromLayout?.placeholder?['type'];
+    final fromMaster = ph == null ? null : master?.placeholder(type, null);
+    final inherited = [?fromLayout, ?fromMaster];
+    final box = [raw, ...inherited]
+        .map((shape) {
+          final own = _Box.read(shape.shape?.child('xfrm'));
+          return own == null ? null : shape.frame.place(own);
+        })
+        .nonNulls
+        .firstOrNull;
+    final placed = bounds == null
+        ? box ?? _Box(Offset.zero & deck.size)
+        : _Box(
+            bounds,
+            rotation: box?.rotation ?? 0,
+            flipX: box?.flipX ?? false,
+            flipY: box?.flipY ?? false,
           );
-    _trees[part] = result;
-    return result;
+    final look = _look(raw, inherited, part);
+    final styles = [
+      for (final shape in inherited)
+        PptxTextStyles.read(shape.node.at(['txBody', 'lstStyle']), palette),
+      if (ph != null)
+        ?master?.styles[pptxStyleOf(type)]
+      else ...[
+        ?master?.styles['other'],
+        deck.defaults,
+      ],
+    ];
+    final start = text.length;
+    final body = _text(
+      raw.node.child('txBody'),
+      part,
+      styles: styles,
+      outer: [
+        for (final shape in inherited) ?shape.node.at(['txBody', 'bodyPr']),
+      ],
+      color: drawingColor(raw.node.at(['style', 'fontRef']), palette),
+      searchable: searchable,
+    );
+    final value = body.value;
+    if (body.text.isEmpty && look.isEmpty) {
+      return;
+    }
+    if (searchable) {
+      text.write(value);
+    }
+    final end = text.length;
+    if (searchable && text.isNotEmpty) {
+      text.writeln();
+    }
+    if (searchable &&
+        title.isEmpty &&
+        (type == 'title' || type == 'ctrTitle')) {
+      title = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    }
+    final link = searchable
+        ? _link(raw.properties?.child('hlinkClick'), part) ?? body.link
+        : null;
+    shapes.add(
+      PptxShape(
+        rect: placed.rect,
+        rotation: placed.rotation,
+        flipX: placed.flipX,
+        flipY: placed.flipY,
+        text: value,
+        start: start,
+        end: end,
+        geometry: look.geometry,
+        adjust: look.adjust,
+        outline: look.outline,
+        fillStyle: look.fill,
+        line: look.line,
+        shadow: look.shadow,
+        body: body.text.isEmpty ? null : body.text,
+        imageBytes: look.image,
+        crop: look.crop,
+        link: link?.uri,
+        slideLink: link?.slide,
+      ),
+    );
   }
 
-  /// The theme colors of [masterPart], under both their theme names and
-  /// the names the master maps them to (`bg1`, `tx1`, `bg2`, `tx2`).
-  Map<String, Color> palette(String masterPart) =>
-      _palettes.putIfAbsent(masterPart, () {
-        final colors = <String, Color>{};
-        final xml = _text(parts, masterPart);
-        if (xml == null) {
-          return colors;
-        }
-        final rels = relationshipTargets(_text(parts, _relsPart(masterPart)));
-        final themePart = _related(masterPart, rels, 'theme');
-        final theme = themePart == null ? null : _text(parts, themePart);
-        if (theme != null) {
-          _themeColors(theme, colors);
-        }
-        final aliases = Map.of(_defaultColorMap);
-        for (final event in parseXml(xml)) {
-          if (event is XmlStart && event.name == 'clrMap') {
-            aliases.addAll(event.attributes);
-            break;
-          }
-        }
-        for (final MapEntry(:key, :value) in aliases.entries) {
-          final mapped = colors[value];
-          if (mapped != null && !_themeSlots.contains(key)) {
-            colors[key] = mapped;
-          }
-        }
-        return colors;
-      });
-}
+  _Look _look(_RawShape raw, List<_RawShape> inherited, _Part part) {
+    final shape = raw.shape;
+    final style = raw.node.child('style');
+    final all = [shape, for (final other in inherited) other.shape].nonNulls;
+    XmlNode? geometry;
+    for (final node in all) {
+      geometry ??= node.child('prstGeom') ?? node.child('custGeom');
+    }
+    final name = raw.node.name == 'cxnSp' && geometry == null
+        ? 'line'
+        : geometry?['prst'] ?? 'rect';
+    final connector = raw.node.name == 'cxnSp';
+    // A picture is the shape's own; a picture fill belongs to the shape.
+    final blip =
+        raw.node.child('blipFill') ??
+        all.map((node) => node.child('blipFill')).nonNulls.firstOrNull;
+    final source = blip?.child('blip');
+    final vector = source?.descendants('svgBlip').firstOrNull;
+    final crop = blip?.child('srcRect');
+    double cut(String side) =>
+        (double.tryParse(crop?[side] ?? '') ?? 0) / drawingPercent;
+    final lineNode = all.map((node) => node.child('ln')).nonNulls.firstOrNull;
+    return _Look(
+      geometry: name,
+      adjust: {
+        for (final guide
+            in geometry?.child('avLst')?.all('gd') ?? const <XmlNode>[])
+          if (double.tryParse((guide['fmla'] ?? '').replaceFirst('val ', ''))
+              case final double value)
+            guide['name'] ?? '': value,
+      },
+      outline: geometry?.name == 'custGeom'
+          ? (size) => customShapePath(geometry!, size)
+          : null,
+      fill: connector || isOpenShape(name) || blip != null
+          ? null
+          : pptxShapeFill(all, style?.child('fillRef'), palette),
+      line: pptxLine(lineNode, style?.child('lnRef'), palette),
+      shadow: pptxShadow(
+        all.map((node) => node.child('effectLst')).nonNulls.firstOrNull,
+        palette,
+      ),
+      image: part.image(source?['embed']) ?? part.image(vector?['embed']),
+      crop: Rect.fromLTRB(cut('l'), cut('t'), cut('r'), cut('b')),
+    );
+  }
 
-/// Adds the first color scheme in [theme] to [colors].
-void _themeColors(String theme, Map<String, Color> colors) {
-  final path = <String>[];
-  for (final event in parseXml(theme)) {
-    switch (event) {
-      case XmlStart(:final name, :final attributes, :final closed):
-        final slot = path.isEmpty ? '' : path.last;
-        if (_themeSlots.contains(slot) && path.contains('clrScheme')) {
-          final value = _color(
-            attributes[name == 'sysClr' ? 'lastClr' : 'val'],
-          );
-          if (value != null) {
-            colors.putIfAbsent(slot, () => value);
-          }
+  void _graphic(
+    _RawShape raw,
+    _Part part, {
+    required bool searchable,
+    Rect? bounds,
+  }) {
+    final own = bounds == null
+        ? _Box.read(raw.node.child('xfrm'))
+        : _Box(bounds);
+    final data = raw.node.at(['graphic', 'graphicData']);
+    if (own == null || data == null) {
+      return;
+    }
+    final box = raw.frame.place(own);
+    final table = data.child('tbl');
+    final chartPart = part.target(data.child('chart')?['id']);
+    if (table != null) {
+      _table(table, box.rect, part, searchable: searchable);
+    } else if (chartPart != null) {
+      final chart = ChartData.parse(
+        deck.package.part(chartPart)?.root,
+        palette: palette,
+        resolve: resolve,
+      );
+      if (chart != null) {
+        final start = text.length;
+        if (searchable) {
+          text.writeln(chart.text);
         }
-        if (!closed) {
-          path.add(name);
-        }
-      case XmlEnd(:final name):
-        final open = path.lastIndexOf(name);
-        if (open >= 0) {
-          path.removeRange(open, path.length);
-        }
-      case XmlText():
-        break;
+        shapes.add(
+          PptxShape(
+            rect: box.rect,
+            text: chart.text,
+            start: start,
+            end: searchable ? start + chart.text.length : start,
+            chart: chart,
+          ),
+        );
+      }
+    } else if (data.child('relIds') case final XmlNode ids) {
+      _diagram(ids, box.rect, part, searchable: searchable);
+    } else if (data.descendants('pic').firstOrNull case final XmlNode pic) {
+      // An embedded object comes with a picture of itself.
+      add(_RawShape(pic, raw.frame), part, searchable: searchable);
     }
   }
-}
 
-/// The shapes and styles of one slide, layout or master.
-final class _Tree {
-  final List<_RawShape> shapes = [];
-  Color? background;
-  Uint8List? backgroundImage;
-  bool showMasterShapes = true;
-  String? masterPart;
+  /// Adds the shapes of a SmartArt graphic, which PowerPoint saves as an
+  /// ordinary drawing next to its data.
+  void _diagram(
+    XmlNode ids,
+    Rect rect,
+    _Part part, {
+    required bool searchable,
+  }) {
+    final data = part.target(ids['dm']);
+    final model = data == null ? null : deck.package.part(data)?.root;
+    final drawingId = model?.descendants('dataModelExt').firstOrNull?['relId'];
+    final name = part.target(drawingId);
+    final drawing = name == null ? null : deck.package.part(name);
+    final tree = drawing?.root.child('spTree');
+    if (drawing == null || tree == null) {
+      return;
+    }
+    final found = <_RawShape>[];
+    deck._collect(tree, _Frame(offset: rect.topLeft), found, 0);
+    for (final shape in found) {
+      add(shape, drawing, searchable: searchable);
+    }
+  }
 
-  /// The master's default text styles, keyed by [_category].
-  final Map<String, _TextProps> styles = {};
-
-  /// The placeholder a slide placeholder of [type] and [idx] inherits
-  /// from: the same index first, then the same type, then the same kind.
-  _RawShape? placeholder(String? type, String? idx) {
-    final candidates = shapes.where((shape) => shape.placeholder).toList();
-    if (idx != null) {
-      for (final shape in candidates) {
-        if (shape.phIdx == idx) {
-          return shape;
+  void _table(
+    XmlNode table,
+    Rect rect,
+    _Part part, {
+    required bool searchable,
+  }) {
+    final properties = table.child('tblPr');
+    final look = PptxTableLook(
+      properties?.child('tableStyleId')?.text.trim(),
+      palette,
+      header: pptxOn(properties?['firstRow']) ?? false,
+      banded: pptxOn(properties?['bandRow']) ?? false,
+      firstColumn: pptxOn(properties?['firstCol']) ?? false,
+    );
+    final start = text.length;
+    final rows = <List<PptxCell>>[];
+    final rowNodes = table.all('tr').toList();
+    for (var r = 0; r < rowNodes.length; r++) {
+      final cells = <PptxCell>[];
+      final nodes = rowNodes[r].all('tc').toList();
+      for (var c = 0; c < nodes.length; c++) {
+        final node = nodes[c];
+        final own = node.child('tcPr');
+        final covered =
+            (pptxOn(node['hMerge']) ?? false) ||
+            (pptxOn(node['vMerge']) ?? false);
+        final strong = look.strong(r, c);
+        final from = text.length;
+        final body = _text(
+          node.child('txBody'),
+          part,
+          styles: [
+            if (strong != null) PptxTextStyles.plain(bold: true, color: strong),
+            ?master?.styles['other'],
+            deck.defaults,
+          ],
+          outer: [?own],
+          searchable: searchable,
+        );
+        if (searchable) {
+          text.write(body.value);
+        }
+        cells.add(
+          PptxCell(
+            text: body.text,
+            start: from,
+            end: text.length,
+            fill: own == null || !pptxHasFill(own)
+                ? pptxPlain(look.fill(r, c))
+                : pptxFill(own, palette),
+            borders: [
+              for (final side in ['lnL', 'lnT', 'lnR', 'lnB'])
+                own?.child(side) == null
+                    ? look.border
+                    : pptxLine(own!.child(side), null, palette),
+            ],
+            columnSpan: int.tryParse(node['gridSpan'] ?? '') ?? 1,
+            rowSpan: int.tryParse(node['rowSpan'] ?? '') ?? 1,
+            covered: covered,
+          ),
+        );
+        if (searchable && c + 1 < nodes.length) {
+          text.write('\t');
         }
       }
-    }
-    final wanted = type ?? 'obj';
-    for (final shape in candidates) {
-      if ((shape.phType ?? 'obj') == wanted) {
-        return shape;
+      if (searchable) {
+        text.writeln();
       }
+      rows.add(cells);
     }
-    final kind = _category(type);
-    for (final shape in candidates) {
-      if (_category(shape.phType) == kind) {
-        return shape;
-      }
+    final all = text.toString();
+    shapes.add(
+      PptxShape(
+        rect: rect,
+        text: searchable ? all.substring(start).trimRight() : '',
+        start: start,
+        end: text.length,
+        table: PptxTable(
+          columnWidths: [
+            for (final column
+                in table.child('tblGrid')?.all('gridCol') ?? const <XmlNode>[])
+              pptxPixels(column['w']),
+          ],
+          rowHeights: [for (final row in rowNodes) pptxPixels(row['h'])],
+          rows: rows,
+        ),
+      ),
+    );
+  }
+
+  ({Uri? uri, int? slide})? _link(XmlNode? node, _Part part) {
+    final target = part.targets[node?['id']];
+    if (target == null) {
+      return null;
     }
-    return null;
+    if (target.contains('://') || target.startsWith('mailto:')) {
+      final uri = Uri.tryParse(target);
+      return uri == null || !isOpenableLink(uri)
+          ? null
+          : (uri: uri, slide: null);
+    }
+    final name = resolveZipTarget(part.name, target).toLowerCase();
+    final index = deck.slideParts.indexWhere(
+      (slide) => slide.toLowerCase() == name,
+    );
+    return index < 0 ? null : (uri: null, slide: index);
+  }
+
+  /// Reads the text of [node]. [styles] supply what its paragraphs and runs
+  /// leave out, most specific first, and [outer] the same for the box.
+  ({PptxText text, String value, ({Uri? uri, int? slide})? link}) _text(
+    XmlNode? node,
+    _Part part, {
+    required List<PptxTextStyles> styles,
+    required bool searchable,
+    List<XmlNode> outer = const [],
+    Color? color,
+  }) {
+    final boxes = [?node?.child('bodyPr'), ...outer];
+    final autofit = boxes.firstOrNull?.child('normAutofit');
+    double share(String name, double fallback) =>
+        (double.tryParse(autofit?[name] ?? '') ?? fallback) / drawingPercent;
+    final reader = PptxTextReader(
+      palette,
+      [PptxTextStyles.read(node?.child('lstStyle'), palette), ...styles],
+      color ?? palette['tx1'] ?? pptxDefaultTextColor,
+      fontScale: share('fontScale', drawingPercent),
+      lineCut: share('lnSpcReduction', 0),
+      link: (node) => searchable ? _link(node, part) : null,
+      fonts: deck.fonts(master?.part),
+    );
+    final read = reader.paragraphs(
+      node?.all('p').toList() ?? const [],
+      searchable ? text.length : -1,
+    );
+    return (
+      text: pptxTextBox(boxes, read.paragraphs),
+      value: read.text,
+      link: read.paragraphs
+          .expand((paragraph) => paragraph.runs)
+          .where((run) => run.link != null || run.slideLink != null)
+          .map((run) => (uri: run.link, slide: run.slideLink))
+          .firstOrNull,
+    );
   }
 }
 
-/// Text properties that may each be unset, so that a later source can
-/// supply them.
-final class _TextProps {
-  double? size;
-  bool? bold;
-  Color? color;
-  TextAlign? align;
+final class _Look {
+  const _Look({
+    required this.geometry,
+    required this.adjust,
+    required this.outline,
+    required this.fill,
+    required this.line,
+    required this.shadow,
+    required this.image,
+    required this.crop,
+  });
 
-  void read(Map<String, String> attributes) {
-    final hundredths = double.tryParse(attributes['sz'] ?? '');
-    if (hundredths != null && hundredths > 0) {
-      size = hundredths / _hundredthsPerPixel;
-    }
-    switch (attributes['b']) {
-      case '1' || 'true':
-        bold = true;
-      case '0' || 'false':
-        bold ??= false;
-    }
-  }
+  final String geometry;
+  final Map<String, double> adjust;
+  final Path? Function(Size size)? outline;
+  final PptxFill? fill;
+  final PptxLine? line;
+  final ({Color color, Offset offset, double blur})? shadow;
+  final Uint8List? image;
+  final Rect crop;
+
+  bool get isEmpty => fill == null && line == null && image == null;
 }
-
-/// Font sizes are in hundredths of a point; a point is 4/3 pixels.
-const double _hundredthsPerPixel = 75;
 
 /// The master's text style elements and the placeholders they apply to.
-const Map<String, String> _styleNames = {
+const Map<String, String> _masterStyles = {
   'titleStyle': 'title',
   'bodyStyle': 'body',
   'otherStyle': 'other',
 };
-
-const Set<String> _themeSlots = {
-  'dk1',
-  'lt1',
-  'dk2',
-  'lt2',
-  'accent1',
-  'accent2',
-  'accent3',
-  'accent4',
-  'accent5',
-  'accent6',
-  'hlink',
-  'folHlink',
-};
-
-const Map<String, String> _defaultColorMap = {
-  'bg1': 'lt1',
-  'tx1': 'dk1',
-  'bg2': 'lt2',
-  'tx2': 'dk2',
-};
-
-/// Which master text style a placeholder of [type] uses.
-String _category(String? type) => switch (type) {
-  'title' || 'ctrTitle' => 'title',
-  'dt' || 'ftr' || 'sldNum' || 'hdr' => 'other',
-  _ => 'body',
-};
-
-T? _first<S, T>(Iterable<S> sources, T? Function(S source) read) {
-  for (final source in sources) {
-    final value = read(source);
-    if (value != null) {
-      return value;
-    }
-  }
-  return null;
-}
-
-TextAlign? _align(String? value) => switch (value) {
-  'l' => TextAlign.left,
-  'ctr' => TextAlign.center,
-  'r' => TextAlign.right,
-  'just' || 'dist' => TextAlign.justify,
-  _ => null,
-};
-
-double? _anchor(String? value) => switch (value) {
-  't' => -1,
-  'ctr' => 0,
-  'b' => 1,
-  _ => null,
-};
-
-/// The part a relationship of [part] points at whose target mentions
-/// [kind], such as `slideLayout`, `slideMaster` or `theme`.
-String? _related(String part, Map<String, String> rels, String kind) {
-  for (final target in rels.values) {
-    if (!target.contains('://') && target.contains(kind)) {
-      return resolveZipTarget(part, target);
-    }
-  }
-  return null;
-}
-
-void _break(StringBuffer buffer) {
-  if (buffer.isNotEmpty && !buffer.toString().endsWith('\n')) {
-    buffer.writeln();
-  }
-}
-
-Uri? _external(String? target) {
-  if (target == null || !target.contains('://')) {
-    return null;
-  }
-  final uri = Uri.tryParse(target);
-  if (uri == null || !isOpenableLink(uri)) {
-    return null;
-  }
-  return uri;
-}
-
-int? _slideIndex(String? target, String part, List<String> slides) {
-  if (target == null || target.contains('://')) {
-    return null;
-  }
-  final resolved = resolveZipTarget(part, target).toLowerCase();
-  final index = slides.indexWhere((slide) => slide.toLowerCase() == resolved);
-  return index < 0 ? null : index;
-}
-
-Uint8List? _image(Map<String, Uint8List> parts, String part, String? target) {
-  if (target == null || target.contains('://')) {
-    return null;
-  }
-  return zipPart(parts, resolveZipTarget(part, target));
-}
-
-Size _slideSize(String presentation) {
-  for (final event in parseXml(presentation)) {
-    if (event is XmlStart && event.name == 'sldSz') {
-      final width = _emu(event.attributes['cx']);
-      final height = _emu(event.attributes['cy']);
-      if (width > 0 && height > 0) {
-        return Size(width, height);
-      }
-    }
-  }
-  return pptxDefaultSlideSize;
-}
-
-double _emu(String? value) {
-  final emus = double.tryParse(value ?? '');
-  if (emus == null) {
-    return 0;
-  }
-  return emus / pptxEmusPerPixel;
-}
-
-Color? _color(String? hex) {
-  if (hex == null) {
-    return null;
-  }
-  final value = int.tryParse(hex, radix: 16);
-  if (value == null || hex.length != 6) {
-    return null;
-  }
-  return Color(0xFF000000 | value);
-}
-
-String? _text(Map<String, Uint8List> parts, String name) {
-  final bytes = zipPart(parts, name);
-  if (bytes == null) {
-    return null;
-  }
-  return utf8.decode(bytes, allowMalformed: true);
-}
-
-String _relsPart(String part) {
-  final slash = part.lastIndexOf('/');
-  final directory = slash < 0 ? '' : part.substring(0, slash + 1);
-  final file = slash < 0 ? part : part.substring(slash + 1);
-  return '${directory}_rels/$file.rels';
-}
-
-/// Maps a group's child coordinates to slide pixels:
-/// `slide = offset + scale * child`.
-final class _Group {
-  _Group(this.parent);
-
-  _Group.root() : parent = null, resolved = true;
-
-  final _Group? parent;
-  double scaleX = 1;
-  double scaleY = 1;
-  double offsetX = 0;
-  double offsetY = 0;
-  bool resolved = false;
-  final Map<String, Offset> _xfrm = {};
-
-  void set(String name, double x, double y) => _xfrm[name] = Offset(x, y);
-
-  /// Combines this group's own transform with its parent's.
-  void resolve() {
-    final outer = parent;
-    if (resolved || outer == null) {
-      return;
-    }
-    resolved = true;
-    final off = _xfrm['off'] ?? Offset.zero;
-    final ext = _xfrm['ext'];
-    final childOff = _xfrm['chOff'] ?? off;
-    final childExt = _xfrm['chExt'] ?? ext;
-    final sx = ext == null || childExt == null || childExt.dx == 0
-        ? 1.0
-        : ext.dx / childExt.dx;
-    final sy = ext == null || childExt == null || childExt.dy == 0
-        ? 1.0
-        : ext.dy / childExt.dy;
-    // child -> parent: off + (child - childOff) * s
-    // parent -> slide: outer.offset + outer.scale * parent
-    scaleX = outer.scaleX * sx;
-    scaleY = outer.scaleY * sy;
-    offsetX = outer.offsetX + outer.scaleX * (off.dx - childOff.dx * sx);
-    offsetY = outer.offsetY + outer.scaleY * (off.dy - childOff.dy * sy);
-  }
-}
-
-final class _RawShape {
-  double x = 0;
-  double y = 0;
-  double width = 0;
-  double height = 0;
-  bool placed = false;
-  Color? fill;
-  final StringBuffer text = StringBuffer();
-
-  /// Properties set on the text's own paragraphs and runs.
-  final _TextProps runs = _TextProps();
-
-  /// Properties from the shape's first list level, which slide
-  /// placeholders inherit.
-  final _TextProps list = _TextProps();
-  double? anchor;
-  bool placeholder = false;
-  String? phType;
-  String? phIdx;
-  String? linkTarget;
-  Uint8List? imageBytes;
-
-  void set(String name, double first, double second) {
-    switch (name) {
-      case 'off':
-        x = first;
-        y = second;
-        placed = true;
-      case 'ext':
-        width = first;
-        height = second;
-    }
-  }
-
-  /// Moves the shape from [group] coordinates to slide pixels.
-  void place(_Group group) {
-    group.resolve();
-    x = group.offsetX + group.scaleX * x;
-    y = group.offsetY + group.scaleY * y;
-    width *= group.scaleX;
-    height *= group.scaleY;
-  }
-}
 
 const DocumentException _invalid = DocumentException(
   DocumentErrorCode.invalidFile,
