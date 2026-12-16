@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - website/**
+      - README.md
+      - screenshots/**
       - example/**
       - lib/**
       - test/**
@@ -27,6 +29,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0 # the sitemap uses the date each page last changed
       - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
         with:
           channel: stable

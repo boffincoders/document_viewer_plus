@@ -1,0 +1,51 @@
+---
+title: Flutter Document Viewer Packages Compared
+description: Compare Flutter packages that show PDF, Word, Excel and PowerPoint files by format, platform and license, and see when to choose another one.
+path: compare/
+heading: Flutter document viewer packages compared
+section: documentation
+schema: article
+about: Flutter document viewer packages
+---
+<article>
+  <p>Which Flutter package should show your documents? It depends on the formats and platforms you need. This table
+  uses what each package states on pub.dev, checked on 16 December 2026. We make
+  <code>document_viewer_plus</code>, so check the linked pages too.</p>
+  <table>
+    <thead><tr><th>Package</th><th>Formats</th><th>Platforms</th><th>License</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://pub.dev/packages/document_viewer_plus" rel="noopener">document_viewer_plus</a> 0.7.0</td><td>PDF, DOCX, DOC (text), XLSX, PPTX, CSV, TXT, Markdown</td><td>Android, iOS, macOS, web</td><td>MIT</td></tr>
+      <tr><td><a href="https://pub.dev/packages/universal_document_viewer" rel="noopener">universal_document_viewer</a> 0.5.0</td><td>PDF, DOCX, XLSX, PPTX, CSV, TXT, Markdown</td><td>Android, iOS, macOS, Windows, Linux</td><td>MIT</td></tr>
+      <tr><td><a href="https://pub.dev/packages/pdfrx" rel="noopener">pdfrx</a> 3.7.0</td><td>PDF</td><td>Android, iOS, macOS, Windows, Linux, web</td><td>MIT</td></tr>
+      <tr><td><a href="https://pub.dev/packages/syncfusion_flutter_pdfviewer" rel="noopener">syncfusion_flutter_pdfviewer</a> 35.2.17</td><td>PDF</td><td>Android, iOS, macOS, Windows, web</td><td>Commercial or community license</td></tr>
+      <tr><td><a href="https://pub.dev/packages/docx_viewer" rel="noopener">docx_viewer</a> 1.0.1</td><td>DOCX, as text (its description also lists DOC)</td><td>Android, iOS, macOS, Windows, Linux, web</td><td>MIT</td></tr>
+      <tr><td><a href="https://pub.dev/packages/microsoft_viewer" rel="noopener">microsoft_viewer</a> 0.0.8</td><td>DOCX, XLSX, PPTX</td><td>Android, iOS, macOS, Windows, Linux, web</td><td>MIT</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Choose document_viewer_plus when</h2>
+  <ul>
+    <li>One app has to open PDF, Word, Excel and PowerPoint files, and it also runs on the web.</li>
+    <li>You want a finished toolbar with search, zoom, outline, share and print, and can still turn parts off.</li>
+    <li>You need search, text, summaries or thumbnails without showing the document.</li>
+    <li>Files must stay on the device and you want an MIT license.</li>
+  </ul>
+
+  <h2>Choose another package when</h2>
+  <ul>
+    <li><strong>You need Windows or Linux:</strong> <code>universal_document_viewer</code> opens several formats
+    there, and <code>pdfrx</code> opens PDF. This package does not support them yet.</li>
+    <li><strong>You only show PDF and want full control:</strong> use <code>pdfrx</code>. This package is built on
+    it for PDF.</li>
+    <li><strong>You need PDF form filling or annotations:</strong> look at
+    <code>syncfusion_flutter_pdfviewer</code> and its license terms. This package has neither.</li>
+    <li><strong>You must not use a WebView for Word files:</strong> <code>universal_document_viewer</code> reads
+    DOCX in Dart. This package uses a local WebView for DOCX.</li>
+    <li><strong>You need to edit documents:</strong> this package only shows them.</li>
+  </ul>
+
+  <h2>Try it with your own file</h2>
+  <p>The <a href="{{ROOT}}demo/">live demo</a> opens a file from your computer in the browser, without uploading
+  it. Something out of date here? <a href="https://github.com/boffincoders/document_viewer_plus/issues" rel="noopener">Tell
+  us on GitHub</a>.</p>
+</article>

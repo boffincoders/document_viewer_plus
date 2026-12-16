@@ -1,0 +1,61 @@
+---
+title: Flutter Document Viewer FAQ — PDF, Word, Excel, PowerPoint
+description: Short answers about showing PDF, Word, Excel and PowerPoint files in Flutter, covering offline use, the web, passwords, scanned PDFs, size limits and license.
+path: faq/
+heading: Frequently asked questions
+section: documentation
+schema: faq
+---
+<article>
+  <h2>How do I show a PDF, Word, Excel or PowerPoint file in Flutter?</h2>
+  <p>Add the package with <code>flutter pub add document_viewer_plus</code> and use
+  <code>DocumentViewer.file(path: path)</code>. The same widget opens PDF, DOCX, DOC, XLSX, PPTX, CSV, TXT and
+  Markdown. It also takes bytes or a URL.</p>
+
+  <h2>Does it work offline?</h2>
+  <p>Yes. Files on the device and bytes in memory open without a network, and nothing is uploaded. Only a URL needs
+  a connection. The first build of your app needs the internet, because the PDF engine is downloaded then.</p>
+
+  <h2>Which platforms are supported?</h2>
+  <p>Android, iOS 15 or later, macOS 12 or later and the web, in JavaScript and WebAssembly builds. Windows and
+  Linux are not supported yet.</p>
+
+  <h2>Can I open a file from a URL that needs a login?</h2>
+  <p>Yes. Pass the headers with <code>DocumentViewer.network(uri: uri, headers: headers)</code>. Headers are not
+  logged. On the web, the server must also allow your site's origin (CORS).</p>
+
+  <h2>Can it open password-protected files?</h2>
+  <p>PDF files, yes: pass <code>password</code>, or call <code>controller.reload(password: password)</code> after
+  asking the user. Password-protected Word, Excel and PowerPoint files are not opened. They fail with
+  <code>DocumentErrorCode.passwordRequired</code>.</p>
+
+  <h2>Does it use Google Docs or Microsoft Office Online?</h2>
+  <p>No. Every format is drawn on the device. No document is sent to an online viewer.</p>
+
+  <h2>Will a Word file look exactly as it does in Word?</h2>
+  <p>Not always. DOCX keeps styles, tables, pictures, headers and footers, but line and page breaks can differ, and
+  charts, comments and tracked changes are not shown. DOC shows the text only.</p>
+
+  <h2>Can I search a scanned PDF?</h2>
+  <p>Only with a text recognizer of your own. Give it to the package as <code>DocumentRendererConfig.ocr</code>, and
+  search, text and summaries use the result. No OCR engine is included.</p>
+
+  <h2>Does the summary use an AI model or a server?</h2>
+  <p>No. It picks the most representative sentences of the document on the device. It does not rewrite text, needs no
+  model and sends nothing.</p>
+
+  <h2>Can users fill in forms, annotate or edit?</h2>
+  <p>No, it is a viewer. Your app can draw its own widgets over the pages, such as notes or a stamp, but they are not
+  saved into the file.</p>
+
+  <h2>Is there a file size limit?</h2>
+  <p>100 MiB by default. Change it with <code>DocumentRendererConfig.maxDocumentBytes</code>. Larger files fail with
+  <code>DocumentErrorCode.tooLarge</code>.</p>
+
+  <h2>How do I save a document's place and reopen it there?</h2>
+  <p>Store <code>position.toJson()</code> from <code>onPositionChanged</code> and pass it back as
+  <code>initialPosition</code>. It works for every format.</p>
+
+  <h2>Is it free for commercial apps?</h2>
+  <p>Yes. The license is MIT, and there is no license key.</p>
+</article>

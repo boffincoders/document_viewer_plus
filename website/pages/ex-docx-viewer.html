@@ -1,0 +1,54 @@
+---
+title: Flutter DOCX Viewer — Show Word Documents Offline
+description: Show Word DOCX and DOC files in Flutter on Android, iOS, macOS and the web. Search, copy text, jump between headings and make thumbnails, offline.
+path: examples/flutter-docx-viewer/
+heading: Flutter DOCX and Word viewer
+section: examples
+schema: article
+about: Flutter DOCX viewer
+---
+<article>
+  <div class="media-row">
+    <figure><img src="{{ROOT}}assets/media/docx-viewer.png" alt="Word DOCX document shown in a Flutter app with a toolbar" width="375" height="815"><figcaption>A DOCX file</figcaption></figure>
+    <figure><img src="{{ROOT}}assets/media/doc-viewer.png" alt="Word 97-2003 DOC file shown as text pages in a Flutter app" width="375" height="815" loading="lazy"><figcaption>A DOC file, as text pages</figcaption></figure>
+  </div>
+  <p>To show a Word document in Flutter, pass its path to <code>DocumentViewer</code> from the
+  <code>document_viewer_plus</code> package. The file is read on the device: no Word app, no upload and no online
+  converter.</p>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: '/documents/contract.docx',
+  toolbar: const DocumentToolbarOptions(title: 'contract.docx'),
+)</code></pre>
+  <p>Bytes and URLs work too. The format is detected from the content:</p>
+<pre><code class="language-dart">DocumentViewer.bytes(bytes: docxBytes);
+
+DocumentViewer.network(uri: Uri.parse('https://example.com/contract.docx'));</code></pre>
+
+  <h2>DOCX or DOC?</h2>
+  <table>
+    <thead><tr><th></th><th>DOCX</th><th>DOC (Word 97-2003)</th></tr></thead>
+    <tbody>
+      <tr><td>What you see</td><td>Pages with styles, tables, pictures, headers and footers</td><td>The text of the document on reading pages</td></tr>
+      <tr><td>Search, copy, summary</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>Outline</td><td>Headings</td><td>No</td></tr>
+      <tr><td>Paper size</td><td>The document's own</td><td>A4, Letter or your own</td></tr>
+      <tr><td>Thumbnails</td><td>Yes</td><td>Yes</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Read the text of a Word file</h2>
+<pre><code class="language-dart">final text = await DocumentRenderer.extractText(DocumentSource.file(path));
+print(text.fullText);</code></pre>
+
+  <h2>Jump to a heading</h2>
+<pre><code class="language-dart">// The toolbar's outline button does the same.
+await controller.goToOutline(controller.outline.first);</code></pre>
+
+  <h2>How it works, and its limits</h2>
+  <p>DOCX is drawn by the docx-preview library, which ships inside the package, in a WebView on Android, iOS and
+  macOS and in an iframe on the web. That page has no network access. The layout can differ from Microsoft Word.
+  Charts, comments and tracked changes are not shown, and password-protected Word files are not opened.</p>
+  <p>Try <em>colorful.docx</em> in the <a href="{{ROOT}}demo/">live demo</a>, or read about
+  <a href="{{ROOT}}examples/flutter-excel-viewer/">Excel</a> and
+  <a href="{{ROOT}}examples/flutter-powerpoint-viewer/">PowerPoint</a>.</p>
+</article>
