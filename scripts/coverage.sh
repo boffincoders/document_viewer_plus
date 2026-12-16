@@ -6,7 +6,7 @@ MIN_COVERAGE="${MIN_COVERAGE:-90}"
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   echo "Usage: MIN_COVERAGE=90 ./scripts/coverage.sh"
-  echo "Writes coverage/lcov.info and fails below MIN_COVERAGE percent (default 90)."
+  echo "Writes coverage/lcov.info and coverage/badge.json, and fails below MIN_COVERAGE percent (default 90)."
   exit 0
 fi
 
@@ -22,6 +22,10 @@ summary="$(awk -F'[:,]' '
 ' coverage/lcov.info)"
 read -r hit total percent <<<"$summary"
 info "Covered $hit of $total lines ($percent%)"
+# The README's coverage badge reads this from the website (shields.io endpoint).
+color="$(awk -v p="$percent" 'BEGIN { print (p + 0 >= 90 ? "brightgreen" : p + 0 >= 75 ? "yellow" : "red") }')"
+printf '{"schemaVersion":1,"label":"coverage","message":"%s%%","color":"%s"}\n' \
+  "$percent" "$color" > coverage/badge.json
 awk -v p="$percent" -v m="$MIN_COVERAGE" 'BEGIN { exit !(p + 0 >= m + 0) }' \
   || fail "Coverage $percent% is below the required $MIN_COVERAGE%"
 ok "Coverage $percent% meets the $MIN_COVERAGE% minimum"
