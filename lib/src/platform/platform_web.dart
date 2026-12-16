@@ -93,6 +93,9 @@ bool isFileSystemError(Object error) => false;
 ThumbnailStore defaultThumbnailStore(int maxBytes) =>
     NoThumbnailStore(maxBytes: maxBytes);
 
+/// Whether [createDocxSurface] works on this platform.
+bool get hasDocxSurface => true;
+
 /// A page that runs the DOCX viewer; [visible] says whether it will be shown.
 DocxSurface createDocxSurface({
   required Color background,

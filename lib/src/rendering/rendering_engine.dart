@@ -29,26 +29,32 @@ import 'xlsx/xlsx_adapter.dart';
 /// Internal. The public entry points are `DocumentRenderer`,
 /// `DocumentViewer` and `DocumentThumbnail`.
 class RenderingEngine {
-  /// Creates an engine with [adapters] and [config].
+  /// Creates an engine with [config] and [adapters], by default one for each
+  /// format this platform can show.
   RenderingEngine({
-    List<RendererAdapter> adapters = const [
-      PdfRendererAdapter(),
-      DocxRendererAdapter(),
-      PptxRendererAdapter(),
-      XlsxRendererAdapter(),
-      DocRendererAdapter(),
-      CsvRendererAdapter(),
-      TextRendererAdapter(),
-      MarkdownRendererAdapter(),
-    ],
+    List<RendererAdapter>? adapters,
     DocumentRendererConfig config = const DocumentRendererConfig(),
     ThumbnailStore? diskCache,
   }) : _config = config,
        loader = SourceLoader(config),
        memoryCache = MemoryLruCache(config.memoryCacheBytes),
        diskCache = diskCache ?? defaultThumbnailStore(config.diskCacheBytes),
-       _adapters = {for (final adapter in adapters) adapter.format: adapter},
+       _adapters = {
+         for (final adapter in adapters ?? _defaultAdapters)
+           adapter.format: adapter,
+       },
        _slots = _Semaphore(config.maxConcurrentRenders);
+
+  static List<RendererAdapter> get _defaultAdapters => [
+    const PdfRendererAdapter(),
+    if (hasDocxSurface) const DocxRendererAdapter(),
+    const PptxRendererAdapter(),
+    const XlsxRendererAdapter(),
+    const DocRendererAdapter(),
+    const CsvRendererAdapter(),
+    const TextRendererAdapter(),
+    const MarkdownRendererAdapter(),
+  ];
 
   static RenderingEngine? _instance;
 
@@ -107,7 +113,7 @@ class RenderingEngine {
         loaded.format == DocumentFormat.unknown
             ? 'The document format is not recognised.'
             : 'The ${loaded.format.name.toUpperCase()} format is not '
-                  'supported in this version.',
+                  'supported on this platform.',
       );
     }
     final OpenedDocument opened;

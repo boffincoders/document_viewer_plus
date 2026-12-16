@@ -117,6 +117,9 @@ Future<Uint8List> readFileBytes(String path) async {
   }
 }
 
+/// Whether [createDocxSurface] works on this platform.
+bool get hasDocxSurface => hasWebView;
+
 /// A page that runs the DOCX viewer; [visible] says whether it will be shown.
 DocxSurface createDocxSurface({
   required Color background,

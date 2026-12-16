@@ -4,6 +4,7 @@ import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/platform/platform_io.dart';
 import 'package:document_viewer_plus/src/rendering/docx/docx_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/pdf/pdf_adapter.dart';
+import 'package:document_viewer_plus/src/rendering/rendering_engine.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,15 @@ void main() {
             .having((error) => error.message, 'message', contains('DOCX')),
       ),
     );
+  });
+
+  test('DOCX counts as supported only where there is a WebView', () {
+    expect(hasDocxSurface, isFalse);
+    expect(RenderingEngine().supportedFormats, {
+      for (final format in DocumentFormat.values)
+        if (format != DocumentFormat.docx && format != DocumentFormat.unknown)
+          format,
+    });
   });
 
   test('a saved copy never replaces a file', () async {

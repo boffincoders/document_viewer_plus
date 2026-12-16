@@ -10,6 +10,10 @@ import 'docx_surface.dart';
 /// The name of the JavaScript channel the viewer page posts to.
 const String _channelName = 'DvpChannel';
 
+/// Whether the app has a WebView. `webview_flutter` registers one on Android,
+/// iOS and macOS, and has none for Windows and Linux.
+bool get hasWebView => WebViewPlatform.instance != null;
+
 /// A [DocxSurface] backed by a platform WebView (Android, iOS and macOS).
 ///
 /// It works without being shown, so thumbnails need no visible widget.
@@ -22,9 +26,9 @@ class WebViewDocxSurface implements DocxSurface {
   /// page paints [background] itself once it has loaded.
   ///
   /// Throws [DocumentErrorCode.unsupportedFormat] where the app has no
-  /// WebView: `webview_flutter` has none for Windows and Linux.
+  /// WebView; see [hasWebView].
   WebViewDocxSurface({required Color background, bool visible = true}) {
-    if (WebViewPlatform.instance == null) {
+    if (!hasWebView) {
       throw const DocumentException(
         DocumentErrorCode.unsupportedFormat,
         'DOCX files need a WebView, which this platform does not have.',

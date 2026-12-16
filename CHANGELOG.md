@@ -3,6 +3,15 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- PowerPoint, Excel, Word 97-2003, CSV, text and Markdown files are read in a
+  background isolate on Android, iOS and macOS, so a large file does not
+  freeze the app while it opens. Browsers have no isolates and still read them
+  on the page. In a widget test, opening such a file now needs
+  `tester.runAsync`.
+- The README has a banner and more badges.
+
 ## 0.7.0
 
 - New formats: CSV and TSV, plain text, and Markdown, with search, summaries,
