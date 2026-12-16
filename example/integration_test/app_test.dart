@@ -2,10 +2,18 @@ import 'dart:async';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus_example/main.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Whether this platform can show DOCX files. They need a WebView, which
+/// `webview_flutter` does not have on Windows and Linux.
+final bool showsDocx =
+    kIsWeb ||
+    (defaultTargetPlatform != TargetPlatform.windows &&
+        defaultTargetPlatform != TargetPlatform.linux);
 
 /// Pumps frames until [finder] matches, using real time (works on devices).
 Future<void> pumpUntil(
@@ -327,7 +335,26 @@ void main() {
       expect(text.pages.first, contains('Quarterly Field Report'));
       expect(text.pages.last, contains('Second page'));
     }
-  });
+  }, skip: !showsDocx);
+
+  testWidgets('DOCX says so where it cannot be shown', (tester) async {
+    final items = await loadGallery();
+    await expectLater(
+      DocumentRenderer.inspect(
+        items.firstWhere((item) => item.title == 'sample.docx').source,
+      ),
+      throwsA(
+        isA<DocumentException>().having(
+          (error) => error.code,
+          'code',
+          DocumentErrorCode.unsupportedFormat,
+        ),
+      ),
+    );
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await openTile(tester, 'sample.docx');
+    await pumpUntil(tester, find.text('This file type is not supported.'));
+  }, skip: showsDocx);
 
   testWidgets('DOCX viewer pages, search and overlays', (tester) async {
     await tester.pumpWidget(const DocumentViewerPlusExample());
@@ -387,7 +414,7 @@ void main() {
       find.text('1 / 2'),
       timeout: const Duration(seconds: 60),
     );
-  });
+  }, skip: !showsDocx);
 
   testWidgets('PPTX, XLSX and DOC render pages and text', (tester) async {
     final items = await loadGallery();
@@ -607,13 +634,13 @@ void main() {
     final titles = [for (final entry in controller.outline) entry.title];
     expect(titles, ['Harbor guide', 'Wide chart of tides', 'After the trip']);
     expect(controller.outline.first.children.single.title, 'Before you sail');
-  });
+  }, skip: !showsDocx);
 
   testWidgets('a document opens again where it was left', (tester) async {
     final items = await loadGallery();
     for (final name in [
       'article.pdf',
-      'features.docx',
+      if (showsDocx) 'features.docx',
       'features.pptx',
       'sample.txt',
     ]) {
