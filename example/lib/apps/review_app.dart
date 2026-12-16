@@ -80,6 +80,14 @@ class _ReviewPageState extends State<ReviewPage> {
     super.dispose();
   }
 
+  /// A place in the part of the page the reader sees, [across] its width.
+  Offset _inView(double across) {
+    // Marks start a little below the top of the view.
+    const below = 0.12;
+    final top = _controller.position?.pageOffset ?? 0;
+    return Offset(across, (top + below).clamp(0, 1));
+  }
+
   Future<void> _addNote() async {
     final text = await showDialog<String>(
       context: context,
@@ -90,7 +98,7 @@ class _ReviewPageState extends State<ReviewPage> {
         () => _marks.add(
           _Mark(
             page: _controller.pageIndex,
-            at: const Offset(0.5, 0.4),
+            at: _inView(0.5),
             text: text.trim(),
             color: _colors['Red']!,
             size: 0.08,
@@ -106,7 +114,7 @@ class _ReviewPageState extends State<ReviewPage> {
     () => _marks.add(
       _Mark(
         page: _controller.pageIndex,
-        at: const Offset(0.7, 0.2),
+        at: _inView(0.75),
         text: _stampTexts.first,
         color: _colors['Green']!,
         size: 0.05,
