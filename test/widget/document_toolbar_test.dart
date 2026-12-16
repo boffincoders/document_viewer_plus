@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/rendering/rendering_engine.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' as classic;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -556,6 +558,39 @@ void main() {
     expect(find.text('The document could not be shared.'), findsOneWidget);
     expect(button(DocumentToolbar.shareButtonKey).onPressed, isNotNull);
     expect(button(DocumentToolbar.printButtonKey).onPressed, isNotNull);
+  });
+
+  testWidgets('Linux saves a copy, as it has no share sheet', (tester) async {
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final folder = Directory.systemTemp.createTempSync('dvp_downloads_');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async => folder.path,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      await pump(tester, const DocumentToolbarOptions(title: 'Report.pdf'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Share'), findsNothing);
+      await tester.tap(find.byTooltip('Save a copy'));
+      for (var i = 0; i < 50 && find.byType(SnackBar).evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(find.textContaining('Saved to dvp_downloads_'), findsOneWidget);
+      expect(folder.listSync(), hasLength(1));
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets(

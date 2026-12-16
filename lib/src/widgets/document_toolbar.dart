@@ -11,6 +11,7 @@ import '../models/document_exception.dart';
 import '../models/document_outline.dart';
 import '../models/document_page_size.dart';
 import '../platform/platform.dart';
+import '../rendering/pdf/pdf_adapter.dart' show whilePdfiumIsIdle;
 import '../summary/document_summarizer.dart';
 import 'default_states.dart';
 
@@ -424,6 +425,9 @@ Widget _materialScope(BuildContext context, Widget child) {
 /// Shown when sharing fails. The failure itself is not logged.
 const String _shareFailed = 'The document could not be shared.';
 
+/// Shown when saving a copy fails, where there is no share sheet.
+const String _saveFailed = 'The copy could not be saved.';
+
 /// Shown when printing fails. The failure itself is not logged.
 const String _printFailed = 'The document could not be printed.';
 
@@ -455,6 +459,11 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
   bool get _hasOutline => _controller.isReady && _controller.outline.isNotEmpty;
 
   bool get _canPrint => _canShare && documentCanPrint(_controller.info?.format);
+
+  String get _shareLabel => sharingSavesCopy ? 'Save a copy' : 'Share';
+
+  IconData get _shareIcon =>
+      sharingSavesCopy ? Icons.download_outlined : Icons.ios_share;
 
   bool get _canShare => _controller.isReady && !_sending;
 
@@ -569,17 +578,28 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       final format = _controller.info?.format;
       final name = documentShareName(controllerSource(_controller), format);
       if (printDocument) {
-        await Printing.layoutPdf(name: name, onLayout: (_) async => bytes);
+        await whilePdfiumIsIdle(
+          () => Printing.layoutPdf(name: name, onLayout: (_) async => bytes),
+        );
       } else {
-        await shareDocumentBytes(
+        final copy = await shareDocumentBytes(
           bytes: bytes,
           name: name,
           mimeType: documentMimeType(format),
           origin: _shareOrigin(),
         );
+        if (copy != null) {
+          _showMessage('Saved to $copy');
+        }
       }
     } on Object {
-      _showMessage(printDocument ? _printFailed : _shareFailed);
+      _showMessage(
+        printDocument
+            ? _printFailed
+            : sharingSavesCopy
+            ? _saveFailed
+            : _shareFailed,
+      );
     } finally {
       if (mounted) {
         setState(() => _sending = false);
@@ -716,14 +736,14 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
         rank: 8,
         button: IconButton(
           key: DocumentToolbar.shareButtonKey,
-          tooltip: 'Share',
-          icon: const Icon(Icons.ios_share),
+          tooltip: _shareLabel,
+          icon: Icon(_shareIcon),
           onPressed: _canShare ? () => unawaited(_shareDocument()) : null,
         ),
         entries: [
           _moreItem(
-            Icons.ios_share,
-            'Share',
+            _shareIcon,
+            _shareLabel,
             _canShare ? () => unawaited(_shareDocument()) : null,
           ),
         ],

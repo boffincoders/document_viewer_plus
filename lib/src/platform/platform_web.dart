@@ -99,22 +99,26 @@ DocxSurface createDocxSurface({
   required bool visible,
 }) => IframeDocxSurface(background: background, visible: visible);
 
-/// Shares [bytes] as a file named [name] of type [mimeType].
+/// Whether [shareDocumentBytes] only saves a copy; browsers can share.
+bool get sharingSavesCopy => false;
+
+/// Shares [bytes] as a file named [name] of type [mimeType]. Returns null: it
+/// reports no saved copy.
 ///
 /// A browser that can share a file opens its share sheet. Any other outcome,
 /// including a browser without that sheet, downloads the file. Dismissing the
 /// sheet completes normally. [origin] anchors the sheet on iPad; the browser
 /// sheet has no anchor, so this parameter is unused. Contents are not logged.
-Future<void> shareDocumentBytes({
+Future<String?> shareDocumentBytes({
   required Uint8List bytes,
   required String name,
   required String mimeType,
   Rect? origin,
 }) async {
-  if (await _browserShare(bytes, name, mimeType)) {
-    return;
+  if (!await _browserShare(bytes, name, mimeType)) {
+    _downloadSharedFile(bytes, name);
   }
-  _downloadSharedFile(bytes, name);
+  return null;
 }
 
 /// True when the share sheet accepted the file or the user dismissed it.

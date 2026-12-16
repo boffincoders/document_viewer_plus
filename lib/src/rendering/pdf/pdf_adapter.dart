@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:pdfrx/pdfrx.dart';
 
@@ -745,3 +747,13 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
     );
   }
 }
+
+/// Runs [action], which may use PDFium itself, while pdfrx does not.
+///
+/// On Windows `printing` draws the pages with the same PDFium library, on
+/// another thread. PDFium must not run on two threads at once. Elsewhere
+/// printing does not use PDFium and nothing waits.
+Future<T> whilePdfiumIsIdle<T>(Future<T> Function() action) =>
+    defaultTargetPlatform == TargetPlatform.windows && !kIsWeb
+    ? PdfrxEntryFunctions.instance.suspendPdfiumWorkerDuringAction(action)
+    : action();
