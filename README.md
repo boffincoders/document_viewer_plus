@@ -1,8 +1,20 @@
 # Document Viewer Plus — Flutter document viewer for PDF, DOCX, XLSX and PPTX
 
-[![pub package](https://img.shields.io/pub/v/document_viewer_plus.svg)](https://pub.dev/packages/document_viewer_plus)
-[![CI](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml/badge.svg)](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/banner.png" alt="Document Viewer Plus: PDF, Word, Excel and PowerPoint in one Flutter widget, by Boffin Coders" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/pub/v/document_viewer_plus?color=2563eb" alt="pub version"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus/score"><img src="https://img.shields.io/pub/points/document_viewer_plus?color=d4a012" alt="pub points"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus/score"><img src="https://img.shields.io/pub/dm/document_viewer_plus?color=10b981" alt="monthly downloads"></a>
+  <a href="https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml"><img src="https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/boffincoders/document_viewer_plus/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-059669" alt="license: MIT"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/badge/platforms-android%20%7C%20ios%20%7C%20macos%20%7C%20web-0284c7" alt="platforms: Android, iOS, macOS and web"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/badge/formats-pdf%20%7C%20docx%20%7C%20doc%20%7C%20pptx%20%7C%20xlsx%20%7C%20csv%20%7C%20txt%20%7C%20md-7c3aed" alt="formats: PDF, DOCX, DOC, PPTX, XLSX, CSV, TXT and Markdown"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus/score"><img src="https://img.shields.io/badge/wasm-ready-654ff0" alt="WebAssembly ready"></a>
+  <a href="https://boffincoders.com"><img src="https://img.shields.io/badge/made%20by-Boffin%20Coders-d4a012" alt="made by Boffin Coders"></a>
+</p>
 
 A document and office file viewer in one widget: PDF (password-protected
 files too), Word (DOC and DOCX), PowerPoint (PPTX), Excel (XLSX), CSV, plain
