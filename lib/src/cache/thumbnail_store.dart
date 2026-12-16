@@ -2,9 +2,8 @@ import 'dart:typed_data';
 
 /// Persistent storage for rendered thumbnails, keyed by request.
 ///
-/// On Android, iOS and macOS this is a file cache in the app's cache
-/// directory; on the web there is no persistent store and only the memory
-/// cache is used.
+/// This is a file cache in the app's cache directory, except on the web,
+/// where there is no persistent store and only the memory cache is used.
 abstract interface class ThumbnailStore {
   /// The size limit in bytes.
   abstract int maxBytes;

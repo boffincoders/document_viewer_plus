@@ -12,8 +12,10 @@ documentation: https://boffincoders.github.io/document_viewer_plus/documentation
 platforms:
   android:
   ios:
+  linux:
   macos:
   web:
+  windows:
 
 screenshots:
   - description: Opening colorful PDF, PowerPoint, Excel and Word DOCX files in the document viewer.

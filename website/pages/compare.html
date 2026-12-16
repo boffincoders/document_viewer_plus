@@ -14,7 +14,7 @@ about: Flutter document viewer packages
   <table>
     <thead><tr><th>Package</th><th>Formats</th><th>Platforms</th><th>License</th></tr></thead>
     <tbody>
-      <tr><td><a href="https://pub.dev/packages/document_viewer_plus" rel="noopener">document_viewer_plus</a> 0.7.0</td><td>PDF, DOCX, DOC (text), XLSX, PPTX, CSV, TXT, Markdown</td><td>Android, iOS, macOS, web</td><td>MIT</td></tr>
+      <tr><td><a href="https://pub.dev/packages/document_viewer_plus" rel="noopener">document_viewer_plus</a> 0.8.0</td><td>PDF, DOCX, DOC (text), XLSX, PPTX, CSV, TXT, Markdown</td><td>Android, iOS, macOS, web; Windows and Linux without DOCX</td><td>MIT</td></tr>
       <tr><td><a href="https://pub.dev/packages/universal_document_viewer" rel="noopener">universal_document_viewer</a> 0.5.0</td><td>PDF, DOCX, XLSX, PPTX, CSV, TXT, Markdown</td><td>Android, iOS, macOS, Windows, Linux</td><td>MIT</td></tr>
       <tr><td><a href="https://pub.dev/packages/pdfrx" rel="noopener">pdfrx</a> 3.7.0</td><td>PDF</td><td>Android, iOS, macOS, Windows, Linux, web</td><td>MIT</td></tr>
       <tr><td><a href="https://pub.dev/packages/syncfusion_flutter_pdfviewer" rel="noopener">syncfusion_flutter_pdfviewer</a> 35.2.17</td><td>PDF</td><td>Android, iOS, macOS, Windows, web</td><td>Commercial or community license</td></tr>
@@ -25,7 +25,7 @@ about: Flutter document viewer packages
 
   <h2>Choose document_viewer_plus when</h2>
   <ul>
-    <li>One app has to open PDF, Word, Excel and PowerPoint files, and it also runs on the web.</li>
+    <li>One app has to open PDF, Word, Excel and PowerPoint files, on phones, desktops and the web.</li>
     <li>You want a finished toolbar with search, zoom, outline, share and print, and can still turn parts off.</li>
     <li>You need search, text, summaries or thumbnails without showing the document.</li>
     <li>Files must stay on the device and you want an MIT license.</li>
@@ -33,8 +33,8 @@ about: Flutter document viewer packages
 
   <h2>Choose another package when</h2>
   <ul>
-    <li><strong>You need Windows or Linux:</strong> <code>universal_document_viewer</code> opens several formats
-    there, and <code>pdfrx</code> opens PDF. This package does not support them yet.</li>
+    <li><strong>You need DOCX on Windows or Linux:</strong> <code>universal_document_viewer</code> lists both
+    platforms. This package opens every other format there, but not DOCX.</li>
     <li><strong>You only show PDF and want full control:</strong> use <code>pdfrx</code>. This package is built on
     it for PDF.</li>
     <li><strong>You need PDF form filling or annotations:</strong> look at

@@ -108,7 +108,7 @@ def llms_index(pages: list[dict[str, str]], site_url: str, version: str) -> str:
 
 Flutter package by Boffin Coders. Version {version}, MIT license. Install it
 with `flutter pub add document_viewer_plus`. Runs on Android, iOS 15+, macOS
-12+ and the web; Windows and Linux are not supported yet. Documents are read
+12+, Windows, Linux and the web; DOCX does not open on Windows and Linux. Documents are read
 on the device and never uploaded. It shows documents and does not edit them.
 
 ```dart

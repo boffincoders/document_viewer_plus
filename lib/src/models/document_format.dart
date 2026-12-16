@@ -12,6 +12,7 @@ enum DocumentFormat {
   ///
   /// Rendered in a local page without network access (WebView on Android,
   /// iOS and macOS, iframe on the web); layout fidelity depends on the document.
+  /// Not supported on Windows and Linux.
   docx,
 
   /// Office Open XML presentation (`.pptx`).

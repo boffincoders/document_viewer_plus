@@ -46,7 +46,7 @@ await controller.goToOutline(controller.outline.first);</code></pre>
 
   <h2>How it works, and its limits</h2>
   <p>DOCX is drawn by the docx-preview library, which ships inside the package, in a WebView on Android, iOS and
-  macOS and in an iframe on the web. That page has no network access. The layout can differ from Microsoft Word.
+  macOS and in an iframe on the web. Windows and Linux do not show DOCX. That page has no network access. The layout can differ from Microsoft Word.
   Charts, comments and tracked changes are not shown, and password-protected Word files are not opened.</p>
   <p>Try <em>colorful.docx</em> in the <a href="{{ROOT}}demo/">live demo</a>, or read about
   <a href="{{ROOT}}examples/flutter-excel-viewer/">Excel</a> and
