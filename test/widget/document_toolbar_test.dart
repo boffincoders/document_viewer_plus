@@ -8,6 +8,7 @@ import 'package:flutter/material.dart' as classic;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 import '../helpers.dart';
 
@@ -561,19 +562,12 @@ void main() {
   });
 
   testWidgets('Linux saves a copy, as it has no share sheet', (tester) async {
-    const channel = MethodChannel('plugins.flutter.io/path_provider');
     final folder = Directory.systemTemp.createTempSync('dvp_downloads_');
     addTearDown(() => folder.deleteSync(recursive: true));
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      channel,
-      (call) async => folder.path,
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        null,
-      ),
-    );
+    // Not a fake method channel: a Linux host uses a plugin without one.
+    final paths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _FakePaths(folder.path);
+    addTearDown(() => PathProviderPlatform.instance = paths);
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     try {
       await pump(tester, const DocumentToolbarOptions(title: 'Report.pdf'));
@@ -686,4 +680,13 @@ void unawaitedPush(GlobalKey<NavigatorState> key, List<int> pdf) {
         ),
       )
       .ignore();
+}
+
+class _FakePaths extends PathProviderPlatform {
+  _FakePaths(this.downloads);
+
+  final String downloads;
+
+  @override
+  Future<String?> getDownloadsPath() async => downloads;
 }
