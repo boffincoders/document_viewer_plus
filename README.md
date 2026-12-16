@@ -26,6 +26,9 @@ macOS and the web. MIT, no license key, and nothing is uploaded.
 
 **[Live demo](https://boffincoders.github.io/document_viewer_plus/demo/)** ·
 **[Website and guides](https://boffincoders.github.io/document_viewer_plus/)** ·
+**[Example apps](#example-apps)** ·
+**[FAQ](https://boffincoders.github.io/document_viewer_plus/faq/)** ·
+**[Compare packages](https://boffincoders.github.io/document_viewer_plus/compare/)** ·
 **[API reference](https://pub.dev/documentation/document_viewer_plus/latest/)**
 
 <p align="center">
@@ -695,7 +698,17 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
 - `DefaultDocumentError` messages and the viewer's page announcement for
   screen readers are in English; use `errorBuilder` for localised messages.
 
-## Example
+## Example apps
+
+Four small apps to copy. Each is one file in
+[example/lib/apps](https://github.com/boffincoders/document_viewer_plus/tree/main/example/lib/apps):
+
+| App | Shows how to | |
+| --- | --- | --- |
+| Reading library | Show covers and progress, and reopen a document where the reader left it | [Try it](https://boffincoders.github.io/document_viewer_plus/demo/?app=library) |
+| Chat with attachments | Preview a document in a message and open it on tap | [Try it](https://boffincoders.github.io/document_viewer_plus/demo/?app=chat) |
+| Search every document | Search PDF, Word, slides, sheets and text at once | [Try it](https://boffincoders.github.io/document_viewer_plus/demo/?app=search) |
+| Review and approve | Pin notes and put stamps on a page, drag them, and change their color, style and size | [Try it](https://boffincoders.github.io/document_viewer_plus/demo/?app=review) |
 
 The [example app](example/) shows a thumbnail gallery of PDF, DOCX, PPTX,
 XLSX, DOC, CSV, text and Markdown files (from files and from bytes) with format badges, including

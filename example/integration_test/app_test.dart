@@ -690,6 +690,114 @@ void main() {
     }
   });
 
+  testWidgets('the example apps work', (tester) async {
+    Future<void> openApp(String id) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(const DocumentViewerPlusExample());
+      await tester.tap(find.byKey(const ValueKey('example-apps')));
+      await pumpUntil(tester, find.byKey(ValueKey('app-$id')));
+      await settleRoute(tester);
+      await tester.tap(find.byKey(ValueKey('app-$id')));
+      await settleRoute(tester);
+    }
+
+    // Library: the cover shows how far the reader got.
+    await openApp('library');
+    final cover = find.byKey(const ValueKey('cover-Rainwater at home.pdf'));
+    await pumpUntil(tester, cover);
+    expect(find.text('Not started'), findsWidgets);
+    await tester.tap(cover);
+    await pumpUntil(tester, find.text('1 / 3'));
+    await settleRoute(tester);
+    await goBack(tester);
+    await settleRoute(tester);
+    await pumpUntil(tester, find.text('Continue on page 1 of 3'));
+
+    // Chat: the attachment opens.
+    await openApp('chat');
+    final attachment = find.byKey(
+      const ValueKey('attachment-Rainwater at home.pdf'),
+    );
+    await pumpUntil(tester, attachment);
+    await pumpUntil(tester, find.text('3 pages'));
+    await tester.tap(attachment);
+    await pumpUntil(tester, find.text('1 / 3'));
+
+    // Search: a result opens its document with the match highlighted.
+    await openApp('search');
+    await tester.enterText(find.byKey(const ValueKey('search-all')), 'lettuce');
+    final result = find.text('Garden guide.md · page 1');
+    await pumpUntil(tester, result, timeout: const Duration(seconds: 60));
+    await tester.tap(result.first);
+    await pumpUntil(tester, find.byType(DocumentViewer));
+    await pumpUntil(tester, find.textContaining('Lettuce', findRichText: true));
+
+    // Review: a note and a stamp can be dragged, styled and deleted.
+    await openApp('review');
+    await pumpUntil(tester, find.text('1 / 3'));
+    await tester.tap(find.text('Add note'));
+    await pumpUntil(tester, find.byKey(const ValueKey('note-text')));
+    await tester.enterText(
+      find.byKey(const ValueKey('note-text')),
+      'Check this',
+    );
+    await settleRoute(tester);
+    await tester.tap(find.text('Add'));
+    final note = find.byIcon(Icons.push_pin);
+    await settleRoute(tester);
+    await pumpUntil(tester, note);
+    await tester.tap(find.text('Add stamp'));
+    // The editor shows the same words, so look only on the page.
+    Finder onPage(String text) => find.descendant(
+      of: find.byType(DocumentViewer),
+      matching: find.text(text),
+    );
+    final stamp = onPage('APPROVED');
+    await pumpUntil(tester, stamp);
+
+    for (final mark in [note, stamp]) {
+      final before = tester.getCenter(mark);
+      await tester.timedDrag(
+        mark,
+        const Offset(-40, 80),
+        const Duration(milliseconds: 400),
+      );
+      await settleRoute(tester);
+      final moved = tester.getCenter(mark) - before;
+      expect(moved.dx, closeTo(-40, 1));
+      expect(moved.dy, closeTo(80, 1));
+    }
+
+    // A tap on the pin opens the note.
+    await tester.tap(note);
+    await pumpUntil(tester, find.text('Check this'));
+    await settleRoute(tester);
+    await tester.tap(find.byType(FilterChip));
+    await settleRoute(tester);
+    expect(note, findsNothing); // The pin is an outline now.
+    await tester.tap(find.byType(FilterChip));
+    await settleRoute(tester);
+    expect(note, findsOneWidget);
+    await tester.tapAt(const Offset(100, 120)); // Closes the editor.
+    await settleRoute(tester);
+
+    await tester.tap(stamp);
+    await settleRoute(tester);
+    final height = tester.getSize(stamp).height;
+    final slider = tester.getRect(find.byType(Slider));
+    await tester.tapAt(slider.centerRight - const Offset(40, 0));
+    await tester.tap(find.byTooltip('Red'));
+    await tester.tap(find.text('REJECTED'));
+    await settleRoute(tester);
+    final rejected = onPage('REJECTED');
+    expect(tester.getSize(rejected).height, greaterThan(height));
+    expect(tester.widget<Text>(rejected).style!.color, const Color(0xFFC62828));
+    await tester.tap(find.byTooltip('Delete'));
+    await settleRoute(tester);
+    expect(find.text('REJECTED'), findsNothing);
+    expect(note, findsOneWidget);
+  });
+
   testWidgets('PDF text can be selected', (tester) async {
     final items = await loadGallery();
     final source = items

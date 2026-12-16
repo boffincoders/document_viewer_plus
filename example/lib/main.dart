@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'apps/apps.dart';
+
 void main() => runApp(const DocumentViewerPlusExample());
 
 /// The extensions the "Open file" picker offers.
@@ -98,9 +100,20 @@ class DocumentViewerPlusExample extends StatelessWidget {
         colorSchemeSeed: const Color(0xFF1F5499),
         brightness: Brightness.dark,
       ),
-      home: GalleryPage(pickDocument: pickDocument),
+      home: _linkedApp ?? GalleryPage(pickDocument: pickDocument),
     );
   }
+}
+
+/// On the web, the example app named in the address, as in `?app=chat`.
+Widget? get _linkedApp {
+  final id = kIsWeb ? Uri.base.queryParameters['app'] : null;
+  for (final app in exampleApps) {
+    if (app.id == id) {
+      return Builder(builder: app.builder);
+    }
+  }
+  return null;
 }
 
 /// An entry in the gallery.
@@ -244,6 +257,14 @@ class _GalleryPageState extends State<GalleryPage> {
       appBar: AppBar(
         title: const Text('Documents'),
         actions: [
+          IconButton(
+            key: const ValueKey('example-apps'),
+            tooltip: 'Example apps',
+            icon: const Icon(Icons.apps),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ExampleAppsPage()),
+            ),
+          ),
           IconButton(
             tooltip: 'Open file',
             icon: const Icon(Icons.folder_open_outlined),

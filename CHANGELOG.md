@@ -11,6 +11,8 @@ All notable changes to this package are documented here. This project follows
   on the page. In a widget test, opening such a file now needs
   `tester.runAsync`.
 - The README has a banner and more badges.
+- The example has four small apps to copy: a reading library, a chat with
+  attachments, a search across documents, and a review with notes.
 
 ## 0.7.0
 
