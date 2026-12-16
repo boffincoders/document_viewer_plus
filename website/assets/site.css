@@ -132,6 +132,7 @@ a.card:hover { transform: translateY(-2px); border-color: var(--accent-strong); 
 .media-row { display: flex; flex-wrap: wrap; gap: 16px; margin: 24px 0; }
 .home .media-row { justify-content: center; }
 .media-row figure { margin: 0; flex: 1 1 200px; max-width: 260px; }
+.media-row.four figure { flex-basis: 160px; }
 .media-row img { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--border); box-shadow: var(--shadow); background: var(--surface); }
 .media-row figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; text-align: center; }
 .home .disambiguation { max-width: 720px; margin: 24px auto 8px; text-align: left; }
