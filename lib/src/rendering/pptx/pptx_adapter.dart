@@ -9,7 +9,7 @@ import '../../models/document_info.dart';
 import '../../models/document_outline.dart';
 import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
-import '../../platform/platform.dart';
+import '../background_parse.dart';
 import '../cancellation.dart';
 import '../office/office_raster.dart';
 import '../office/office_view.dart';
@@ -44,10 +44,8 @@ class PptxRendererAdapter implements RendererAdapter {
   Future<OpenedDocument> open(
     LoadedDocument document, {
     String? password,
-  }) async {
-    final bytes = await _bytes(document);
-    return PptxOpenedDocument(PptxDeck.parse(bytes));
-  }
+  }) async =>
+      PptxOpenedDocument(await parseInBackground(document, PptxDeck.parse));
 }
 
 /// An open presentation.
@@ -288,8 +286,3 @@ class _PptxView extends StatelessWidget {
 
 ui.Rect _scaled(ui.Rect rect, double scale) =>
     rect.topLeft * scale & rect.size * scale;
-
-Future<Uint8List> _bytes(LoadedDocument document) => switch (document) {
-  LoadedBytes(:final bytes) => Future.value(bytes),
-  LoadedFile(:final path) => readFileBytes(path),
-};

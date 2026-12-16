@@ -9,7 +9,7 @@ import '../../models/document_info.dart';
 import '../../models/document_outline.dart';
 import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
-import '../../platform/platform.dart';
+import '../background_parse.dart';
 import '../cancellation.dart';
 import '../office/heading_outline.dart';
 import '../office/office_raster.dart';
@@ -19,8 +19,10 @@ import '../pptx/pptx_shape_view.dart';
 import '../renderer_adapter.dart';
 import '../source_loader.dart';
 import '../xlsx/xlsx_adapter.dart';
+import '../xlsx/xlsx_workbook.dart';
 import 'csv_parser.dart';
 import 'flow_document.dart';
+import 'flow_layout.dart';
 import 'markdown_parser.dart';
 import 'text_decoding.dart';
 
@@ -50,7 +52,7 @@ class CsvRendererAdapter implements RendererAdapter {
     LoadedDocument document, {
     String? password,
   }) async => XlsxOpenedDocument(
-    csvWorkbook(decodeText(await _bytes(document))),
+    await parseInBackground(document, _parseCsv),
     format: DocumentFormat.csv,
   );
 }
@@ -71,7 +73,7 @@ class TextRendererAdapter implements RendererAdapter {
     LoadedDocument document, {
     String? password,
   }) async => FlowOpenedDocument(
-    FlowDocument.plain(decodeText(await _bytes(document))),
+    await parseInBackground(document, _parseText),
     DocumentFormat.txt,
   );
 }
@@ -92,10 +94,18 @@ class MarkdownRendererAdapter implements RendererAdapter {
     LoadedDocument document, {
     String? password,
   }) async => FlowOpenedDocument(
-    parseMarkdown(decodeText(await _bytes(document))),
+    await parseInBackground(document, _parseMarkdown),
     DocumentFormat.markdown,
   );
 }
+
+XlsxWorkbook _parseCsv(Uint8List bytes) => csvWorkbook(decodeText(bytes));
+
+FlowDocument _parseText(Uint8List bytes) =>
+    FlowDocument.plain(decodeText(bytes));
+
+FlowDocument _parseMarkdown(Uint8List bytes) =>
+    parseMarkdown(decodeText(bytes));
 
 /// The space around the text, and the widest a line of it gets, at 100% zoom.
 const double _padding = 20;
@@ -281,8 +291,3 @@ class _FlowViewState extends State<_FlowView> {
     );
   }
 }
-
-Future<Uint8List> _bytes(LoadedDocument document) => switch (document) {
-  LoadedBytes(:final bytes) => Future.value(bytes),
-  LoadedFile(:final path) => readFileBytes(path),
-};

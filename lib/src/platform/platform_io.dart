@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter/painting.dart' show Color, Rect;
@@ -140,3 +141,9 @@ Future<void> shareDocumentBytes({
     ),
   );
 }
+
+/// Runs [work] in another isolate and returns its result.
+///
+/// [work], the result and any error must be plain data, as they cross from
+/// one isolate to the other.
+Future<T> runInBackground<T>(FutureOr<T> Function() work) => Isolate.run(work);

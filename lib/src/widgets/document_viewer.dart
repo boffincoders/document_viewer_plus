@@ -9,6 +9,7 @@ import '../models/document_overlay.dart';
 import '../models/document_page_size.dart';
 import '../models/document_position.dart';
 import '../models/document_source.dart';
+import '../models/link_policy.dart';
 import '../rendering/renderer_adapter.dart';
 import 'default_states.dart';
 import 'document_links.dart';

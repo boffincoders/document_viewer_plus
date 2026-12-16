@@ -191,3 +191,13 @@ void _downloadSharedFile(Uint8List bytes, String name) {
 
 /// How long a download's blob URL stays valid after the click.
 const Duration _blobUrlLifetime = Duration(minutes: 1);
+
+/// Runs [work] once the browser has had a chance to draw.
+///
+/// Browsers have no isolates, so [work] still holds up the page while it
+/// runs. The pause first lets a loading indicator appear.
+Future<T> runInBackground<T>(FutureOr<T> Function() work) =>
+    Future.delayed(_frame, work);
+
+/// How long one frame takes on a 60 Hz screen.
+const Duration _frame = Duration(milliseconds: 16);
