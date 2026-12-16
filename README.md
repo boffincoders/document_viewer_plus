@@ -596,6 +596,8 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   await DocumentRenderer.clearCache();
   ```
 
+- The first build of an app needs the internet: `pdfrx` downloads its PDFium
+  library then. The finished app needs no network to open local files.
 - Adjust limits once at startup:
 
   ```dart
