@@ -1,3 +1,4 @@
+import 'package:document_viewer_plus/src/models/link_policy.dart';
 import 'package:document_viewer_plus/src/widgets/document_links.dart';
 import 'package:flutter_test/flutter_test.dart';
 

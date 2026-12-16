@@ -10,13 +10,15 @@ matter block:
     path: examples/card-to-fullscreen/
     heading: Search a PDF in Flutter
     section: examples
-    schema: article
+    schema: article (or software, faq)
+    about: Flutter PDF search (optional, for structured data)
     ---
     <p>Body HTML...</p>
 
 The fragment is wrapped in website/layout.html, written to
 build/site/<path>index.html, and added to sitemap.xml. Static assets in
-website/assets/ are copied as-is. Afterwards every internal link and asset
+website/assets/ are copied as-is. llms.txt (an index) and llms-full.txt (the
+README) give language models the same content as plain text. Afterwards every internal link and asset
 reference is checked, and the build fails on any broken one.
 
 Usage: build_site.py [--site-url URL] [--version X.Y.Z] [--demo DIR]
@@ -30,6 +32,7 @@ import html
 import json
 import re
 import shutil
+import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -69,6 +72,73 @@ def parse_page(path: Path) -> tuple[dict[str, str], str]:
     return meta, text[match.end():]
 
 
+def last_changed(source: Path) -> str:
+    """The date of the last commit that touched the page, else today."""
+    result = subprocess.run(
+        ["git", "log", "-1", "--format=%cs", "--", str(source)],
+        cwd=ROOT, capture_output=True, text=True, check=False)
+    return result.stdout.strip() or dt.date.today().isoformat()
+
+
+QUESTION = re.compile(r"<h2[^>]*>(.*?)</h2>(.*?)(?=<h2|</article>)", re.S)
+
+
+def plain_text(fragment: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", fragment)).split())
+
+
+def questions(body: str) -> list[dict[str, object]]:
+    """The question and answer pairs of a page with schema `faq`."""
+    return [{
+        "@type": "Question",
+        "name": plain_text(question),
+        "acceptedAnswer": {"@type": "Answer", "text": plain_text(answer)},
+    } for question, answer in QUESTION.findall(body)]
+
+
+def llms_index(pages: list[dict[str, str]], site_url: str, version: str) -> str:
+    """llms.txt: what the package is, and a link to every page."""
+    home = next(page for page in pages if not page["path"])
+    links = "\n".join(
+        f"- [{page['heading']}]({urljoin(site_url, page['path'])}): "
+        f"{page['description']}" for page in pages if page["path"])
+    return f"""# document_viewer_plus
+
+> {home['description']}
+
+Flutter package by Boffin Coders. Version {version}, MIT license. Install it
+with `flutter pub add document_viewer_plus`. Runs on Android, iOS 15+, macOS
+12+, Windows, Linux and the web; DOCX does not open on Windows and Linux. Documents are read
+on the device and never uploaded. It shows documents and does not edit them.
+
+```dart
+import 'package:document_viewer_plus/document_viewer_plus.dart';
+
+DocumentViewer.file(
+  path: path, // .pdf, .docx, .doc, .xlsx, .pptx, .csv, .txt or .md
+  toolbar: const DocumentToolbarOptions(title: 'Report'),
+)
+```
+
+## Docs
+
+- [The whole guide as one text file]({urljoin(site_url, 'llms-full.txt')})
+{links}
+- [API reference](https://pub.dev/documentation/document_viewer_plus/latest/)
+
+## Source
+
+- [pub.dev](https://pub.dev/packages/document_viewer_plus)
+- [GitHub](https://github.com/boffincoders/document_viewer_plus)
+"""
+
+
+def llms_full() -> str:
+    """llms-full.txt: the README without its pictures and badges."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    return re.sub(r"<p align=.*?</p>\n+", "", readme, flags=re.S)
+
+
 def relative_root(page_path: str) -> str:
     depth = page_path.strip("/").count("/") + 1 if page_path.strip("/") else 0
     return "../" * depth if depth else "./"
@@ -89,7 +159,7 @@ ORGANIZATION = {
 }
 
 
-def structured_data(meta: dict[str, str], url: str, site_url: str,
+def structured_data(meta: dict[str, str], body: str, url: str, site_url: str,
                     version: str) -> str:
     organization = {**ORGANIZATION, "logo": urljoin(site_url, "assets/brand/bc-gold.png")}
     graph: list[dict[str, object]] = [organization]
@@ -117,9 +187,19 @@ def structured_data(meta: dict[str, str], url: str, site_url: str,
             "url": url,
             "inLanguage": "en",
             "proficiencyLevel": "Beginner",
-            "about": "Flutter PDF viewer",
+            "about": meta.get("about", "Flutter document viewer"),
+            "image": urljoin(site_url, "assets/social-preview.png"),
+            "dateModified": meta["changed"],
             "author": org_ref,
             "publisher": org_ref,
+        })
+    elif meta.get("schema") == "faq":
+        graph.append({
+            "@type": "FAQPage",
+            "url": url,
+            "inLanguage": "en",
+            "dateModified": meta["changed"],
+            "mainEntity": questions(body),
         })
     crumbs = [{"name": "Home", "item": site_url}]
     parts = [p for p in meta["path"].strip("/").split("/") if p]
@@ -190,7 +270,7 @@ def render(layout: str, meta: dict[str, str], body: str, site_url: str,
         "{{ROOT}}": root,
         "{{NAV}}": "\n          ".join(nav),
         "{{VERSION}}": version,
-        "{{STRUCTURED_DATA}}": structured_data(meta, url, site_url, version),
+        "{{STRUCTURED_DATA}}": structured_data(meta, body, url, site_url, version),
         "{{OG_TYPE}}": "website" if meta.get("schema") == "software" else "article",
         "{{ROBOTS}}": '<meta name="robots" content="noindex">' if is_404 else "",
         "{{HERO_CLASS}}": "hero" if meta.get("layout") == "landing" else "page-header",
@@ -258,18 +338,21 @@ def main() -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
-    shutil.copytree(WEBSITE / "assets", OUT / "assets")
+    shutil.copytree(WEBSITE / "assets", OUT / "assets",
+                    ignore=shutil.ignore_patterns("banner"))  # README source
     media = ROOT / "screenshots"
     if media.is_dir():
         shutil.copytree(media, OUT / "assets" / "media")
 
     layout = (WEBSITE / "layout.html").read_text(encoding="utf-8")
     today = dt.date.today().isoformat()
-    sitemap_urls = []
+    sitemap_urls: list[tuple[str, str]] = []
+    pages: list[dict[str, str]] = []
     seen_titles: dict[str, str] = {}
     seen_descriptions: dict[str, str] = {}
     for source in sorted((WEBSITE / "pages").glob("*.html")):
         meta, body = parse_page(source)
+        meta["changed"] = last_changed(source)
         for seen, key in ((seen_titles, "title"), (seen_descriptions, "description")):
             if meta[key] in seen:
                 sys.exit(f"error: duplicate {key} in {source.name} and {seen[meta[key]]}")
@@ -281,18 +364,19 @@ def main() -> None:
         target.write_text(render(layout, meta, body, site_url, args.version),
                           encoding="utf-8")
         if meta.get("sitemap", "yes") != "no":
-            sitemap_urls.append(urljoin(site_url, meta["path"]))
+            sitemap_urls.append((urljoin(site_url, meta["path"]), meta["changed"]))
+            pages.append(meta)
 
     if args.demo:
         demo = Path(args.demo)
         if not (demo / "index.html").exists():
             sys.exit(f"error: no Flutter web build at {demo}")
         shutil.copytree(demo, OUT / "demo")
-        sitemap_urls.append(urljoin(site_url, "demo/"))
+        sitemap_urls.append((urljoin(site_url, "demo/"), today))
 
     entries = "\n".join(
-        f"  <url><loc>{html.escape(u)}</loc><lastmod>{today}</lastmod></url>"
-        for u in sitemap_urls
+        f"  <url><loc>{html.escape(u)}</loc><lastmod>{changed}</lastmod></url>"
+        for u, changed in sitemap_urls
     )
     (OUT / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -304,6 +388,9 @@ def main() -> None:
         f"User-agent: *\nAllow: /\n\nSitemap: {urljoin(site_url, 'sitemap.xml')}\n",
         encoding="utf-8",
     )
+    (OUT / "llms.txt").write_text(
+        llms_index(pages, site_url, args.version), encoding="utf-8")
+    (OUT / "llms-full.txt").write_text(llms_full(), encoding="utf-8")
     # GitHub Pages: serve files as-is, without Jekyll processing.
     (OUT / ".nojekyll").write_text("", encoding="utf-8")
 

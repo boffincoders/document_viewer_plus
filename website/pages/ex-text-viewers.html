@@ -1,0 +1,36 @@
+---
+title: Flutter CSV, Text and Markdown Viewer
+description: Show CSV tables, plain text and Markdown files in Flutter with the same viewer as PDF and Office files, with search, text selection and thumbnails.
+path: examples/flutter-csv-markdown-viewer/
+heading: CSV, text and Markdown viewer
+section: examples
+schema: article
+about: Flutter CSV and Markdown viewer
+---
+<article>
+  <div class="media-row"><figure><img src="{{ROOT}}assets/media/markdown-viewer.png" alt="Markdown file with headings, lists and a table in a Flutter app" width="375" height="815"><figcaption>A Markdown file</figcaption></figure></div>
+  <p>CSV, TSV, TXT, LOG and MD files open in the same <code>DocumentViewer</code> widget as PDF and Office
+  files:</p>
+<pre><code class="language-dart">DocumentViewer.file(path: '/documents/sales.csv');
+DocumentViewer.file(path: '/documents/README.md');</code></pre>
+
+  <h2>Give bytes a name</h2>
+  <p>Text files have no signature, so the format comes from the file name. Pass one with bytes:</p>
+<pre><code class="language-dart">DocumentViewer.bytes(bytes: bytes, name: 'sales.csv');
+
+// Text your app made:
+DocumentViewer.bytes(
+  bytes: utf8.encode('# Release notes\n\n- Faster search'),
+  name: 'notes.md',
+);</code></pre>
+
+  <h2>What is shown</h2>
+  <ul>
+    <li><strong>CSV and TSV</strong>: a table of up to 100,000 rows and 1,000 columns. The separator is detected.</li>
+    <li><strong>Markdown</strong>: headings, lists, task lists, tables, quotes, code and links. Headings make the
+    outline. HTML tags are left out, and a picture shows its description.</li>
+    <li><strong>Text</strong>: reading pages that flow to the width of the screen.</li>
+  </ul>
+  <p>Search, selection, summaries, thumbnails and the reading position work as they do for a
+  <a href="{{ROOT}}examples/flutter-pdf-viewer/">PDF</a>.</p>
+</article>

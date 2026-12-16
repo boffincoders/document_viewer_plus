@@ -35,7 +35,7 @@ schema: article
   share one render, and a limit on concurrent renders keeps long lists responsive.</p>
 
   <h2>Caching</h2>
-  <p>Thumbnails are cached in memory and, on Android, iOS and macOS, in the app's private cache directory. File names
+  <p>Thumbnails are cached in memory and, except on the web, in the app's cache directory. File names
   are SHA-256 hashes, so paths and URLs never appear on disk. Clear the cache, for example on sign-out:</p>
 <pre><code class="language-dart">await DocumentRenderer.clearCache();</code></pre>
 

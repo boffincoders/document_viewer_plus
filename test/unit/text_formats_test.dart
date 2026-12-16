@@ -9,6 +9,7 @@ import 'package:document_viewer_plus/src/rendering/pptx/pptx_model.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
 import 'package:document_viewer_plus/src/rendering/text/csv_parser.dart';
 import 'package:document_viewer_plus/src/rendering/text/flow_document.dart';
+import 'package:document_viewer_plus/src/rendering/text/flow_layout.dart';
 import 'package:document_viewer_plus/src/rendering/text/markdown_parser.dart';
 import 'package:document_viewer_plus/src/rendering/text/text_adapters.dart';
 import 'package:document_viewer_plus/src/rendering/text/text_decoding.dart';

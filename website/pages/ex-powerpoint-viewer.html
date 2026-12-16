@@ -1,0 +1,50 @@
+---
+title: Flutter PowerPoint Viewer — Show PPTX Slides
+description: Show PowerPoint PPTX slides in Flutter with themes, shapes, tables, charts and SmartArt. Swipe between slides, search them and make slide thumbnails.
+path: examples/flutter-powerpoint-viewer/
+heading: Flutter PowerPoint (PPTX) viewer
+section: examples
+schema: article
+about: Flutter PPTX viewer
+---
+<article>
+  <div class="media-row">
+    <figure><img src="{{ROOT}}assets/media/pptx-charts.png" alt="PowerPoint slide with charts and shapes in a Flutter app" width="375" height="815"><figcaption>Charts, shapes and tables</figcaption></figure>
+    <figure><img src="{{ROOT}}assets/media/pptx-viewer.png" alt="PowerPoint PPTX slide shown in a Flutter app with a toolbar" width="375" height="815" loading="lazy"><figcaption>A slide with the toolbar</figcaption></figure>
+  </div>
+  <p>To show a PowerPoint file in Flutter, pass it to <code>DocumentViewer</code>. Slides are drawn with Flutter,
+  one at a time, and the reader swipes between them.</p>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: '/documents/pitch.pptx',
+  toolbar: const DocumentToolbarOptions(title: 'pitch.pptx'),
+  // scrollDirection: Axis.vertical, // scroll instead of swiping
+)</code></pre>
+
+  <h2>A strip of slide thumbnails</h2>
+<pre><code class="language-dart">ListView.builder(
+  scrollDirection: Axis.horizontal,
+  itemCount: controller.pageCount ?? 0,
+  itemBuilder: (context, index) =&gt; GestureDetector(
+    onTap: () =&gt; controller.goToPage(index),
+    child: DocumentThumbnail.file(
+      path: '/documents/pitch.pptx',
+      pageIndex: index,
+      width: 160,
+      height: 90,
+    ),
+  ),
+)</code></pre>
+
+  <h2>What is shown</h2>
+  <ul>
+    <li>The theme, layout and master, with colors, gradients and shadows.</li>
+    <li>Formatted text, bullets and numbering, shapes, pictures and tables.</li>
+    <li>Charts, and SmartArt that PowerPoint saved with its drawing.</li>
+    <li>Links, including links to other slides. The outline lists the slide titles.</li>
+  </ul>
+
+  <h2>Limits</h2>
+  <p>Animations, transitions, video, sound, 3-D effects and speaker notes are not shown. Fonts the device does not
+  have are replaced, so lines can break in other places. The old PPT format is not supported.</p>
+  <p>Try <em>colorful.pptx</em> in the <a href="{{ROOT}}demo/">live demo</a>.</p>
+</article>

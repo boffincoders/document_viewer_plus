@@ -1,6 +1,6 @@
 import 'dart:ui';
 
-import '../../widgets/document_links.dart';
+import '../../models/link_policy.dart';
 import '../ooxml/xml_events.dart';
 import '../pptx/pptx_model.dart';
 import 'flow_document.dart';

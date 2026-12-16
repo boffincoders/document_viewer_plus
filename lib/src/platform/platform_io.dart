@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/painting.dart' show Color, Rect;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -114,23 +117,39 @@ Future<Uint8List> readFileBytes(String path) async {
   }
 }
 
+/// Whether [createDocxSurface] works on this platform.
+bool get hasDocxSurface => hasWebView;
+
 /// A page that runs the DOCX viewer; [visible] says whether it will be shown.
 DocxSurface createDocxSurface({
   required Color background,
   required bool visible,
 }) => WebViewDocxSurface(background: background, visible: visible);
 
+/// Whether [shareDocumentBytes] saves a copy, as Linux has no share sheet.
+bool get sharingSavesCopy => defaultTargetPlatform == TargetPlatform.linux;
+
 /// Shares [bytes] as a file named [name] of type [mimeType].
+///
+/// Returns null, or the folder and name of the copy, such as
+/// `Downloads/Report.pdf`, where [sharingSavesCopy].
 ///
 /// [origin] is the rectangle the iPad share sheet points at. Contents are
 /// not logged. A closed sheet and a plugin failure both complete this future
 /// the way `share_plus` does: a closed sheet succeeds, a plugin failure throws.
-Future<void> shareDocumentBytes({
+Future<String?> shareDocumentBytes({
   required Uint8List bytes,
   required String name,
   required String mimeType,
   Rect? origin,
 }) async {
+  if (sharingSavesCopy) {
+    final folder =
+        await getDownloadsDirectory() ??
+        await getApplicationDocumentsDirectory();
+    final copy = await saveDocumentCopy(bytes, name, folder);
+    return '${folder.uri.pathSegments.lastWhere((part) => part.isNotEmpty)}/$copy';
+  }
   await SharePlus.instance.share(
     ShareParams(
       files: [XFile.fromData(bytes, name: name, mimeType: mimeType)],
@@ -139,4 +158,34 @@ Future<void> shareDocumentBytes({
       sharePositionOrigin: origin,
     ),
   );
+  return null;
 }
+
+/// Writes [bytes] to a new file in [folder] and returns its name: [name], or
+/// with a number such as `Report (1).pdf` when that is taken.
+Future<String> saveDocumentCopy(
+  Uint8List bytes,
+  String name,
+  Directory folder,
+) async {
+  await folder.create(recursive: true);
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name;
+  final extension = dot > 0 ? name.substring(dot) : '';
+  for (var copy = 0; ; copy++) {
+    final free = copy == 0 ? name : '$stem ($copy)$extension';
+    final file = File('${folder.path}${Platform.pathSeparator}$free');
+    if (await FileSystemEntity.type(file.path) !=
+        FileSystemEntityType.notFound) {
+      continue;
+    }
+    await file.writeAsBytes(bytes, flush: true);
+    return free;
+  }
+}
+
+/// Runs [work] in another isolate and returns its result.
+///
+/// [work], the result and any error must be plain data, as they cross from
+/// one isolate to the other.
+Future<T> runInBackground<T>(FutureOr<T> Function() work) => Isolate.run(work);

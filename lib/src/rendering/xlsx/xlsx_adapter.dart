@@ -12,7 +12,7 @@ import '../../models/document_info.dart';
 import '../../models/document_outline.dart';
 import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
-import '../../platform/platform.dart';
+import '../background_parse.dart';
 import '../cancellation.dart';
 import '../office/office_raster.dart';
 import '../office/office_view.dart';
@@ -62,10 +62,8 @@ class XlsxRendererAdapter implements RendererAdapter {
   Future<OpenedDocument> open(
     LoadedDocument document, {
     String? password,
-  }) async {
-    final bytes = await _bytes(document);
-    return XlsxOpenedDocument(XlsxWorkbook.parse(bytes));
-  }
+  }) async =>
+      XlsxOpenedDocument(await parseInBackground(document, XlsxWorkbook.parse));
 }
 
 /// An open workbook.
@@ -1017,8 +1015,3 @@ const XlsxCell _hashCell = XlsxCell(
   end: 1,
   numeric: true,
 );
-
-Future<Uint8List> _bytes(LoadedDocument document) => switch (document) {
-  LoadedBytes(:final bytes) => Future.value(bytes),
-  LoadedFile(:final path) => readFileBytes(path),
-};

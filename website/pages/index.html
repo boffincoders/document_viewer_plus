@@ -1,5 +1,5 @@
 ---
-title: Flutter Document Viewer for PDF, DOCX, XLSX and PPTX — Document Viewer Plus
+title: Flutter Document Viewer for PDF, DOCX, XLSX and PPTX
 description: Flutter document viewer for PDF, Word, Excel, PowerPoint, CSV, text and Markdown with search, text selection, summaries and thumbnails, offline and on the web.
 path:
 heading: View, search and summarise documents in Flutter.
@@ -18,17 +18,18 @@ layout: landing
   <div class="install">
 <pre><code>flutter pub add document_viewer_plus</code></pre>
   </div>
-  <div class="badges"><span>Android · iOS · macOS · web</span><span>Works offline</span><span>Tested on real iPhone and Android phones</span><span>MIT</span></div>
+  <div class="badges"><span>Android · iOS · macOS · Windows · Linux · web</span><span>Works offline</span><span>Tested on real iPhone and Android phones</span><span>MIT</span></div>
   <div class="media-row">
-    <figure><img src="{{ROOT}}assets/media/pdf-thumbnail-gallery.png" alt="Flutter PDF thumbnail gallery" width="375" height="812" loading="lazy"><figcaption>Cached PDF thumbnails</figcaption></figure>
-    <figure><img src="{{ROOT}}assets/media/pdf-search.png" alt="Flutter PDF viewer with highlighted search matches" width="375" height="812" loading="lazy"><figcaption>Search with highlights</figcaption></figure>
-    <figure><img src="{{ROOT}}assets/media/pdf-summary.png" alt="On-device PDF summary with page numbers and keywords" width="375" height="812" loading="lazy"><figcaption>On-device summary</figcaption></figure>
+    <figure><img src="{{ROOT}}assets/media/office-gallery.png" alt="Flutter grid of PDF, Word, PowerPoint and Excel thumbnails" width="375" height="815"><figcaption>Thumbnails of every format</figcaption></figure>
+    <figure><img src="{{ROOT}}assets/media/pptx-charts.png" alt="PowerPoint slide with charts in a Flutter document viewer" width="375" height="815"><figcaption>PowerPoint slides</figcaption></figure>
+    <figure><img src="{{ROOT}}assets/media/xlsx-charts.png" alt="Excel sheet with conditional formatting in a Flutter document viewer" width="375" height="815"><figcaption>Excel sheets</figcaption></figure>
+    <figure><img src="{{ROOT}}assets/media/pdf-search.png" alt="Flutter PDF viewer with highlighted search matches" width="375" height="815"><figcaption>Search with highlights</figcaption></figure>
   </div>
 
   <p><strong>Document Viewer Plus</strong> (<code>document_viewer_plus</code>) is a Flutter package to
   <strong>display PDF, Word, PowerPoint, Excel, CSV, text and Markdown documents</strong>, <strong>search their text</strong>,
   <strong>summarise them on the device</strong> and <strong>generate thumbnails</strong> — from local files,
-  bytes in memory or HTTP(S) URLs, on Android, iOS, macOS and the web, without a backend. Word includes DOC and
+  bytes in memory or HTTP(S) URLs, on Android, iOS, macOS, Windows, Linux and the web, without a backend. Windows and Linux open every format except DOCX. Word includes DOC and
   DOCX. Presentations are PPTX and workbooks are XLSX. The previews are not a pixel-perfect Office layout.</p>
 
 <pre><code class="language-dart">DocumentViewer.file(
@@ -53,10 +54,17 @@ layout: landing
   <h2>Examples</h2>
   <p>Each guide shows the code and links to the runnable demo.</p>
   <div class="grid">
+    <a class="card" href="{{ROOT}}examples/apps/"><h3>Example apps to copy</h3><p>Reading library, chat attachments, search across documents, and review.</p></a>
     <a class="card" href="{{ROOT}}examples/flutter-pdf-viewer/"><h3>Flutter PDF viewer</h3><p>Show a PDF with a toolbar, navigation and zoom.</p></a>
+    <a class="card" href="{{ROOT}}examples/flutter-docx-viewer/"><h3>Flutter DOCX viewer</h3><p>Word files with search, headings and text.</p></a>
+    <a class="card" href="{{ROOT}}examples/flutter-excel-viewer/"><h3>Flutter Excel viewer</h3><p>Sheets with charts, formats and paper sizes.</p></a>
+    <a class="card" href="{{ROOT}}examples/flutter-powerpoint-viewer/"><h3>Flutter PowerPoint viewer</h3><p>Slides with themes, shapes, tables and charts.</p></a>
+    <a class="card" href="{{ROOT}}examples/flutter-csv-markdown-viewer/"><h3>CSV, text and Markdown viewer</h3><p>Tables and notes in the same widget.</p></a>
     <a class="card" href="{{ROOT}}examples/flutter-pdf-search/"><h3>Search a PDF in Flutter</h3><p>Highlight matches and move between them.</p></a>
     <a class="card" href="{{ROOT}}examples/summarize-pdf-flutter/"><h3>Summarise a PDF on the device</h3><p>Key sentences, pages and keywords, offline.</p></a>
     <a class="card" href="{{ROOT}}examples/pdf-thumbnail-flutter/"><h3>PDF thumbnails in Flutter</h3><p>Cached previews for lists and grids.</p></a>
     <a class="card" href="{{ROOT}}examples/flutter-web-pdf-viewer/"><h3>Flutter web PDF viewer</h3><p>The same API in the browser, with WebAssembly.</p></a>
   </div>
+  <p>Deciding between packages? See the <a href="{{ROOT}}compare/">comparison</a> and the
+  <a href="{{ROOT}}faq/">frequently asked questions</a>.</p>
 </section>

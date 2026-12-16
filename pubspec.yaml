@@ -3,7 +3,7 @@ description: >-
   Document viewer for PDF, Word DOCX, Excel XLSX, PowerPoint PPTX, CSV, text and
   Markdown files, with search, text selection and thumbnails. Works offline and
   on the web.
-version: 0.7.0
+version: 0.8.0
 repository: https://github.com/boffincoders/document_viewer_plus
 issue_tracker: https://github.com/boffincoders/document_viewer_plus/issues
 homepage: https://boffincoders.github.io/document_viewer_plus/
@@ -12,8 +12,10 @@ documentation: https://boffincoders.github.io/document_viewer_plus/documentation
 platforms:
   android:
   ios:
+  linux:
   macos:
   web:
+  windows:
 
 screenshots:
   - description: Opening colorful PDF, PowerPoint, Excel and Word DOCX files in the document viewer.
@@ -53,7 +55,7 @@ dependencies:
     sdk: flutter
   path_provider: ^2.1.6
   crypto: ^3.0.8
-  material_ui: ^1.13.0
+  material_ui: ^1.14.0
   pdfrx: ^3.7.0
   web: ^1.1.2
   webview_flutter: ^4.14.1
@@ -66,6 +68,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  path_provider_platform_interface: ^2.1.3
 
 flutter:
   assets:

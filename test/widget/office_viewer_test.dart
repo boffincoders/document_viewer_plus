@@ -290,8 +290,9 @@ void main() {
     expect(controller.currentMatchIndex, isNull);
 
     // A new size from the widget replaces the controller's choice.
+    // The widget also gets new bytes here, so the document opens again.
     await tester.pumpWidget(viewer(DocumentPageSize.a4));
-    await tester.pump();
+    await _until(tester, find.textContaining('Budget'));
     expect(controller.pageSize, DocumentPageSize.a4);
     expect(controller.pageCount, 2);
     await tester.pumpWidget(viewer(null));
@@ -671,8 +672,13 @@ void main() {
   });
 }
 
+/// Pumps until [finder] finds something. Documents are parsed in another
+/// isolate, which needs real time to answer.
 Future<void> _until(WidgetTester tester, Finder finder) async {
-  for (var i = 0; i < 40; i++) {
+  for (var i = 0; i < 200; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
     await tester.pump(const Duration(milliseconds: 50));
     if (finder.evaluate().isNotEmpty) {
       return;

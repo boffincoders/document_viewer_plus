@@ -1,17 +1,35 @@
 # Document Viewer Plus — Flutter document viewer for PDF, DOCX, XLSX and PPTX
 
-[![pub package](https://img.shields.io/pub/v/document_viewer_plus.svg)](https://pub.dev/packages/document_viewer_plus)
-[![CI](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml/badge.svg)](https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/boffincoders/document_viewer_plus/main/screenshots/banner.png" alt="Document Viewer Plus: PDF, Word, Excel and PowerPoint in one Flutter widget, by Boffin Coders" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml"><img src="https://github.com/boffincoders/document_viewer_plus/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI build status"></a>
+  <a href="https://github.com/boffincoders/document_viewer_plus/actions/workflows/deploy-pages.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fboffincoders.github.io%2Fdocument_viewer_plus%2Fcoverage.json" alt="code coverage"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/pub/v/document_viewer_plus?color=2563eb" alt="pub.dev version"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus/score"><img src="https://img.shields.io/pub/points/document_viewer_plus?color=d4a012" alt="pub points"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus/score"><img src="https://img.shields.io/pub/dm/document_viewer_plus?color=10b981" alt="monthly downloads"></a>
+  <a href="https://github.com/boffincoders/document_viewer_plus/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-059669" alt="license: MIT"></a>
+  <a href="https://boffincoders.github.io/document_viewer_plus/documentation/"><img src="https://img.shields.io/badge/documentation-website-0ea5e9" alt="documentation"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus/score"><img src="https://img.shields.io/badge/wasm-compatible-654ff0" alt="WASM compatible"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/badge/platforms-android%20%7C%20ios%20%7C%20macos%20%7C%20web%20%7C%20windows%20%7C%20linux-0284c7" alt="platforms: Android, iOS, macOS, web, Windows and Linux"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/badge/formats-pdf%20%7C%20docx%20%7C%20doc%20%7C%20pptx%20%7C%20xlsx%20%7C%20csv%20%7C%20txt%20%7C%20md-7c3aed" alt="formats: PDF, DOCX, DOC, PPTX, XLSX, CSV, TXT and Markdown"></a>
+  <a href="https://boffincoders.com"><img src="https://img.shields.io/badge/made%20by-Boffin%20Coders-d4a012" alt="made by Boffin Coders"></a>
+</p>
 
 A document and office file viewer in one widget: PDF (password-protected
 files too), Word (DOC and DOCX), PowerPoint (PPTX), Excel (XLSX), CSV, plain
 text and Markdown. Display, search, select, copy and summarise documents on
 the device, and generate thumbnails (PNG preview images), on Android, iOS,
-macOS and the web. MIT, no license key, and nothing is uploaded.
+macOS, Windows, Linux and the web (DOCX is not available on Windows and
+Linux). MIT, no license key, and nothing is uploaded.
 
 **[Live demo](https://boffincoders.github.io/document_viewer_plus/demo/)** ·
 **[Website and guides](https://boffincoders.github.io/document_viewer_plus/)** ·
+**[Example apps](#example-apps)** ·
+**[FAQ](https://boffincoders.github.io/document_viewer_plus/faq/)** ·
+**[Compare packages](https://boffincoders.github.io/document_viewer_plus/compare/)** ·
 **[API reference](https://pub.dev/documentation/document_viewer_plus/latest/)**
 
 <p align="center">
@@ -75,12 +93,12 @@ flutter pub add document_viewer_plus
 ```
 
 Requirements: Flutter 3.50 (Dart 3.14) or later; Android, iOS 15 or later,
-macOS 12 or later, or a modern browser. PDF
+macOS 12 or later, Windows, Linux, or a modern browser. PDF
 rendering uses [PDFium](https://pdfium.googlesource.com/pdfium/) through the
 [pdfrx](https://pub.dev/packages/pdfrx) package (WebAssembly on the web; both
 the JavaScript and the `--wasm` web builds work). DOCX renders in a
 [WebView](https://pub.dev/packages/webview_flutter) on Android, iOS and macOS
-and in an iframe on the web. The other formats
+and in an iframe on the web; Windows and Linux do not show DOCX. The other formats
 are drawn with Flutter widgets.
 
 ## Flutter document viewer
@@ -155,7 +173,8 @@ DocumentViewer.file(
 `DocumentToolbarAction` has an icon, a tooltip and an `onPressed` callback.
 A null callback leaves the button disabled. `showOutline`, `showShare` and
 `showPrint` hide those buttons. Share sends the original file; on the web,
-a browser that cannot share files downloads it instead. Print sends
+a browser that cannot share files downloads it instead, and Linux saves a
+copy to the downloads folder. Print sends
 the original PDF to the platform print dialog and is disabled for Word,
 PowerPoint and Excel.
 
@@ -559,7 +578,7 @@ print('${info.format.name}: ${info.pageCount} pages');
 | iOS 15+ | Supported |
 | Web (JavaScript and WebAssembly builds) | Supported; files as bytes or `blob:` URLs |
 | macOS 12+ | Supported |
-| Windows, Linux | Not supported yet |
+| Windows, Linux | Supported, except DOCX |
 
 Check support at runtime with `DocumentRenderer.isSupported(format)` and
 `DocumentRenderer.capabilitiesOf(format)`.
@@ -568,9 +587,8 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
 
 - File and byte sources work offline (for example in airplane mode). Network
   sources need connectivity and are downloaded into memory.
-- Thumbnails are cached in memory (32 MiB by default) and, on Android, iOS
-  and macOS, in the app's private cache directory (100 MiB by default). The
-  web uses the memory cache only. Cache file names are SHA-256 hashes,
+- Thumbnails are cached in memory (32 MiB by default) and in the app's cache
+  directory (100 MiB by default). The web uses the memory cache only. Cache file names are SHA-256 hashes,
   so file paths and URLs never appear on disk. Cache keys for files include
   the size and modification time, so edited files are re-rendered.
 - Request headers are part of the cache key only as a hash: different
@@ -584,6 +602,8 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   await DocumentRenderer.clearCache();
   ```
 
+- The first build of an app needs the internet: `pdfrx` downloads its PDFium
+  library then. The finished app needs no network to open local files.
 - Adjust limits once at startup:
 
   ```dart
@@ -675,11 +695,22 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   default.
 - Network documents are held in memory, up to `maxDocumentBytes`
   (100 MiB by default); larger documents fail with `tooLarge`.
-- Android, iOS, macOS and web. Windows and Linux are not supported yet.
+- DOCX is not available on Windows and Linux: opening one fails with
+  `unsupportedFormat`. Check first with `DocumentRenderer.isSupported`.
 - `DefaultDocumentError` messages and the viewer's page announcement for
   screen readers are in English; use `errorBuilder` for localised messages.
 
-## Example
+## Example apps
+
+Four small apps to copy. Each is one file in
+[example/lib/apps](https://github.com/boffincoders/document_viewer_plus/tree/main/example/lib/apps):
+
+| App | Shows how to | |
+| --- | --- | --- |
+| Reading library | Show covers and progress, and reopen a document where the reader left it | [Try it](https://boffincoders.github.io/document_viewer_plus/demo/?app=library) |
+| Chat with attachments | Preview a document in a message and open it on tap | [Try it](https://boffincoders.github.io/document_viewer_plus/demo/?app=chat) |
+| Search every document | Search PDF, Word, slides, sheets and text at once | [Try it](https://boffincoders.github.io/document_viewer_plus/demo/?app=search) |
+| Review and approve | Pin notes and put stamps on a page, drag them, and change their color, style and size | [Try it](https://boffincoders.github.io/document_viewer_plus/demo/?app=review) |
 
 The [example app](example/) shows a thumbnail gallery of PDF, DOCX, PPTX,
 XLSX, DOC, CSV, text and Markdown files (from files and from bytes) with format badges, including

@@ -10,7 +10,7 @@ import '../../models/document_info.dart';
 import '../../models/document_outline.dart';
 import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
-import '../../platform/platform.dart';
+import '../background_parse.dart';
 import '../cancellation.dart';
 import '../office/office_raster.dart';
 import '../office/office_view.dart';
@@ -52,10 +52,7 @@ class DocRendererAdapter implements RendererAdapter {
   Future<OpenedDocument> open(
     LoadedDocument document, {
     String? password,
-  }) async {
-    final bytes = await _bytes(document);
-    return DocOpenedDocument(readDocText(bytes));
-  }
+  }) async => DocOpenedDocument(await parseInBackground(document, readDocText));
 }
 
 /// An open Word 97-2003 document.
@@ -371,8 +368,3 @@ TextSpan _spans(String page, TextStyle style, OfficePageDetails details) {
   }
   return TextSpan(style: style, children: children);
 }
-
-Future<Uint8List> _bytes(LoadedDocument document) => switch (document) {
-  LoadedBytes(:final bytes) => Future.value(bytes),
-  LoadedFile(:final path) => readFileBytes(path),
-};

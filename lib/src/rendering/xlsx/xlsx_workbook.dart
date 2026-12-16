@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import '../../models/document_exception.dart';
-import '../../widgets/document_links.dart';
+import '../../models/link_policy.dart';
 import '../drawing/chart_data.dart';
 import '../drawing/drawing_color.dart';
 import '../office/office_format.dart';

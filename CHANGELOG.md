@@ -3,6 +3,22 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.0
+
+- Windows and Linux, for every format except DOCX. DOCX needs a WebView, which
+  the package does not have there: `DocumentRenderer.isSupported` returns
+  `false` for it and opening one fails with `unsupportedFormat`. Linux has no
+  share sheet, so the toolbar saves a copy to the downloads folder instead.
+- PowerPoint, Excel, Word 97-2003, CSV, text and Markdown files are read in a
+  background isolate on every platform except the web, so a large file does not
+  freeze the app while it opens. Browsers have no isolates and still read them
+  on the page. In a widget test, opening such a file now needs
+  `tester.runAsync`.
+- The README has a banner and more badges.
+- The example has four small apps to copy: a reading library, a chat with
+  attachments, a search across documents, and a review with notes and stamps
+  that can be dragged and styled.
+
 ## 0.7.0
 
 - New formats: CSV and TSV, plain text, and Markdown, with search, summaries,

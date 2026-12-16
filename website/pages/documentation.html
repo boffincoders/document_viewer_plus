@@ -1,5 +1,5 @@
 ---
-title: Document Viewer Plus Documentation — Flutter PDF Viewer API
+title: Document Viewer Plus Documentation for Flutter
 description: Reference for DocumentViewer, the toolbar, DocumentController, search, summaries, thumbnails, DocumentRenderer, caching, errors and platforms.
 path: documentation/
 heading: Documentation
@@ -30,7 +30,7 @@ schema: article
   <table>
     <thead><tr><th>Source</th><th>Use</th><th>Notes</th></tr></thead>
     <tbody>
-      <tr><td><code>DocumentSource.file(path)</code></td><td>Local files</td><td>Android, iOS and macOS. Cache key includes size and modification time.</td></tr>
+      <tr><td><code>DocumentSource.file(path)</code></td><td>Local files</td><td>Every platform except the web. Cache key includes size and modification time.</td></tr>
       <tr><td><code>DocumentSource.bytes(bytes, name:, id:)</code></td><td>Memory</td><td>Pass <code>id</code> to skip hashing large documents for the cache key.</td></tr>
       <tr><td><code>DocumentSource.network(uri, headers:)</code></td><td>HTTP(S)</td><td>Downloaded into memory up to <code>maxDocumentBytes</code>. Headers are never logged.</td></tr>
     </tbody>
@@ -39,7 +39,7 @@ schema: article
   file name. CSV, text and Markdown are recognised by the extension, so give their bytes a <code>name</code>.
   PDF, DOCX, PPTX, XLSX, DOC (Word 97-2003), CSV, TXT and Markdown are supported. DOCX renders on the device
   with the bundled docx-preview library in a local page without network access: a WebView on Android, iOS and macOS,
-  an iframe on the web. The other formats are drawn as Flutter pages. DOC shows extracted text on reading pages.</p>
+  an iframe on the web. Windows and Linux do not show DOCX. The other formats are drawn as Flutter pages. DOC shows extracted text on reading pages.</p>
 
   <h2 id="viewer">DocumentViewer</h2>
   <table>
@@ -185,7 +185,7 @@ schema: article
   ),
 );</code></pre>
   <ul>
-    <li>Thumbnails are cached in memory and, on Android, iOS and macOS, in the app's private cache directory under hashed names.</li>
+    <li>Thumbnails are cached in memory and, except on the web, in the app's cache directory under hashed names.</li>
     <li>Request headers are part of the cache key only as a hash, so different credentials never share thumbnails.</li>
     <li>Nothing is uploaded: search and summaries run on the device.</li>
   </ul>
@@ -198,7 +198,7 @@ schema: article
       <tr><td>iOS 15+</td><td>Supported. Plain <code>http://</code> needs an App Transport Security exception.</td></tr>
       <tr><td>Web</td><td>Supported in JavaScript and WebAssembly builds. No file paths; network sources need CORS; memory-only thumbnail cache.</td></tr>
       <tr><td>macOS 12+</td><td>Supported. A sandboxed app needs <code>com.apple.security.network.client</code> for HTTP documents , <code>com.apple.security.files.user-selected.read-only</code> to open a picked file and <code>com.apple.security.print</code> for the Print button.</td></tr>
-      <tr><td>Windows, Linux</td><td>Not supported yet.</td></tr>
+      <tr><td>Windows, Linux</td><td>Supported, except DOCX. Linux has no share sheet, so the Share button saves a copy to the downloads folder.</td></tr>
     </tbody>
   </table>
 

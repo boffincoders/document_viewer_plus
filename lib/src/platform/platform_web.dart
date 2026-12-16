@@ -93,28 +93,35 @@ bool isFileSystemError(Object error) => false;
 ThumbnailStore defaultThumbnailStore(int maxBytes) =>
     NoThumbnailStore(maxBytes: maxBytes);
 
+/// Whether [createDocxSurface] works on this platform.
+bool get hasDocxSurface => true;
+
 /// A page that runs the DOCX viewer; [visible] says whether it will be shown.
 DocxSurface createDocxSurface({
   required Color background,
   required bool visible,
 }) => IframeDocxSurface(background: background, visible: visible);
 
-/// Shares [bytes] as a file named [name] of type [mimeType].
+/// Whether [shareDocumentBytes] only saves a copy; browsers can share.
+bool get sharingSavesCopy => false;
+
+/// Shares [bytes] as a file named [name] of type [mimeType]. Returns null: it
+/// reports no saved copy.
 ///
 /// A browser that can share a file opens its share sheet. Any other outcome,
 /// including a browser without that sheet, downloads the file. Dismissing the
 /// sheet completes normally. [origin] anchors the sheet on iPad; the browser
 /// sheet has no anchor, so this parameter is unused. Contents are not logged.
-Future<void> shareDocumentBytes({
+Future<String?> shareDocumentBytes({
   required Uint8List bytes,
   required String name,
   required String mimeType,
   Rect? origin,
 }) async {
-  if (await _browserShare(bytes, name, mimeType)) {
-    return;
+  if (!await _browserShare(bytes, name, mimeType)) {
+    _downloadSharedFile(bytes, name);
   }
-  _downloadSharedFile(bytes, name);
+  return null;
 }
 
 /// True when the share sheet accepted the file or the user dismissed it.
@@ -191,3 +198,13 @@ void _downloadSharedFile(Uint8List bytes, String name) {
 
 /// How long a download's blob URL stays valid after the click.
 const Duration _blobUrlLifetime = Duration(minutes: 1);
+
+/// Runs [work] once the browser has had a chance to draw.
+///
+/// Browsers have no isolates, so [work] still holds up the page while it
+/// runs. The pause first lets a loading indicator appear.
+Future<T> runInBackground<T>(FutureOr<T> Function() work) =>
+    Future.delayed(_frame, work);
+
+/// How long one frame takes on a 60 Hz screen.
+const Duration _frame = Duration(milliseconds: 16);

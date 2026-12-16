@@ -1,0 +1,61 @@
+---
+title: Flutter Document App Examples with Source Code
+description: Four small Flutter apps to copy, with live demos and source code. A reading library, chat attachments, search across documents, and review with notes.
+path: examples/apps/
+heading: Example apps to copy
+section: examples
+schema: article
+about: Flutter document viewer example apps
+---
+<article>
+  <p>Each app is one Dart file that runs on its own. Try it in the browser, then copy the parts you need.</p>
+  <div class="media-row four">
+    <figure><a href="{{ROOT}}demo/?app=library"><img src="{{ROOT}}assets/apps/library.jpg" alt="Flutter reading library with document covers and reading progress" width="390" height="640"></a><figcaption>Reading library</figcaption></figure>
+    <figure><a href="{{ROOT}}demo/?app=chat"><img src="{{ROOT}}assets/apps/chat.jpg" alt="Flutter chat with Word and PowerPoint attachment previews" width="390" height="640"></a><figcaption>Chat with attachments</figcaption></figure>
+    <figure><a href="{{ROOT}}demo/?app=search"><img src="{{ROOT}}assets/apps/search.jpg" alt="Flutter search results from several documents" width="390" height="640"></a><figcaption>Search every document</figcaption></figure>
+    <figure><a href="{{ROOT}}demo/?app=review"><img src="{{ROOT}}assets/apps/review.jpg" alt="Flutter document review with a pinned note, an approval stamp and its style controls" width="390" height="640"></a><figcaption>Review and approve</figcaption></figure>
+  </div>
+  <table>
+    <thead><tr><th>App</th><th>Shows how to</th><th></th></tr></thead>
+    <tbody>
+      <tr><td><strong>Reading library</strong></td><td>Show covers and progress, and open a document where the reader left it</td><td><a href="{{ROOT}}demo/?app=library">Try it</a> · <a href="https://github.com/boffincoders/document_viewer_plus/blob/main/example/lib/apps/library_app.dart" rel="noopener">Code</a></td></tr>
+      <tr><td><strong>Chat with attachments</strong></td><td>Preview a document in a message and open it on tap</td><td><a href="{{ROOT}}demo/?app=chat">Try it</a> · <a href="https://github.com/boffincoders/document_viewer_plus/blob/main/example/lib/apps/chat_app.dart" rel="noopener">Code</a></td></tr>
+      <tr><td><strong>Search every document</strong></td><td>Search PDF, Word, slides, sheets and text at once, and open a result at its match</td><td><a href="{{ROOT}}demo/?app=search">Try it</a> · <a href="https://github.com/boffincoders/document_viewer_plus/blob/main/example/lib/apps/search_app.dart" rel="noopener">Code</a></td></tr>
+      <tr><td><strong>Review and approve</strong></td><td>Pin notes and put stamps on a page, drag them, and change their color, style and size</td><td><a href="{{ROOT}}demo/?app=review">Try it</a> · <a href="https://github.com/boffincoders/document_viewer_plus/blob/main/example/lib/apps/review_app.dart" rel="noopener">Code</a></td></tr>
+    </tbody>
+  </table>
+
+  <h2>Run one</h2>
+<pre><code>git clone https://github.com/boffincoders/document_viewer_plus.git
+cd document_viewer_plus/example
+flutter run -t lib/apps/chat_app.dart</code></pre>
+
+  <h2>Continue where the reader left off</h2>
+  <p>The heart of the reading library. Store the position as JSON to keep it between launches:</p>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: path,
+  initialPosition: savedPosition,
+  onPositionChanged: (position) =&gt; save(position.toJson()),
+)</code></pre>
+
+  <h2>Preview an attachment</h2>
+<pre><code class="language-dart">DocumentThumbnail.file(path: path, width: 240, height: 180);
+
+final info = await DocumentRenderer.inspect(DocumentSource.file(path));
+print('${info.pageCount} pages');</code></pre>
+
+  <h2>Search many documents</h2>
+<pre><code class="language-dart">for (final source in sources) {
+  final matches = await DocumentRenderer.search(source, 'invoice');
+}</code></pre>
+
+  <h2>Pin something to a page</h2>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: path,
+  pageOverlayBuilder: (context, page) =&gt; page.pageIndex == 0
+      ? const Align(alignment: Alignment.topRight, child: Text('APPROVED'))
+      : null,
+)</code></pre>
+  <p>The review app keeps the place and the size as fractions of the page, so notes and stamps stay where they were put at
+  every zoom level. They are drawn over the page by your app and are not written into the file.</p>
+</article>

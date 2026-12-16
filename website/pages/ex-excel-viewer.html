@@ -1,0 +1,54 @@
+---
+title: Flutter Excel Viewer — Show XLSX Sheets with Charts
+description: Show Excel XLSX workbooks in Flutter with charts, conditional formatting, merged cells and frozen panes. Search cells and lay sheets out on A4 pages.
+path: examples/flutter-excel-viewer/
+heading: Flutter Excel (XLSX) viewer
+section: examples
+schema: article
+about: Flutter XLSX viewer
+---
+<article>
+  <div class="media-row">
+    <figure><img src="{{ROOT}}assets/media/xlsx-charts.png" alt="Excel sheet with conditional formatting and sparklines in a Flutter app" width="375" height="815"><figcaption>Conditional formatting and sparklines</figcaption></figure>
+    <figure><img src="{{ROOT}}assets/media/xlsx-paper.png" alt="Excel sheet laid out on A4 pages in a Flutter app" width="375" height="815" loading="lazy"><figcaption>The same viewer with A4 pages</figcaption></figure>
+  </div>
+  <p>To show an Excel file in Flutter, pass it to <code>DocumentViewer</code>. Each sheet is a page, drawn by the
+  package itself, without Excel and without a server.</p>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: '/documents/budget.xlsx',
+  toolbar: const DocumentToolbarOptions(title: 'budget.xlsx'),
+)</code></pre>
+
+  <h2>What is shown</h2>
+  <ul>
+    <li>Number formats, fonts, fills, borders, merged cells, column widths and frozen panes.</li>
+    <li>Charts, pictures, shapes and sparklines.</li>
+    <li>Color scales, data bars, icon sets and most rule-based conditional formats.</li>
+    <li>Links, including links to other sheets. The outline lists the sheets.</li>
+  </ul>
+
+  <h2>Lay a sheet out on paper</h2>
+  <p>Without a size, a sheet is one page as large as its cells. With one, it is split over as many pages as it
+  needs:</p>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: '/documents/budget.xlsx',
+  pageSize: DocumentPageSize.a4.landscape,
+  scrollDirection: Axis.vertical,
+)</code></pre>
+
+  <h2>Find a value in a workbook</h2>
+<pre><code class="language-dart">final matches = await DocumentRenderer.search(
+  DocumentSource.file('/documents/budget.xlsx'),
+  'Total',
+);
+for (final match in matches) {
+  print('Sheet ${match.pageIndex + 1}: ${match.context}');
+}</code></pre>
+
+  <h2>Limits</h2>
+  <p>It is a viewer, not a spreadsheet editor. A formula shows the value Excel saved, not a new calculation. Pivot
+  tables show their saved cells, date-based conditional formats are left out, and the old XLS format is not
+  supported. For CSV, see the <a href="{{ROOT}}examples/flutter-csv-markdown-viewer/">CSV, text and Markdown
+  viewer</a>.</p>
+  <p>Try <em>features.xlsx</em> in the <a href="{{ROOT}}demo/">live demo</a>.</p>
+</article>
