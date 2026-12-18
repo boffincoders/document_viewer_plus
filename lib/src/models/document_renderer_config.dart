@@ -23,6 +23,7 @@ class DocumentRendererConfig {
     this.diskCacheBytes = defaultDiskCacheBytes,
     this.maxConcurrentRenders = defaultMaxConcurrentRenders,
     this.ocr,
+    this.docxWithoutWebView = false,
   }) : assert(maxDocumentBytes > 0, 'maxDocumentBytes must be positive'),
        assert(memoryCacheBytes >= 0, 'memoryCacheBytes cannot be negative'),
        assert(diskCacheBytes >= 0, 'diskCacheBytes cannot be negative'),
@@ -86,6 +87,20 @@ class DocumentRendererConfig {
   /// ```
   final DocumentOcr? ocr;
 
+  /// Whether Word documents are drawn by Flutter instead of in a WebView.
+  ///
+  /// Windows and Linux always draw them with Flutter. On Android, iOS,
+  /// macOS and the web the default is a local web page; set this to `true`
+  /// to use the same renderer everywhere. Equations, text in columns and
+  /// text around pictures are simplified there.
+  ///
+  /// ```dart
+  /// DocumentRenderer.configure(
+  ///   const DocumentRendererConfig(docxWithoutWebView: true),
+  /// );
+  /// ```
+  final bool docxWithoutWebView;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentRendererConfig &&
@@ -95,7 +110,8 @@ class DocumentRendererConfig {
       other.memoryCacheBytes == memoryCacheBytes &&
       other.diskCacheBytes == diskCacheBytes &&
       other.maxConcurrentRenders == maxConcurrentRenders &&
-      other.ocr == ocr;
+      other.ocr == ocr &&
+      other.docxWithoutWebView == docxWithoutWebView;
 
   @override
   int get hashCode => Object.hash(
@@ -106,5 +122,6 @@ class DocumentRendererConfig {
     diskCacheBytes,
     maxConcurrentRenders,
     ocr,
+    docxWithoutWebView,
   );
 }

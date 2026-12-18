@@ -17,6 +17,7 @@ import '../summary/document_summarizer.dart';
 import 'cancellation.dart';
 import 'doc/doc_adapter.dart';
 import 'docx/docx_adapter.dart';
+import 'docx/docx_page_adapter.dart';
 import 'pdf/pdf_adapter.dart';
 import 'pptx/pptx_adapter.dart';
 import 'renderer_adapter.dart';
@@ -47,7 +48,7 @@ class RenderingEngine {
 
   static List<RendererAdapter> get _defaultAdapters => [
     const PdfRendererAdapter(),
-    if (hasDocxSurface) const DocxRendererAdapter(),
+    hasDocxSurface ? const DocxRendererAdapter() : const DocxPageAdapter(),
     const PptxRendererAdapter(),
     const XlsxRendererAdapter(),
     const DocRendererAdapter(),
@@ -96,7 +97,10 @@ class RenderingEngine {
   Set<DocumentFormat> get supportedFormats => _adapters.keys.toSet();
 
   /// The adapter for [format], or `null`.
-  RendererAdapter? adapterFor(DocumentFormat format) => _adapters[format];
+  RendererAdapter? adapterFor(DocumentFormat format) =>
+      format == DocumentFormat.docx && _config.docxWithoutWebView
+      ? const DocxPageAdapter()
+      : _adapters[format];
 
   /// Loads and opens [source]. The caller must dispose the result.
   Future<OpenedDocument> open(
@@ -106,7 +110,7 @@ class RenderingEngine {
   }) async {
     final loaded = await loader.load(source, cancellation: cancellation);
     cancellation?.throwIfCancelled();
-    final adapter = _adapters[loaded.format];
+    final adapter = adapterFor(loaded.format);
     if (adapter == null) {
       throw DocumentException(
         DocumentErrorCode.unsupportedFormat,
@@ -256,7 +260,9 @@ class RenderingEngine {
     }
     final documentKey = await loader.cacheKeyOf(source);
     cancellation?.throwIfCancelled();
-    final key = '$documentKey|$pageIndex|${maxWidth}x$maxHeight';
+    // The two ways of drawing Word documents look different.
+    final look = _config.docxWithoutWebView ? '|pages' : '';
+    final key = '$documentKey|$pageIndex|${maxWidth}x$maxHeight$look';
     final cached = _config.memoryCacheBytes > 0 ? memoryCache.get(key) : null;
     if (cached != null) {
       return cached;

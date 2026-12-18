@@ -37,9 +37,10 @@ schema: article
   </table>
   <p>The format is detected from the content when the whole file is available, so PDF and Office bytes need no
   file name. CSV, text and Markdown are recognised by the extension, so give their bytes a <code>name</code>.
-  PDF, DOCX, PPTX, XLSX, DOC (Word 97-2003), CSV, TXT and Markdown are supported. DOCX renders on the device
-  with the bundled docx-preview library in a local page without network access: a WebView on Android, iOS and macOS,
-  an iframe on the web. Windows and Linux do not show DOCX. The other formats are drawn as Flutter pages. DOC shows extracted text on reading pages.</p>
+  PDF, DOCX, PPTX, XLSX, DOC (Word 97-2003), CSV, TXT and Markdown are supported. DOCX renders on the device:
+  as Flutter pages on Windows and Linux, and with the bundled docx-preview library in a local page without network
+  access on Android, iOS and macOS (a WebView) and on the web (an iframe).
+  <code>DocumentRendererConfig(docxWithoutWebView: true)</code> uses Flutter pages everywhere. The other formats are drawn as Flutter pages. DOC shows extracted text on reading pages.</p>
 
   <h2 id="viewer">DocumentViewer</h2>
   <table>
@@ -198,7 +199,7 @@ schema: article
       <tr><td>iOS 15+</td><td>Supported. Plain <code>http://</code> needs an App Transport Security exception.</td></tr>
       <tr><td>Web</td><td>Supported in JavaScript and WebAssembly builds. No file paths; network sources need CORS; memory-only thumbnail cache.</td></tr>
       <tr><td>macOS 12+</td><td>Supported. A sandboxed app needs <code>com.apple.security.network.client</code> for HTTP documents , <code>com.apple.security.files.user-selected.read-only</code> to open a picked file and <code>com.apple.security.print</code> for the Print button.</td></tr>
-      <tr><td>Windows, Linux</td><td>Supported, except DOCX. Linux has no share sheet, so the Share button saves a copy to the downloads folder.</td></tr>
+      <tr><td>Windows, Linux</td><td>Supported. Linux has no share sheet, so the Share button saves a copy to the downloads folder.</td></tr>
     </tbody>
   </table>
 
@@ -212,7 +213,8 @@ schema: article
     replaced.</li>
     <li>XLSX shows cached formula values, with number formats as in Excel (English, United States). Date-based
     conditional formats are left out, and pattern and gradient fills become one color.</li>
-    <li>DOCX charts are not drawn. DOC pages are reading pages of the text, not Word's printed layout. Markdown leaves
+    <li>DOCX in a WebView does not draw charts. DOCX as Flutter pages writes equations as plain text, shows text columns
+    as one column and puts text below a picture instead of around it. DOC pages are reading pages of the text, not Word's printed layout. Markdown leaves
     HTML tags and pictures out.</li>
     <li>Search and summaries need a text layer. For scanned PDFs, pass your own OCR engine as
     <code>DocumentRendererConfig.ocr</code>; none is included.</li>

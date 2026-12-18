@@ -2,18 +2,10 @@ import 'dart:async';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus_example/main.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
-
-/// Whether this platform can show DOCX files. They need a WebView, which
-/// `webview_flutter` does not have on Windows and Linux.
-final bool showsDocx =
-    kIsWeb ||
-    (defaultTargetPlatform != TargetPlatform.windows &&
-        defaultTargetPlatform != TargetPlatform.linux);
 
 /// Pumps frames until [finder] matches, using real time (works on devices).
 Future<void> pumpUntil(
@@ -335,26 +327,50 @@ void main() {
       expect(text.pages.first, contains('Quarterly Field Report'));
       expect(text.pages.last, contains('Second page'));
     }
-  }, skip: !showsDocx);
+  });
 
-  testWidgets('DOCX says so where it cannot be shown', (tester) async {
-    final items = await loadGallery();
-    await expectLater(
-      DocumentRenderer.inspect(
-        items.firstWhere((item) => item.title == 'sample.docx').source,
-      ),
-      throwsA(
-        isA<DocumentException>().having(
-          (error) => error.code,
-          'code',
-          DocumentErrorCode.unsupportedFormat,
-        ),
-      ),
+  testWidgets('DOCX without a WebView: pages, text, search and viewer', (
+    tester,
+  ) async {
+    DocumentRenderer.configure(
+      const DocumentRendererConfig(docxWithoutWebView: true),
     );
-    await tester.pumpWidget(const DocumentViewerPlusExample());
-    await openTile(tester, 'sample.docx');
-    await pumpUntil(tester, find.text('This file type is not supported.'));
-  }, skip: showsDocx);
+    addTearDown(
+      () => DocumentRenderer.configure(const DocumentRendererConfig()),
+    );
+    final items = await loadGallery();
+    DocumentSource source(String title) =>
+        items.firstWhere((item) => item.title == title).source;
+    for (final title in ['sample.docx', 'sample.docx (bytes)']) {
+      expect(
+        (await DocumentRenderer.inspect(source(title))).pageCount,
+        2,
+        reason: title,
+      );
+    }
+    final report = source('report.docx');
+    expect((await DocumentRenderer.inspect(report)).pageCount, 3);
+    final text = await DocumentRenderer.extractText(report);
+    // The first page has a header of its own, without a page number.
+    for (var page = 1; page < 3; page++) {
+      expect(text.pages[page], contains('Page ${page + 1} of 3'));
+    }
+    final png = await DocumentRenderer.thumbnail(source: report, pageIndex: 1);
+    expect(png.sublist(0, 4), [137, 80, 78, 71]);
+
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_viewer(report, controller));
+    await pumpUntilTrue(tester, () => controller.isReady);
+    expect(controller.pageCount, 3);
+    expect(controller.outline, isNotEmpty);
+    expect(await controller.search('log'), greaterThan(0));
+    await controller.goToPage(2);
+    await pumpUntilTrue(tester, () => controller.pageIndex == 2);
+    await controller.setZoom(1.5);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('DOCX viewer pages, search and overlays', (tester) async {
     await tester.pumpWidget(const DocumentViewerPlusExample());
@@ -414,7 +430,7 @@ void main() {
       find.text('1 / 2'),
       timeout: const Duration(seconds: 60),
     );
-  }, skip: !showsDocx);
+  });
 
   testWidgets('PPTX, XLSX and DOC render pages and text', (tester) async {
     final items = await loadGallery();
@@ -634,13 +650,13 @@ void main() {
     final titles = [for (final entry in controller.outline) entry.title];
     expect(titles, ['Harbor guide', 'Wide chart of tides', 'After the trip']);
     expect(controller.outline.first.children.single.title, 'Before you sail');
-  }, skip: !showsDocx);
+  });
 
   testWidgets('a document opens again where it was left', (tester) async {
     final items = await loadGallery();
     for (final name in [
       'article.pdf',
-      if (showsDocx) 'features.docx',
+      'features.docx',
       'features.pptx',
       'sample.txt',
     ]) {
@@ -764,8 +780,11 @@ void main() {
       );
       await settleRoute(tester);
       final moved = tester.getCenter(mark) - before;
-      expect(moved.dx, closeTo(-40, 1));
-      expect(moved.dy, closeTo(80, 1));
+      // iOS counts the first step twice when two moves arrive in one frame,
+      // and the drag has 24 steps, the longest 3.4 pixels.
+      const step = 3.5;
+      expect(moved.dx, closeTo(-40, step));
+      expect(moved.dy, closeTo(80, step));
     }
 
     // A tap on the pin opens the note.

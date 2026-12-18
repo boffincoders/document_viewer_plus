@@ -100,6 +100,7 @@ class PptxRun {
     this.capitals = false,
     this.link,
     this.slideLink,
+    this.box,
   });
 
   /// The text.
@@ -143,6 +144,34 @@ class PptxRun {
 
   /// The zero-based slide this text links to.
   final int? slideLink;
+
+  /// Empty room in the line in place of the text, such as a tab or the place
+  /// of a picture, in slide pixels.
+  final Size? box;
+
+  /// This run with other [text], and the room [box] in its place.
+  PptxRun withText(String text, {Size? box}) => _copy(text, box, slideLink);
+
+  /// This run as a link to [page], or without one.
+  PptxRun toPage(int? page) => _copy(text, box, page);
+
+  PptxRun _copy(String text, Size? box, int? slideLink) => PptxRun(
+    text: text,
+    fontSize: fontSize,
+    bold: bold,
+    italic: italic,
+    underline: underline,
+    strike: strike,
+    color: color,
+    highlight: highlight,
+    letterSpacing: letterSpacing,
+    font: font,
+    raised: raised,
+    capitals: capitals,
+    link: link,
+    slideLink: slideLink,
+    box: box,
+  );
 }
 
 /// One paragraph of a text box.
@@ -198,6 +227,20 @@ class PptxParagraph {
 
   /// The text of the runs.
   String get text => runs.map((run) => run.text).join();
+
+  PptxParagraph _later(int characters) => PptxParagraph(
+    runs: runs,
+    start: start < 0 ? start : start + characters,
+    align: align,
+    bullet: bullet,
+    indent: indent,
+    hanging: hanging,
+    spaceBefore: spaceBefore,
+    spaceAfter: spaceAfter,
+    lineHeight: lineHeight,
+    exactLineHeight: exactLineHeight,
+    rightToLeft: rightToLeft,
+  );
 }
 
 /// The text in a shape or a table cell.
@@ -228,6 +271,16 @@ class PptxText {
 
   /// Whether there is nothing to draw.
   bool get isEmpty => paragraphs.every((p) => p.text.trim().isEmpty);
+
+  PptxText _later(int characters) => PptxText(
+    paragraphs: [
+      for (final paragraph in paragraphs) paragraph._later(characters),
+    ],
+    insets: insets,
+    verticalAlign: verticalAlign,
+    wrap: wrap,
+    quarterTurns: quarterTurns,
+  );
 }
 
 /// A cell of a table.
@@ -379,6 +432,36 @@ class PptxShape {
   /// The color of a plain fill, or null for none or a gradient.
   Color? get fill =>
       fillStyle?.colors.length == 1 ? fillStyle!.colors.single : null;
+
+  /// This shape with the bounds [rect], turned by [rotation] more, with its
+  /// text [characters] further on in the text of the page. [link] replaces its link.
+  PptxShape placed(
+    Rect rect, {
+    int characters = 0,
+    double rotation = 0,
+    Uri? link,
+  }) => PptxShape(
+    rect: rect,
+    text: text,
+    start: start + characters,
+    end: end + characters,
+    geometry: geometry,
+    adjust: adjust,
+    outline: outline,
+    fillStyle: fillStyle,
+    line: line,
+    shadow: shadow,
+    rotation: this.rotation + rotation,
+    flipX: flipX,
+    flipY: flipY,
+    body: body?._later(characters),
+    imageBytes: imageBytes,
+    crop: crop,
+    chart: chart,
+    table: table,
+    link: link ?? this.link,
+    slideLink: slideLink,
+  );
 
   PptxRun? get _firstRun => body?.paragraphs.expand((p) => p.runs).firstOrNull;
 

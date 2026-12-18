@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+import '../drawing/font_fallback.dart';
 import 'pptx_model.dart';
 
 /// Single line spacing, as a multiple of the font size.
@@ -13,11 +14,6 @@ const double _raisedSize = 0.66;
 
 /// A part of a slide's text to draw with a background color.
 typedef PptxMark = ({int start, int end, Color color});
-
-/// A generic name that only Android and the web know, and the fonts other
-/// platforms have instead.
-const String _monospace = 'monospace';
-const List<String> _monospaceFonts = ['Menlo', 'Consolas', 'Courier New'];
 
 const Map<String, String> _superscripts = {
   '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', //
@@ -53,7 +49,7 @@ TextStyle _style(PptxRun run, PptxParagraph paragraph, double scale) {
   final (_, size) = _shown(run);
   return TextStyle(
     fontFamily: run.font,
-    fontFamilyFallback: run.font == _monospace ? _monospaceFonts : null,
+    fontFamilyFallback: fontFallback(run.font),
     fontSize: run.fontSize * scale * size,
     height: exact == null || run.fontSize <= 0
         ? _singleSpacing * paragraph.lineHeight
@@ -88,6 +84,18 @@ TextSpan pptxSpan(
   var offset = paragraph.start;
   for (final run in paragraph.runs) {
     final style = _style(run, paragraph, scale);
+    if (run.box case final Size box) {
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.aboveBaseline,
+          baseline: TextBaseline.alphabetic,
+          style: style,
+          child: SizedBox.fromSize(size: box * scale),
+        ),
+      );
+      offset += run.text.length;
+      continue;
+    }
     final (text, _) = _shown(run);
     final tap = recognizer?.call(run);
     final cuts = <int>{0, text.length};
@@ -127,6 +135,37 @@ TextSpan pptxSpan(
   );
 }
 
+/// [paragraph] laid out in [width], which the caller disposes. It is at least
+/// [minWidth] wide, which matters for text that is not on the left.
+///
+/// ```dart
+/// final painter = pptxPainter(paragraph, 1, 400);
+/// ```
+TextPainter pptxPainter(
+  PptxParagraph paragraph,
+  double scale,
+  double width, {
+  double minWidth = 0,
+}) {
+  final boxes = paragraph.runs.map((run) => run.box).nonNulls;
+  final painter = TextPainter(
+    text: pptxSpan(paragraph, scale),
+    textDirection: _direction(paragraph),
+    textAlign: paragraph.align,
+  );
+  if (boxes.isNotEmpty) {
+    painter.setPlaceholderDimensions([
+      for (final box in boxes)
+        PlaceholderDimensions(
+          size: box * scale,
+          alignment: PlaceholderAlignment.aboveBaseline,
+          baseline: TextBaseline.alphabetic,
+        ),
+    ]);
+  }
+  return painter..layout(minWidth: minWidth, maxWidth: width);
+}
+
 TextDirection _direction(PptxParagraph paragraph) =>
     paragraph.rightToLeft ? TextDirection.rtl : TextDirection.ltr;
 
@@ -149,11 +188,7 @@ final class PptxTextLayout {
     for (var i = 0; i < text.paragraphs.length; i++) {
       final paragraph = text.paragraphs[i];
       final indent = paragraph.indent * scale;
-      final painter = TextPainter(
-        text: pptxSpan(paragraph, scale),
-        textDirection: _direction(paragraph),
-        textAlign: paragraph.align,
-      )..layout(maxWidth: math.max(1, room - indent));
+      final painter = pptxPainter(paragraph, scale, math.max(1, room - indent));
       _painters.add(painter);
       final bullet = paragraph.bullet;
       _bullets.add(

@@ -644,3 +644,48 @@ Future<Set<int>> paintedColors(
         0xFF000000 | bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2],
   };
 }
+
+/// A Word document made of [body], the XML inside `w:body`. [parts] are more
+/// files of the package by name, and [links] the addresses of hyperlinks by
+/// id. Styles, numbering, settings and notes are found by their usual names.
+Uint8List wordFile(
+  String body, {
+  Map<String, String> parts = const {},
+  Map<String, List<int>> media = const {},
+  Map<String, String> links = const {},
+}) {
+  const office =
+      'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  String type(String name) => name.startsWith('word/theme')
+      ? 'theme'
+      : name.startsWith('word/media')
+      ? 'image'
+      : RegExp(r'word/([a-z]+)').firstMatch(name)![1]!;
+  final names = [...parts.keys, ...media.keys];
+  final relations = [
+    for (final name in names)
+      '<Relationship Id="${name.split('/').last.split('.').first}" '
+          'Type="$office/${type(name)}" Target="${name.substring(5)}"/>',
+    for (final MapEntry(:key, :value) in links.entries)
+      '<Relationship Id="$key" Type="$office/hyperlink" Target="$value" '
+          'TargetMode="External"/>',
+  ].join();
+  return zipStored([
+    (
+      'word/document.xml',
+      utf8.encode('<w:document><w:body>$body</w:body></w:document>'),
+    ),
+    (
+      'word/_rels/document.xml.rels',
+      utf8.encode('<Relationships>$relations</Relationships>'),
+    ),
+    for (final MapEntry(:key, :value) in parts.entries)
+      (key, utf8.encode(value)),
+    for (final MapEntry(:key, :value) in media.entries) (key, value),
+  ]);
+}
+
+/// A Word paragraph with [text] and the paragraph [properties].
+String wordParagraph(String text, [String properties = '']) =>
+    '<w:p><w:pPr>$properties</w:pPr>'
+    '<w:r><w:t xml:space="preserve">$text</w:t></w:r></w:p>';
