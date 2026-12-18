@@ -66,6 +66,7 @@ const List<String> bundledDocuments = [
   'features.pptx',
   'features.xlsx',
   'features.docx',
+  'report.docx',
   'article.pdf',
   'sample.docx',
   'sample.pptx',
@@ -200,6 +201,20 @@ class GalleryPage extends StatefulWidget {
 class _GalleryPageState extends State<GalleryPage> {
   late Future<List<GalleryItem>> _items = loadGallery();
 
+  /// Draws Word documents with Flutter instead of a WebView, or goes back.
+  ///
+  /// Windows and Linux have no WebView and always draw them with Flutter. An
+  /// app sets this once, before it shows documents.
+  void _toggleWordWithoutWebView() {
+    setState(() {
+      DocumentRenderer.configure(
+        DocumentRendererConfig(
+          docxWithoutWebView: !DocumentRenderer.config.docxWithoutWebView,
+        ),
+      );
+    });
+  }
+
   Future<void> _clearCache() async {
     await DocumentRenderer.clearCache();
     if (!mounted) {
@@ -275,10 +290,20 @@ class _GalleryPageState extends State<GalleryPage> {
             icon: const Icon(Icons.link),
             onPressed: _openUrl,
           ),
-          IconButton(
-            tooltip: 'Clear thumbnail cache',
-            icon: const Icon(Icons.delete_sweep_outlined),
-            onPressed: _clearCache,
+          PopupMenuButton<VoidCallback>(
+            key: const ValueKey('gallery-menu'),
+            onSelected: (action) => action(),
+            itemBuilder: (context) => [
+              CheckedPopupMenuItem(
+                value: _toggleWordWithoutWebView,
+                checked: DocumentRenderer.config.docxWithoutWebView,
+                child: const Text('Word without WebView'),
+              ),
+              PopupMenuItem(
+                value: _clearCache,
+                child: const Text('Clear thumbnail cache'),
+              ),
+            ],
           ),
         ],
       ),
@@ -290,6 +315,8 @@ class _GalleryPageState extends State<GalleryPage> {
             return const Center(child: CircularProgressIndicator());
           }
           return GridView.builder(
+            // New thumbnails when Word documents are drawn another way.
+            key: ValueKey(DocumentRenderer.config.docxWithoutWebView),
             padding: const EdgeInsets.all(16),
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 180,

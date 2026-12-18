@@ -14,21 +14,18 @@ const Map<String, String> _files = {
   'sample.txt': 'Meadow notes.txt',
 };
 
-/// Loads the bundled sample files this platform can show.
+/// Loads the bundled sample files.
 ///
 /// Your app has its own documents instead, for example
 /// `DocumentSource.file(path)` or `DocumentSource.network(uri)`.
 Future<List<SampleDocument>> loadSampleDocuments() async => [
   for (final MapEntry(key: file, value: title) in _files.entries)
-    if (DocumentRenderer.isSupported(DocumentFormat.docx) ||
-        !file.endsWith('.docx'))
-      (
-        title: title,
-        source: DocumentSource.bytes(
-          (await rootBundle.load('assets/documents/$file')).buffer
-              .asUint8List(),
-          name: title,
-          id: 'sample-$file',
-        ),
+    (
+      title: title,
+      source: DocumentSource.bytes(
+        (await rootBundle.load('assets/documents/$file')).buffer.asUint8List(),
+        name: title,
+        id: 'sample-$file',
       ),
+    ),
 ];
