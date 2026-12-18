@@ -26,6 +26,8 @@ void main() {
       'notes.docx',
     );
     expect(documentShareName(null, DocumentFormat.xlsx), 'document.xlsx');
+    expect(documentShareName(null, DocumentFormat.xls), 'document.xls');
+    expect(documentMimeType(DocumentFormat.xls), 'application/vnd.ms-excel');
     expect(
       documentShareName(
         const DocumentSource.file('blob:http://localhost/abc'),

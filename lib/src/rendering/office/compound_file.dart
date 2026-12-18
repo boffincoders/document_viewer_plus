@@ -54,11 +54,15 @@ class CompoundFile {
     final entries = _entries(directory);
     final streams = <String, _StreamLocation>{};
     _StreamLocation? root;
-    for (final entry in entries) {
-      if (entry.type == 5) {
-        root = entry.location;
-      } else if (entry.type == 2 && entry.name.isNotEmpty) {
+    final own = _ownStreams(entries);
+    for (final entry in own.isEmpty ? entries : own) {
+      if (entry.type == _streamType && entry.name.isNotEmpty) {
         streams[entry.name] = entry.location;
+      }
+    }
+    for (final entry in entries) {
+      if (entry.type == _rootType) {
+        root = entry.location;
       }
     }
     Uint8List miniBytes = Uint8List(0);
@@ -203,11 +207,50 @@ final class _StreamLocation {
 }
 
 final class _DirectoryEntry {
-  const _DirectoryEntry(this.name, this.type, this.location);
+  const _DirectoryEntry(
+    this.name,
+    this.type,
+    this.location, {
+    required this.left,
+    required this.right,
+    required this.child,
+  });
 
   final String name;
   final int type;
   final _StreamLocation location;
+
+  /// The entries before and after this one in its folder, and the first one
+  /// inside it, by position in the directory.
+  final int left;
+  final int right;
+  final int child;
+}
+
+/// The kinds of directory entries: none, a stream and the root.
+const int _noType = 0;
+const int _streamType = 2;
+const int _rootType = 5;
+
+/// The streams of the document itself, without those of documents embedded
+/// in it, which may have the same names. Empty when the folders of the
+/// directory are not linked.
+List<_DirectoryEntry> _ownStreams(List<_DirectoryEntry> entries) {
+  final root = entries.where((entry) => entry.type == _rootType).firstOrNull;
+  final found = <_DirectoryEntry>[];
+  final seen = <int>{};
+  final open = [?root?.child];
+  while (open.isNotEmpty) {
+    final at = open.removeLast();
+    if (at < entries.length && seen.add(at)) {
+      final entry = entries[at];
+      open.addAll([entry.left, entry.right]);
+      if (entry.type == _streamType) {
+        found.add(entry);
+      }
+    }
+  }
+  return found;
 }
 
 /// Whether [bytes] begin with the OLE compound-file signature.
@@ -354,20 +397,26 @@ List<_DirectoryEntry> _entries(Uint8List directory) {
     offset += _directoryEntryBytes
   ) {
     final type = directory[offset + 0x42];
-    if (type == 0) {
-      continue;
-    }
     final nameBytes = data.getUint16(offset + 0x40, Endian.little);
     final chars = nameBytes ~/ 2 - 1;
     final name = chars <= 0 || chars > 31
         ? ''
         : String.fromCharCodes(_utf16(directory, offset, chars));
     final start = data.getUint32(offset + 0x74, Endian.little);
-    if (data.getUint32(offset + 0x7C, Endian.little) != 0) {
+    if (type != _noType && data.getUint32(offset + 0x7C, Endian.little) != 0) {
       throw _tooLarge;
     }
     final size = data.getUint32(offset + 0x78, Endian.little);
-    entries.add(_DirectoryEntry(name, type, _StreamLocation(start, size)));
+    entries.add(
+      _DirectoryEntry(
+        name,
+        type,
+        _StreamLocation(start, size),
+        left: data.getUint32(offset + 0x44, Endian.little),
+        right: data.getUint32(offset + 0x48, Endian.little),
+        child: data.getUint32(offset + 0x4C, Endian.little),
+      ),
+    );
   }
   return entries;
 }

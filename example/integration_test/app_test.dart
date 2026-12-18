@@ -432,11 +432,12 @@ void main() {
     );
   });
 
-  testWidgets('PPTX, XLSX and DOC render pages and text', (tester) async {
+  testWidgets('PPTX, XLSX, XLS and DOC render pages and text', (tester) async {
     final items = await loadGallery();
     const expected = {
       'sample.pptx': DocumentFormat.pptx,
       'sample.xlsx': DocumentFormat.xlsx,
+      'sample.xls': DocumentFormat.xls,
       'sample.doc': DocumentFormat.doc,
     };
     for (final entry in expected.entries) {
@@ -459,6 +460,11 @@ void main() {
     );
     expect(book.pages.first, contains('240'));
     expect(book.pages.last, contains('filtration'));
+    final old = await DocumentRenderer.extractText(
+      items.firstWhere((item) => item.title == 'sample.xls').source,
+    );
+    expect(old.pages.first, contains(r'$240.00'));
+    expect(old.pages.last, contains('filtration'));
     final doc = await DocumentRenderer.extractText(
       items.firstWhere((item) => item.title == 'sample.doc').source,
     );

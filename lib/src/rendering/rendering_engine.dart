@@ -51,6 +51,7 @@ class RenderingEngine {
     hasDocxSurface ? const DocxRendererAdapter() : const DocxPageAdapter(),
     const PptxRendererAdapter(),
     const XlsxRendererAdapter(),
+    const XlsRendererAdapter(),
     const DocRendererAdapter(),
     const CsvRendererAdapter(),
     const TextRendererAdapter(),

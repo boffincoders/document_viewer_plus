@@ -132,6 +132,11 @@ void main() {
         (await loader.load(DocumentSource.file(path))).format,
         DocumentFormat.doc,
       );
+      File(path).writeAsBytesSync(fixtureBytes('sample.xls'));
+      expect(
+        (await loader.load(DocumentSource.file(path))).format,
+        DocumentFormat.xls,
+      );
     });
 
     test('empty and oversized bytes fail', () async {

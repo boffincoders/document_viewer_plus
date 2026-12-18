@@ -77,6 +77,7 @@ void main() {
     'features.xlsx': XlsxRendererAdapter(),
     'colorful.xlsx': XlsxRendererAdapter(),
     'formats.xlsx': XlsxRendererAdapter(),
+    'sample.xls': XlsRendererAdapter(),
     'sample.doc': DocRendererAdapter(),
     'sample.csv': CsvRendererAdapter(),
     'sample.txt': TextRendererAdapter(),

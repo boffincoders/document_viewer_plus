@@ -18,6 +18,7 @@ const List<String> pickableExtensions = [
   'doc',
   'pptx',
   'xlsx',
+  'xls',
   'csv',
   'txt',
   'md',
@@ -71,6 +72,7 @@ const List<String> bundledDocuments = [
   'sample.docx',
   'sample.pptx',
   'sample.xlsx',
+  'sample.xls',
   'sample.doc',
   'sample.md',
   'sample.csv',
@@ -169,6 +171,7 @@ Future<List<GalleryItem>> loadGallery() async {
     'sample.docx',
     'sample.pptx',
     'sample.xlsx',
+    'sample.xls',
     'sample.doc',
   ]) {
     final bytes = await rootBundle.load('assets/documents/$name');
