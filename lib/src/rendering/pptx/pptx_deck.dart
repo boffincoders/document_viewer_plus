@@ -330,6 +330,16 @@ final class OfficeDrawingReader {
     XmlNode node,
     Size size,
     StringBuffer text,
+  ) => [for (final (shape, _) in readAll(name, node, size, text)) shape];
+
+  /// Like [read], with the element each shape was made from. Shapes that
+  /// hold the text of a Word document are kept even when nothing else of
+  /// them is drawn.
+  List<(PptxShape, XmlNode)> readAll(
+    String name,
+    XmlNode node,
+    Size size,
+    StringBuffer text,
   ) {
     final part = _package.part(name);
     if (part == null) {
@@ -344,7 +354,7 @@ final class OfficeDrawingReader {
       text: text,
       resolve: resolve,
     );
-    if (node.name == 'grpSp') {
+    if (_groups.contains(node.name)) {
       final found = <_RawShape>[];
       final box = _Box.read(node.at(['grpSpPr', 'xfrm']));
       final own = box?.rect ?? Offset.zero & size;
@@ -368,9 +378,15 @@ final class OfficeDrawingReader {
         bounds: Offset.zero & size,
       );
     }
-    return builder.shapes;
+    return [
+      for (var i = 0; i < builder.shapes.length; i++)
+        (builder.shapes[i], builder._sources[i]),
+    ];
   }
 }
+
+/// A group of shapes, and Word's names for a group and a canvas.
+const Set<String> _groups = {'grpSp', 'wgp', 'wpc'};
 
 /// Text in a worksheet's shapes is 11 points unless it says otherwise.
 final PptxTextStyles _drawingDefaults = PptxTextStyles.sized(1100);
@@ -492,9 +508,9 @@ final class _DeckReader {
   void _collect(XmlNode tree, _Frame frame, List<_RawShape> found, int depth) {
     for (final node in tree.children) {
       switch (node.name) {
-        case 'sp' || 'pic' || 'cxnSp' || 'graphicFrame':
+        case 'sp' || 'wsp' || 'pic' || 'cxnSp' || 'graphicFrame':
           found.add(_RawShape(node, frame));
-        case 'grpSp' when depth < _maxGroupDepth:
+        case 'grpSp' || 'wgp' when depth < _maxGroupDepth:
           _collect(node, _group(node, frame), found, depth + 1);
         case 'AlternateContent':
           // Newer content comes with an older form every program can draw.
@@ -553,6 +569,9 @@ final class _SlideBuilder {
   final _Template? master;
   final Map<String, Color> palette;
   final List<PptxShape> shapes = [];
+
+  /// The element each of [shapes] was made from.
+  final List<XmlNode> _sources = [];
   final StringBuffer text;
   final List<ChartCell> Function(String reference)? resolve;
   String title = '';
@@ -617,7 +636,7 @@ final class _SlideBuilder {
       searchable: searchable,
     );
     final value = body.value;
-    if (body.text.isEmpty && look.isEmpty) {
+    if (body.text.isEmpty && look.isEmpty && raw.node.child('txbx') == null) {
       return;
     }
     if (searchable) {
@@ -635,6 +654,7 @@ final class _SlideBuilder {
     final link = searchable
         ? _link(raw.properties?.child('hlinkClick'), part) ?? body.link
         : null;
+    _sources.add(raw.node);
     shapes.add(
       PptxShape(
         rect: placed.rect,
@@ -735,6 +755,7 @@ final class _SlideBuilder {
         if (searchable) {
           text.writeln(chart.text);
         }
+        _sources.add(raw.node);
         shapes.add(
           PptxShape(
             rect: box.rect,
@@ -848,6 +869,7 @@ final class _SlideBuilder {
       rows.add(cells);
     }
     final all = text.toString();
+    _sources.add(table);
     shapes.add(
       PptxShape(
         rect: rect,
