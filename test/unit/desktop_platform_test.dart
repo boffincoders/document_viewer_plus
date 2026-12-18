@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/platform/platform_io.dart';
 import 'package:document_viewer_plus/src/rendering/docx/docx_adapter.dart';
+import 'package:document_viewer_plus/src/rendering/docx/docx_page_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/pdf/pdf_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/rendering_engine.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
@@ -12,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../helpers.dart';
 
 void main() {
-  test('DOCX fails clearly where there is no WebView', () async {
+  test('the WebView adapter fails clearly where there is none', () async {
     // Nothing registers a WebView here, as on Windows and Linux.
     await expectLater(
       const DocxRendererAdapter().open(
@@ -34,12 +35,13 @@ void main() {
     );
   });
 
-  test('DOCX counts as supported only where there is a WebView', () {
+  test('DOCX is drawn by Flutter where there is no WebView', () {
     expect(hasDocxSurface, isFalse);
-    expect(RenderingEngine().supportedFormats, {
+    final engine = RenderingEngine();
+    expect(engine.adapterFor(DocumentFormat.docx), isA<DocxPageAdapter>());
+    expect(engine.supportedFormats, {
       for (final format in DocumentFormat.values)
-        if (format != DocumentFormat.docx && format != DocumentFormat.unknown)
-          format,
+        if (format != DocumentFormat.unknown) format,
     });
   });
 

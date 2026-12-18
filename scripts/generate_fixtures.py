@@ -1991,6 +1991,190 @@ def build_features_docx():
     ])
 
 
+def build_report_docx():
+    """A report with most of what Word documents hold, on four pages."""
+    wp = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+    wps = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+    pic = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+    mc = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+    names = (f'xmlns:w="{W}" xmlns:r="{R}" xmlns:wp="{wp}" xmlns:a="{A}" xmlns:pic="{pic}" xmlns:c="{C}" '
+             f'xmlns:wps="{wps}" xmlns:mc="{mc}" xmlns:v="urn:schemas-microsoft-com:vml"')
+    long_text = ("The orchard had a dry spring and a wet summer, so the early trees carried little fruit "
+                 "while the late ones did better than in any year since the new rows were planted. ")
+
+    def run(text, props=""):
+        properties = f"<w:rPr>{props}</w:rPr>" if props else ""
+        return f'<w:r>{properties}<w:t xml:space="preserve">{_xml(text)}</w:t></w:r>'
+
+    def p(content, style=None, props=""):
+        name = f'<w:pStyle w:val="{style}"/>' if style else ""
+        properties = f"<w:pPr>{name}{props}</w:pPr>" if name or props else ""
+        return f"<w:p>{properties}{content}</w:p>"
+
+    def mark(kind):
+        return f'<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>'
+
+    def field(code, result, props=""):
+        return (mark("begin") + f'<w:r><w:instrText xml:space="preserve"> {code} </w:instrText></w:r>'
+                + mark("separate") + run(result, props) + mark("end"))
+
+    def heading(level, text, bookmark, start=False):
+        page = "<w:r><w:lastRenderedPageBreak/></w:r>" if start else ""
+        return p(f'<w:bookmarkStart w:id="{bookmark}" w:name="_Toc{bookmark}"/>{page}{run(text)}'
+                 f'<w:bookmarkEnd w:id="{bookmark}"/>', f"Heading{level}")
+
+    def entry(level, text, bookmark, page, first=False, last=False):
+        begin = (mark("begin") + '<w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h </w:instrText></w:r>'
+                 + mark("separate")) if first else ""
+        end = mark("end") if last else ""
+        return p(f'{begin}<w:hyperlink w:anchor="_Toc{bookmark}">{run(text)}<w:r><w:tab/></w:r>'
+                 f'{field(f"PAGEREF _Toc{bookmark} " + chr(92) + "h", page)}</w:hyperlink>{end}', f"TOC{level}")
+
+    def item(text, number, level=0):
+        return p(run(text), "ListParagraph",
+                 f'<w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{number}"/></w:numPr>')
+
+    def cell(text, props="", align=""):
+        return f"<w:tc><w:tcPr>{props}</w:tcPr>{p(run(text), None, align)}</w:tc>"
+
+    def anchor(cx, cy, horizontal, vertical, wrap, content, behind=0):
+        return (f'<w:r><w:drawing><wp:anchor behindDoc="{behind}" distT="0" distB="114300">{horizontal}{vertical}'
+                f'<wp:extent cx="{cx}" cy="{cy}"/>{wrap}<wp:docPr id="9" name="Drawing"/>'
+                f"<a:graphic>{content}</a:graphic></wp:anchor></w:drawing></w:r>")
+
+    chart = ('<w:r><w:drawing><wp:inline><wp:extent cx="4572000" cy="2286000"/><wp:docPr id="3" name="Chart"/><a:graphic>'
+             f'<a:graphicData uri="{C}"><c:chart r:id="rIdChart"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>')
+    note_box = (
+        '<mc:AlternateContent><mc:Choice Requires="wps">'
+        + anchor(2286000, 685800,
+                 '<wp:positionH relativeFrom="margin"><wp:align>right</wp:align></wp:positionH>',
+                 '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>', "<wp:wrapTopAndBottom/>",
+                 f'<a:graphicData uri="{wps}"><wps:wsp><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2286000" cy="685800"/></a:xfrm>'
+                 '<a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent3"/></a:solidFill></wps:spPr>'
+                 f'<wps:txbx><w:txbxContent>{p(run("Pick on dry mornings", "<w:b/>"), None, chr(60) + "w:jc w:val=" + chr(34) + "center" + chr(34) + "/>")}'
+                 '</w:txbxContent></wps:txbx><wps:bodyPr anchor="ctr"/></wps:wsp></a:graphicData>')
+        + "</mc:Choice><mc:Fallback/></mc:AlternateContent>")
+    equal = '<w:tcW w:w="2340" w:type="dxa"/>'
+    merged = (
+        '<w:tbl><w:tblPr><w:tblStyle w:val="Banded"/><w:tblW w:w="9360" w:type="dxa"/><w:tblLook w:val="04A0"/></w:tblPr>'
+        "<w:tblGrid>" + '<w:gridCol w:w="2340"/>' * 4 + "</w:tblGrid>"
+        f'<w:tr>{cell("Field", equal)}{cell("Harvest", chr(60) + "w:gridSpan w:val=" + chr(34) + "2" + chr(34) + "/>")}{cell("Notes", equal)}</w:tr>'
+        + "".join(
+            "<w:tr>" + cell(a, f'{equal}<w:vMerge{merge}/>') + cell(b, equal) + cell(c, equal, '<w:jc w:val="right"/>') + cell(d, equal) + "</w:tr>"
+            for a, merge, b, c, d in (
+                ("North", ' w:val="restart"', "Apples", "1,240 kg", "Early frost"), ("", "", "Pears", "860 kg", "Good color"),
+                ("South", ' w:val="restart"', "Plums", "430 kg", "Small fruit"), ("", "", "Cherries", "210 kg", "Birds")))
+        + "</w:tbl>")
+    rows = "".join(
+        ('<w:tr><w:trPr><w:tblHeader/></w:trPr>' if i == 0 else "<w:tr>")
+        + "".join(cell(text, f'<w:tcW w:w="{width}" w:type="dxa"/>') for text, width in zip(row, (1600, 5360, 2400))) + "</w:tr>"
+        for i, row in enumerate([("Day", "Work", "Hours")] + [
+            (f"Day {n}", f"Picked row {n} and cleared the grass below the trees", str(4 + n % 5)) for n in range(1, 37)]))
+    log = ('<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="5000" w:type="pct"/><w:jc w:val="center"/></w:tblPr>'
+           f"{rows}</w:tbl>")
+    margins = '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720"/>'
+    body = "".join([
+        p(run("Orchard report"), "Title"),
+        entry(1, "The season", 1, "1", first=True), entry(2, "What to do next", 2, "1"), entry(1, "Harvest", 3, "2"), entry(1, "Work log", 4, "3", last=True),
+        heading(1, "The season", 1),
+        p(run(long_text) + run("All weights are after sorting") + '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="2"/></w:r>'
+          + run(". ") + run(long_text), None, '<w:jc w:val="both"/>'),
+        p(run("Rain fell on ") + f'<w:del w:id="90" w:author="A">{run("12 days").replace("w:t ", "w:delText ").replace("w:t>", "w:delText>")}</w:del>'
+          f'<w:ins w:id="91" w:author="A">{run("19 days", "<w:highlight w:val=" + chr(34) + "yellow" + chr(34) + "/>")}</w:ins>'
+          + run(", see ") + f'<w:hyperlink r:id="rIdWeb">{run("the weather page", "<w:rStyle w:val=" + chr(34) + "Hyperlink" + chr(34) + "/>")}</w:hyperlink>' + run(".")),
+        p(run("Order new ladders before the end of March."), None,
+          '<w:pBdr>' + "".join(f'<w:{side} w:val="single" w:sz="8" w:space="4" w:color="0E8A84"/>' for side in ("top", "left", "bottom", "right"))
+          + '</w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="E7F3F2"/><w:ind w:left="360" w:right="360"/>'),
+        heading(2, "What to do next", 2),
+        item("Prune the old trees", 1), item("Start with the north field", 1, 1), item("Leave the young shoots", 1, 1), item("Mend the fence", 1),
+        item("Gloves and saws", 2), item("A cart for the branches", 2),
+        heading(1, "Harvest", 3, start=True),
+        p(note_box + run("The table shows the weight of each kind of fruit.")),
+        merged,
+        p(chart, None, '<w:spacing w:before="240"/><w:jc w:val="center"/>'),
+        p(run("Name:") + '<w:r><w:tab/></w:r>' + run("Rowan Field") + '<w:r><w:tab/></w:r>' + run("12 October"), None,
+          '<w:tabs><w:tab w:val="left" w:pos="1440"/><w:tab w:val="right" w:pos="9360"/></w:tabs>'),
+        heading(1, "Work log", 4, start=True),
+        log,
+        p(run("The end.")),
+        '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:headerReference w:type="first" r:id="rIdFirst"/>'
+        f'<w:footerReference w:type="default" r:id="rIdFooter"/><w:pgSz w:w="12240" w:h="15840"/>{margins}<w:titlePg/></w:sectPr>',
+    ])
+    watermark = ('<w:r><w:pict><v:shape id="mark" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:420pt;height:105pt;'
+                 'rotation:315;z-index:-251658752;mso-position-horizontal:center;mso-position-horizontal-relative:margin;'
+                 'mso-position-vertical:center;mso-position-vertical-relative:margin" fillcolor="silver" stroked="f">'
+                 '<v:fill opacity=".5"/><v:textpath style="font-family:&quot;Calibri&quot;" string="DRAFT"/></v:shape></w:pict></w:r>')
+    header = f'{XML}<w:hdr {names}>{p(watermark + run("Orchard report") + "<w:r><w:tab/></w:r><w:r><w:tab/></w:r>" + run("2026"), "Header")}</w:hdr>'
+    first = f'{XML}<w:hdr {names}>{p(run("Field office", "<w:smallCaps/>"), "Header")}</w:hdr>'
+    footer = f'{XML}<w:ftr {names}>{p(run("Page ") + field("PAGE", "1") + run(" of ") + field("NUMPAGES", "4"), None, "<w:jc w:val=" + chr(34) + "center" + chr(34) + "/>")}</w:ftr>'
+    footnotes = (f'{XML}<w:footnotes {names}><w:footnote w:type="separator" w:id="0"><w:p/></w:footnote><w:footnote w:id="2">'
+                 + p('<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>' + run(" Fruit that was too small is not counted."), "FootnoteText")
+                 + "</w:footnote></w:footnotes>")
+
+    def level(n, kind, text, left, font=""):
+        return (f'<w:lvl w:ilvl="{n}"><w:start w:val="1"/><w:numFmt w:val="{kind}"/><w:lvlText w:val="{text}"/><w:lvlJc w:val="left"/>'
+                f'<w:pPr><w:ind w:left="{left}" w:hanging="360"/></w:pPr>{font}</w:lvl>')
+
+    numbering = (
+        f'{XML}<w:numbering {names}><w:abstractNum w:abstractNumId="0">{level(0, "decimal", "%1.", 720)}{level(1, "lowerLetter", "%2)", 1440)}</w:abstractNum>'
+        '<w:abstractNum w:abstractNumId="1">' + level(0, "bullet", "\uf0fc", 720, '<w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr>')
+        + '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>')
+
+    def style(kind, name, label, based="", ppr="", rpr="", extra="", default=""):
+        parent = f'<w:basedOn w:val="{based}"/>' if based else ""
+        return (f'<w:style w:type="{kind}"{default} w:styleId="{name}"><w:name w:val="{label}"/>{parent}'
+                f"<w:pPr>{ppr}</w:pPr><w:rPr>{rpr}</w:rPr>{extra}</w:style>")
+
+    grid = "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>' for side in ("top", "left", "bottom", "right", "insideH", "insideV"))
+    teal = "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="0E8A84"/>' for side in ("top", "bottom", "insideH"))
+    cells = '<w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>'
+    tight = '<w:spacing w:after="0" w:line="240" w:lineRule="auto"/>'
+    leader = '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9350"/></w:tabs><w:spacing w:after="60"/>'
+    styles = (
+        f'{XML}<w:styles {names}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi"/><w:sz w:val="22"/></w:rPr></w:rPrDefault>'
+        '<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
+        + style("paragraph", "Normal", "Normal", default=' w:default="1"')
+        + style("paragraph", "Title", "Title", "Normal", '<w:spacing w:after="240" w:line="240" w:lineRule="auto"/>', '<w:color w:val="14324F"/><w:sz w:val="56"/>')
+        + style("paragraph", "Heading1", "heading 1", "Normal", '<w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="0"/>', '<w:b/><w:color w:val="0E8A84"/><w:sz w:val="32"/>')
+        + style("paragraph", "Heading2", "heading 2", "Heading1", '<w:outlineLvl w:val="1"/>', '<w:color w:val="E15A4A"/><w:sz w:val="26"/>')
+        + style("paragraph", "TOC1", "toc 1", "Normal", leader)
+        + style("paragraph", "TOC2", "toc 2", "Normal", leader + '<w:ind w:left="220"/>')
+        + style("paragraph", "ListParagraph", "List Paragraph", "Normal", '<w:ind w:left="720"/><w:contextualSpacing/>')
+        + style("paragraph", "Header", "header", "Normal", '<w:tabs><w:tab w:val="center" w:pos="4680"/><w:tab w:val="right" w:pos="9360"/></w:tabs>' + tight, '<w:color w:val="808080"/>')
+        + style("paragraph", "FootnoteText", "footnote text", "Normal", tight, '<w:sz w:val="18"/>')
+        + style("character", "Hyperlink", "Hyperlink", rpr='<w:color w:val="2F6FBF"/><w:u w:val="single"/>')
+        + style("table", "TableNormal", "Normal Table", extra=f"<w:tblPr>{cells}</w:tblPr>", default=' w:default="1"')
+        + style("table", "TableGrid", "Table Grid", "TableNormal", tight, extra=f"<w:tblPr><w:tblBorders>{grid}</w:tblBorders></w:tblPr>")
+        + style("table", "Banded", "Banded", "TableNormal", tight, extra=(
+            f'<w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblBorders>{teal}</w:tblBorders></w:tblPr>'
+            '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="0E8A84"/></w:tcPr></w:tblStylePr>'
+            '<w:tblStylePr w:type="firstCol"><w:rPr><w:b/></w:rPr></w:tblStylePr>'
+            '<w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="E7F3F2"/></w:tcPr></w:tblStylePr>'))
+        + "</w:styles>")
+    settings = (f'{XML}<w:settings {names}><w:defaultTabStop w:val="720"/><w:compat><w:compatSetting w:name="compatibilityMode" '
+                'w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>')
+    bars = _chart("Harvest by field", '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>'
+                  + _chart_series(0, "North", [1240, 860], ["Apples", "Pears"], "accent1")
+                  + _chart_series(1, "South", [430, 210], ["Apples", "Pears"], "accent2") + "@ids</c:barChart>")
+    return _zip([
+        ("[Content_Types].xml", _types([], [(f"/word/{n}.xml", f"wordprocessingml.{t}") for n, t in (
+            ("document", "document.main"), ("styles", "styles"), ("numbering", "numbering"), ("settings", "settings"),
+            ("footnotes", "footnotes"), ("header1", "header"), ("header2", "header"), ("footer1", "footer"))]
+            + [("/word/charts/chart1.xml", "drawingml.chart"), ("/word/theme/theme1.xml", "theme")])),
+        ("_rels/.rels", _rels([("rId1", "officeDocument", "word/document.xml", False)])),
+        ("word/document.xml", f"{XML}<w:document {names}><w:body>{body}</w:body></w:document>"),
+        ("word/styles.xml", styles), ("word/numbering.xml", numbering), ("word/settings.xml", settings),
+        ("word/footnotes.xml", footnotes), ("word/header1.xml", header), ("word/header2.xml", first), ("word/footer1.xml", footer),
+        ("word/theme/theme1.xml", _THEME), ("word/charts/chart1.xml", bars),
+        ("word/_rels/document.xml.rels", _rels([
+            ("rIdStyles", "styles", "styles.xml", False), ("rIdNumbering", "numbering", "numbering.xml", False),
+            ("rIdSettings", "settings", "settings.xml", False), ("rIdNotes", "footnotes", "footnotes.xml", False),
+            ("rIdTheme", "theme", "theme/theme1.xml", False), ("rIdChart", "chart", "charts/chart1.xml", False),
+            ("rIdHeader", "header", "header1.xml", False), ("rIdFirst", "header", "header2.xml", False),
+            ("rIdFooter", "footer", "footer1.xml", False), ("rIdWeb", "hyperlink", "https://example.com/weather", True)])),
+    ])
+
+
 def main():
     sample = build_pdf(
         [
@@ -2043,6 +2227,7 @@ def main():
         (directory / "colorful.pptx").write_bytes(build_colorful_pptx())
         (directory / "colorful.xlsx").write_bytes(build_colorful_xlsx())
         (directory / "features.docx").write_bytes(build_features_docx())
+        (directory / "report.docx").write_bytes(build_report_docx())
         (directory / "features.pptx").write_bytes(build_features_pptx())
         (directory / "features.xlsx").write_bytes(build_features_xlsx())
         encrypted = directory / "encrypted.pdf"
