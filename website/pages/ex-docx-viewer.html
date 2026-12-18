@@ -44,10 +44,21 @@ print(text.fullText);</code></pre>
 <pre><code class="language-dart">// The toolbar's outline button does the same.
 await controller.goToOutline(controller.outline.first);</code></pre>
 
+  <h2>Show Word files without a WebView</h2>
+<pre><code class="language-dart">// Once, at startup. Windows and Linux always work this way.
+DocumentRenderer.configure(
+  const DocumentRendererConfig(docxWithoutWebView: true),
+);</code></pre>
+  <p>The pages are then drawn by Flutter, with styles, lists, tables, pictures, shapes, charts, headers, footers,
+  page numbers, footnotes and links.</p>
+
   <h2>How it works, and its limits</h2>
-  <p>DOCX is drawn by the docx-preview library, which ships inside the package, in a WebView on Android, iOS and
-  macOS and in an iframe on the web. Windows and Linux do not show DOCX. That page has no network access. The layout can differ from Microsoft Word.
-  Charts, comments and tracked changes are not shown, and password-protected Word files are not opened.</p>
+  <p>On Windows and Linux the package draws DOCX with its own renderer, written in Dart. On Android, iOS and macOS the
+  default is the docx-preview library, which ships inside the package, in a WebView, and on the web in an iframe.
+  That page has no network access and does not draw charts. The Dart renderer writes equations as plain text, shows
+  text columns as one column and puts text below a picture instead of around it.</p>
+  <p>The layout can differ from Microsoft Word. Comments and tracked changes are not shown, and password-protected
+  Word files are not opened.</p>
   <p>Try <em>colorful.docx</em> in the <a href="{{ROOT}}demo/">live demo</a>, or read about
   <a href="{{ROOT}}examples/flutter-excel-viewer/">Excel</a> and
   <a href="{{ROOT}}examples/flutter-powerpoint-viewer/">PowerPoint</a>.</p>

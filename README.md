@@ -22,8 +22,8 @@ A document and office file viewer in one widget: PDF (password-protected
 files too), Word (DOC and DOCX), PowerPoint (PPTX), Excel (XLSX), CSV, plain
 text and Markdown. Display, search, select, copy and summarise documents on
 the device, and generate thumbnails (PNG preview images), on Android, iOS,
-macOS, Windows, Linux and the web (DOCX is not available on Windows and
-Linux). MIT, no license key, and nothing is uploaded.
+macOS, Windows, Linux and the web. MIT, no license key, and nothing is
+uploaded.
 
 **[Live demo](https://boffincoders.github.io/document_viewer_plus/demo/)** ·
 **[Website and guides](https://boffincoders.github.io/document_viewer_plus/)** ·
@@ -96,10 +96,11 @@ Requirements: Flutter 3.50 (Dart 3.14) or later; Android, iOS 15 or later,
 macOS 12 or later, Windows, Linux, or a modern browser. PDF
 rendering uses [PDFium](https://pdfium.googlesource.com/pdfium/) through the
 [pdfrx](https://pub.dev/packages/pdfrx) package (WebAssembly on the web; both
-the JavaScript and the `--wasm` web builds work). DOCX renders in a
-[WebView](https://pub.dev/packages/webview_flutter) on Android, iOS and macOS
-and in an iframe on the web; Windows and Linux do not show DOCX. The other formats
-are drawn with Flutter widgets.
+the JavaScript and the `--wasm` web builds work). DOCX is drawn with Flutter
+widgets on Windows and Linux. On Android, iOS and macOS it renders in a
+[WebView](https://pub.dev/packages/webview_flutter) and on the web in an
+iframe, unless you [turn the Flutter renderer on](#word-documents-without-a-webview)
+there too. The other formats are drawn with Flutter widgets.
 
 ## Flutter document viewer
 
@@ -578,7 +579,7 @@ print('${info.format.name}: ${info.pageCount} pages');
 | iOS 15+ | Supported |
 | Web (JavaScript and WebAssembly builds) | Supported; files as bytes or `blob:` URLs |
 | macOS 12+ | Supported |
-| Windows, Linux | Supported, except DOCX |
+| Windows, Linux | Supported |
 
 Check support at runtime with `DocumentRenderer.isSupported(format)` and
 `DocumentRenderer.capabilitiesOf(format)`.
@@ -618,6 +619,23 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   );
   ```
 
+## Word documents without a WebView
+
+The package has its own renderer for DOCX files, written in Dart. Windows and
+Linux always use it. Turn it on for the other platforms once at startup:
+
+```dart
+DocumentRenderer.configure(
+  const DocumentRendererConfig(docxWithoutWebView: true),
+);
+```
+
+It draws styles, lists, tables, pictures, shapes, charts, headers, footers,
+page numbers, sections, footnotes, endnotes, links and bookmarks. Search,
+selection, outline, thumbnails, overlays and zoom work as in the other
+formats. Equations, text in columns and text around pictures are
+simplified, see [Known limitations](#known-limitations).
+
 ## Permissions
 
 - **Network sources on Android** need
@@ -650,14 +668,16 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
 
 ## Known limitations
 
-- DOCX layout may differ from Microsoft Word. Pages follow the page breaks
-  Word saved in the file and explicit breaks; documents saved without them
-  show the content up to the next break as one page. Comments and tracked
-  changes are not shown, and embedded HTML parts are skipped.
-- DOCX pinch zoom and the zoom buttons share the same limits. Pages follow
-  the breaks saved in the file. Tables are drawn by the bundled renderer
-  and can differ from Word.
-- DOCX charts are not drawn.
+- DOCX layout may differ from Microsoft Word, mostly because fonts the device
+  does not have are replaced. Pages follow the page breaks Word saved in the
+  file and explicit breaks. Comments and tracked changes are not shown (the
+  text appears as if every change was accepted), and embedded HTML parts are
+  skipped.
+- DOCX in a WebView (the default on Android, iOS, macOS and the web) does not
+  draw charts, and shows a document saved without page breaks as one page up
+  to the next break.
+- DOCX without a WebView writes equations as plain text, shows text columns
+  as one column, and puts text below a picture instead of around it.
 - PPTX slides are drawn with their theme, layout and master: text with its
   own formatting, bullets and numbering, shapes, gradients, shadows,
   pictures, tables, charts, and SmartArt that PowerPoint saved with its
@@ -695,8 +715,6 @@ Check support at runtime with `DocumentRenderer.isSupported(format)` and
   default.
 - Network documents are held in memory, up to `maxDocumentBytes`
   (100 MiB by default); larger documents fail with `tooLarge`.
-- DOCX is not available on Windows and Linux: opening one fails with
-  `unsupportedFormat`. Check first with `DocumentRenderer.isSupported`.
 - `DefaultDocumentError` messages and the viewer's page announcement for
   screen readers are in English; use `errorBuilder` for localised messages.
 

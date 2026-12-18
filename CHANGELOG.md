@@ -3,6 +3,18 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Word documents (DOCX) on Windows and Linux. The package has its own renderer
+  for them, written in Dart: styles, lists, tables, pictures, shapes, charts,
+  headers, footers, page numbers, sections, footnotes, endnotes, links and
+  bookmarks, with search, selection, outline, thumbnails, overlays and zoom.
+- `DocumentRendererConfig.docxWithoutWebView` uses that renderer on Android,
+  iOS, macOS and the web too, instead of a WebView. It is off by default.
+  Equations, text in columns and text around pictures are simplified there.
+- PowerPoint, Excel and Word drawings fall back to a similar typeface when the
+  device does not have the font.
+
 ## 0.8.0
 
 - Windows and Linux, for every format except DOCX. DOCX needs a WebView, which
