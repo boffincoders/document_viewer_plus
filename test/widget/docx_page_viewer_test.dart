@@ -10,6 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers.dart';
 
+/// How long a document may take to open.
+const Duration _openLimit = Duration(seconds: 30);
+
 LoadedBytes _file(String name) => LoadedBytes(
   bytes: fixtureBytes(name),
   format: DocumentFormat.docx,
@@ -35,14 +38,15 @@ Future<void> _show(
     ),
   );
   // Files are read outside the test's own clock.
-  for (var i = 0; i < 100; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
-    await tester.pump();
-    if (find.byType(ListView).evaluate().isNotEmpty) {
-      break;
+  final clock = Stopwatch()..start();
+  while (find.byType(ListView).evaluate().isEmpty) {
+    if (clock.elapsed > _openLimit) {
+      fail('The document was not shown');
     }
+    const step = Duration(milliseconds: 20);
+    await tester.runAsync(() => Future<void>.delayed(step));
+    // The layout pauses with a timer, which needs the test's clock to move.
+    await tester.pump(step);
   }
 }
 
