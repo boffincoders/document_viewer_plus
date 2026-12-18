@@ -780,8 +780,11 @@ void main() {
       );
       await settleRoute(tester);
       final moved = tester.getCenter(mark) - before;
-      expect(moved.dx, closeTo(-40, 1));
-      expect(moved.dy, closeTo(80, 1));
+      // iOS counts the first step twice when two moves arrive in one frame,
+      // and the drag has 24 steps, the longest 3.4 pixels.
+      const step = 3.5;
+      expect(moved.dx, closeTo(-40, step));
+      expect(moved.dy, closeTo(80, step));
     }
 
     // A tap on the pin opens the note.
