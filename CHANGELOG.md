@@ -3,6 +3,21 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.10.0
+
+- Excel 97-2003 workbooks (XLS) on every platform, drawn like XLSX: values,
+  number formats, styles, column and row sizes, merged cells, frozen panes,
+  links, notes, and PNG and JPEG pictures, with search, selection, outline,
+  thumbnails, overlays, zoom and paper sizes. Charts, shapes and conditional
+  formats in XLS files are not drawn yet. Workbooks of Excel 95 and older fail
+  with `unsupportedFormat`, and ones with a password with `passwordRequired`.
+- `DocumentFormat` has a new value, `xls`. A `switch` that lists every format
+  without a default needs it too.
+- A Word 97-2003 document with another document embedded in it opens as
+  itself, not as the embedded one.
+- The API documentation no longer says that DOCX does not work on Windows and
+  Linux.
+
 ## 0.9.0
 
 - Word documents (DOCX) on Windows and Linux. The package has its own renderer

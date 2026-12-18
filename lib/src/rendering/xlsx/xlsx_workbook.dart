@@ -13,6 +13,7 @@ import '../ooxml/xml_tree.dart';
 import '../ooxml/zip_package.dart';
 import '../pptx/pptx_deck.dart';
 import '../pptx/pptx_style.dart';
+import 'xls_reader.dart';
 import 'xlsx_conditional.dart';
 import 'xlsx_model.dart';
 import 'xlsx_number_format.dart';
@@ -29,18 +30,6 @@ const int xlsxMaxColumns = 256;
 
 /// The most cells kept from one workbook.
 const int xlsxMaxCells = 200000;
-
-/// The width of a digit in Excel's default font (Calibri 11), in pixels:
-/// the unit of column widths in the file.
-const double _digitWidth = 7;
-
-/// Column widths in the file include this much padding, in 1/256 of a
-/// character, rounded as Excel does.
-const double _widthPadding = 128 / 7;
-const double _widthUnits = 256;
-
-/// The base column width Excel's default width of 64 pixels comes from.
-const double _defaultBaseWidth = 8;
 
 /// Pixels in a point at 96 dots per inch.
 const double _pixelsPerPoint = 4 / 3;
@@ -236,6 +225,10 @@ class XlsxWorkbook {
     }
     return _WorkbookReader(readZipParts(bytes, 'Excel workbook')).read();
   }
+
+  /// Parses the [bytes] of an Excel 97-2003 workbook, with the same look.
+  static XlsxWorkbook parseXls(Uint8List bytes) =>
+      _WorkbookReader(xlsParts(bytes)).read();
 }
 
 /// A cell as the file states it.
@@ -366,10 +359,10 @@ final class _WorkbookReader {
     final width = double.tryParse(format?['defaultColWidth'] ?? '');
     final base = double.tryParse(format?['baseColWidth'] ?? '');
     if (width != null && width > 0) {
-      sheet.defaultColumnWidth = _columnPixels(width);
+      sheet.defaultColumnWidth = xlsxColumnPixels(width);
     } else if (base != null && base > 0) {
       sheet.defaultColumnWidth =
-          xlsxDefaultColumnWidth * base / _defaultBaseWidth;
+          xlsxDefaultColumnWidth * base / xlsxDefaultBaseWidth;
     }
     final height = double.tryParse(format?['defaultRowHeight'] ?? '');
     if (height != null && height > 0) {
@@ -393,7 +386,7 @@ final class _WorkbookReader {
             ? 0
             : stated == null
             ? sheet.defaultColumnWidth
-            : _columnPixels(stated);
+            : xlsxColumnPixels(stated);
       }
     }
   }
@@ -1040,12 +1033,6 @@ final class _Table {
 bool _on(String? value) => value == '1' || value == 'true';
 
 bool _isOff(String? value) => value == '0' || value == 'false';
-
-/// A column width in characters, as the file stores it, in pixels.
-double _columnPixels(double characters) =>
-    (((_widthUnits * characters + _widthPadding.truncate()) / _widthUnits) *
-            _digitWidth)
-        .truncateToDouble();
 
 String _cellValue(String? type, String raw, List<String> shared) {
   switch (type) {

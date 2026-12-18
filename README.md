@@ -14,13 +14,13 @@
   <a href="https://boffincoders.github.io/document_viewer_plus/documentation/"><img src="https://img.shields.io/badge/documentation-website-0ea5e9" alt="documentation"></a>
   <a href="https://pub.dev/packages/document_viewer_plus/score"><img src="https://img.shields.io/badge/wasm-compatible-654ff0" alt="WASM compatible"></a>
   <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/badge/platforms-android%20%7C%20ios%20%7C%20macos%20%7C%20web%20%7C%20windows%20%7C%20linux-0284c7" alt="platforms: Android, iOS, macOS, web, Windows and Linux"></a>
-  <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/badge/formats-pdf%20%7C%20docx%20%7C%20doc%20%7C%20pptx%20%7C%20xlsx%20%7C%20csv%20%7C%20txt%20%7C%20md-7c3aed" alt="formats: PDF, DOCX, DOC, PPTX, XLSX, CSV, TXT and Markdown"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/badge/formats-pdf%20%7C%20docx%20%7C%20doc%20%7C%20pptx%20%7C%20xlsx%20%7C%20xls%20%7C%20csv%20%7C%20txt%20%7C%20md-7c3aed" alt="formats: PDF, DOCX, DOC, PPTX, XLSX, XLS, CSV, TXT and Markdown"></a>
   <a href="https://boffincoders.com"><img src="https://img.shields.io/badge/made%20by-Boffin%20Coders-d4a012" alt="made by Boffin Coders"></a>
 </p>
 
 A document and office file viewer in one widget: PDF (password-protected
-files too), Word (DOC and DOCX), PowerPoint (PPTX), Excel (XLSX), CSV, plain
-text and Markdown. Display, search, select, copy and summarise documents on
+files too), Word (DOC and DOCX), PowerPoint (PPTX), Excel (XLSX and
+XLS), CSV, plain text and Markdown. Display, search, select, copy and summarise documents on
 the device, and generate thumbnails (PNG preview images), on Android, iOS,
 macOS, Windows, Linux and the web. MIT, no license key, and nothing is
 uploaded.
@@ -82,7 +82,7 @@ uploaded.
 
 > DOCX is rendered on the device by the bundled
 > [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) library in a
-> local page with no network access. PPTX, XLSX, CSV, text and Markdown are
+> local page with no network access. PPTX, XLSX, XLS, CSV, text and Markdown are
 > drawn by the package itself. DOC shows the document's text on reading pages. None of these is a
 > pixel-perfect Office layout; see [Known limitations](#known-limitations).
 
@@ -137,7 +137,7 @@ import 'package:flutter/foundation.dart';
 final file = await FilePicker.pickFile(
   type: FileType.custom,
   allowedExtensions: [
-    'pdf', 'docx', 'doc', 'pptx', 'xlsx', 'csv', 'txt', 'md', //
+    'pdf', 'docx', 'doc', 'pptx', 'xlsx', 'xls', 'csv', 'txt', 'md', //
   ],
 );
 if (file != null) {
@@ -390,8 +390,8 @@ DocumentViewer.file(
 ```
 
 On DOCX the page positions come from the page that renders the document, so
-page overlays can trail the page by a frame while scrolling. PPTX, XLSX and
-DOC overlays use the page's on-screen size.
+page overlays can trail the page by a frame while scrolling. PPTX, XLSX,
+XLS and DOC overlays use the page's on-screen size.
 
 ### Links
 
@@ -553,7 +553,7 @@ print('${info.format.name}: ${info.pageCount} pages');
 
 ## Capability matrix
 
-| Feature | PDF | DOCX | PPTX | XLSX, CSV | DOC | TXT, Markdown |
+| Feature | PDF | DOCX | PPTX | XLSX, XLS, CSV | DOC | TXT, Markdown |
 | --- | --- | --- | --- | --- | --- | --- |
 | Viewer with scrolling and zoom | Yes | Yes | Yes | Yes | Yes (text) | Yes |
 | Text selection and copy | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -562,7 +562,7 @@ print('${info.format.name}: ${info.pageCount} pages');
 | Outline | Bookmarks | Headings | Slide titles | Sheets | No | Markdown headings |
 | Reading position | Yes | Yes | Yes | Yes | Yes | Yes |
 | Charts | Yes | No | Yes | Yes (XLSX) | No | No |
-| Links | Yes | Yes | Yes, including other slides | XLSX, including other sheets | No | Markdown |
+| Links | Yes | Yes | Yes, including other slides | XLSX and XLS, including other sheets | No | Markdown |
 | Page and viewer overlays | Yes | Yes | Yes | Yes | Yes | Yes |
 | Vertical or horizontal scrolling | Yes | Yes | Yes | Yes | Yes | Yes |
 | Paper size | No (own pages) | No (own pages) | No (own slides) | Yes | Yes | No |
@@ -694,6 +694,10 @@ simplified, see [Known limitations](#known-limitations).
   and gradient fills become one color. Pivot tables show their saved cells.
   One worksheet is one page, or several with a paper size; the sheet's own
   print settings are not read.
+- XLS (Excel 97-2003) is drawn like XLSX, with the same limits. Charts, shapes,
+  conditional formats, and pictures other than PNG and JPEG are not drawn. A
+  link made with the HYPERLINK function shows its text only. Excel 95 and
+  older are not supported.
 - CSV shows up to 100,000 rows and 1,000 columns. The separator is detected.
 - Markdown leaves HTML tags out and shows the description of a picture
   instead of the picture.
@@ -704,7 +708,7 @@ simplified, see [Known limitations](#known-limitations).
   over pages of that size, in the viewer's own font. Images, tables and the
   printed layout are not reproduced. Word 6 and older are not supported.
 - Password-protected PDFs open with their password. Password-protected DOCX,
-  PPTX, XLSX and DOC files are not decrypted. They
+  PPTX, XLSX, XLS and DOC files are not decrypted. They
   fail with `passwordRequired`. Supplying a password and reloading fails
   again, because the password is never checked. Office Open XML archives
   that would expand beyond 256 MiB, or contain more than 10,000 parts, fail
@@ -731,7 +735,7 @@ Four small apps to copy. Each is one file in
 | Review and approve | Pin notes and put stamps on a page, drag them, and change their color, style and size | [Try it](https://boffincoders.github.io/document_viewer_plus/demo/?app=review) |
 
 The [example app](example/) shows a thumbnail gallery of PDF, DOCX, PPTX,
-XLSX, DOC, CSV, text and Markdown files (from files and from bytes) with format badges, including
+XLSX, XLS, DOC, CSV, text and Markdown files (from files and from bytes) with format badges, including
 colorful sample documents, a full viewer with page navigation, zoom and an
 overlay toggle, a password prompt, error states, opening a URL and opening
 a file picked from the device.
@@ -742,5 +746,5 @@ MIT. PDF rendering uses PDFium (BSD-3-Clause and Apache-2.0) through pdfrx
 (MIT); their notices are shipped with those packages. DOCX rendering bundles
 docx-preview (Apache-2.0), JSZip (MIT) and html2canvas (MIT); see
 [assets/docx/THIRD_PARTY_NOTICES.md](assets/docx/THIRD_PARTY_NOTICES.md).
-PPTX and XLSX packages are read with the `archive` package (MIT). DOC is
-read by this package.
+PPTX and XLSX packages are read with the `archive` package (MIT). DOC
+and XLS are read by this package.

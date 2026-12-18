@@ -115,7 +115,7 @@ on the device and never uploaded. It shows documents and does not edit them.
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 
 DocumentViewer.file(
-  path: path, // .pdf, .docx, .doc, .xlsx, .pptx, .csv, .txt or .md
+  path: path, // .pdf, .docx, .doc, .xlsx, .xls, .pptx, .csv, .txt or .md
   toolbar: const DocumentToolbarOptions(title: 'Report'),
 )
 ```

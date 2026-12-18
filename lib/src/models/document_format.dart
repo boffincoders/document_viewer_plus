@@ -10,9 +10,10 @@ enum DocumentFormat {
 
   /// Office Open XML word processing document (`.docx`).
   ///
-  /// Rendered in a local page without network access (WebView on Android,
-  /// iOS and macOS, iframe on the web); layout fidelity depends on the document.
-  /// Not supported on Windows and Linux.
+  /// Drawn by Flutter on Windows and Linux, and elsewhere in a local page
+  /// without network access (WebView on Android, iOS and macOS, iframe on the
+  /// web) unless `DocumentRendererConfig.docxWithoutWebView` is set. Layout
+  /// fidelity depends on the document.
   docx,
 
   /// Office Open XML presentation (`.pptx`).
@@ -27,6 +28,11 @@ enum DocumentFormat {
   /// One worksheet is one page. Formulas show the cached value stored in
   /// the file.
   xlsx,
+
+  /// Excel 97-2003 workbook (`.xls`).
+  ///
+  /// Shown like [xlsx]. Charts, shapes and conditional formats are left out.
+  xls,
 
   /// Word 97-2003 document (`.doc`).
   ///
@@ -64,7 +70,8 @@ enum DocumentFormat {
   /// when this header contains that package's main part, and otherwise when
   /// the extension is `.docx`, `.pptx` or `.xlsx`. An OLE compound file is a
   /// Word 97-2003 document when the header contains `WordDocument` or the
-  /// extension is `.doc`. Text formats have no signature, so the extension
+  /// extension is `.doc`, and an Excel 97-2003 workbook when the extension is
+  /// `.xls`. Text formats have no signature, so the extension
   /// decides between CSV, text and Markdown. When the whole file is available, the loader
   /// prefers the ZIP central directory or the compound-file streams over
   /// the extension.
@@ -144,6 +151,7 @@ DocumentFormat _fromExtension(String? extension) => switch (extension) {
   'docx' => DocumentFormat.docx,
   'pptx' => DocumentFormat.pptx,
   'xlsx' => DocumentFormat.xlsx,
+  'xls' => DocumentFormat.xls,
   'doc' => DocumentFormat.doc,
   _ => _fromTextExtension(extension) ?? DocumentFormat.unknown,
 };
@@ -174,6 +182,7 @@ DocumentFormat? _fromOfficeExtension(String? extension) => switch (extension) {
 /// An extension that may name an OLE package, including an encrypted one.
 DocumentFormat? _fromOleExtension(String? extension) => switch (extension) {
   'doc' => DocumentFormat.doc,
+  'xls' => DocumentFormat.xls,
   'docx' => DocumentFormat.docx,
   'pptx' => DocumentFormat.pptx,
   'xlsx' => DocumentFormat.xlsx,

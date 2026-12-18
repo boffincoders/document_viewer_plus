@@ -24,6 +24,9 @@ DocumentFormat? identifyOffice(Uint8List bytes) {
       if (file.hasStream('WordDocument')) {
         return DocumentFormat.doc;
       }
+      if (file.hasStream('Workbook') || file.hasStream('Book')) {
+        return DocumentFormat.xls;
+      }
     }
   } on Object {
     return null;

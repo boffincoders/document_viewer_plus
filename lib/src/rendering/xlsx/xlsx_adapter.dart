@@ -66,6 +66,27 @@ class XlsxRendererAdapter implements RendererAdapter {
       XlsxOpenedDocument(await parseInBackground(document, XlsxWorkbook.parse));
 }
 
+/// Renders XLS workbooks, the format of Excel 97-2003, like XLSX workbooks.
+class XlsRendererAdapter implements RendererAdapter {
+  /// Creates the adapter.
+  const XlsRendererAdapter();
+
+  @override
+  DocumentFormat get format => DocumentFormat.xls;
+
+  @override
+  DocumentCapabilities get capabilities => xlsxCapabilities;
+
+  @override
+  Future<OpenedDocument> open(
+    LoadedDocument document, {
+    String? password,
+  }) async => XlsxOpenedDocument(
+    await parseInBackground(document, XlsxWorkbook.parseXls),
+    format: DocumentFormat.xls,
+  );
+}
+
 /// An open workbook.
 class XlsxOpenedDocument implements OpenedDocument {
   /// Creates an open workbook, one page per sheet, or split into pages of

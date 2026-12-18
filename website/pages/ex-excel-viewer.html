@@ -2,7 +2,7 @@
 title: Flutter Excel Viewer — Show XLSX Sheets with Charts
 description: Show Excel XLSX workbooks in Flutter with charts, conditional formatting, merged cells and frozen panes. Search cells and lay sheets out on A4 pages.
 path: examples/flutter-excel-viewer/
-heading: Flutter Excel (XLSX) viewer
+heading: Flutter Excel (XLSX and XLS) viewer
 section: examples
 schema: article
 about: Flutter XLSX viewer
@@ -45,10 +45,14 @@ for (final match in matches) {
   print('Sheet ${match.pageIndex + 1}: ${match.context}');
 }</code></pre>
 
+  <h2>Old XLS files</h2>
+  <p>Workbooks of Excel 97-2003 (<code>.xls</code>) open with the same code and look like XLSX sheets: values, styles,
+  merged cells, frozen panes, links, notes and pictures. Their charts, shapes and conditional formats are not drawn.
+  Excel 95 and older are not supported.</p>
+
   <h2>Limits</h2>
   <p>It is a viewer, not a spreadsheet editor. A formula shows the value Excel saved, not a new calculation. Pivot
-  tables show their saved cells, date-based conditional formats are left out, and the old XLS format is not
-  supported. For CSV, see the <a href="{{ROOT}}examples/flutter-csv-markdown-viewer/">CSV, text and Markdown
+  tables show their saved cells, and date-based conditional formats are left out. For CSV, see the <a href="{{ROOT}}examples/flutter-csv-markdown-viewer/">CSV, text and Markdown
   viewer</a>.</p>
   <p>Try <em>features.xlsx</em> in the <a href="{{ROOT}}demo/">live demo</a>.</p>
 </article>

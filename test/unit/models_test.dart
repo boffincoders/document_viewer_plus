@@ -105,6 +105,10 @@ void main() {
         DocumentFormat.detect(header: ole, name: 'a.xlsx'),
         DocumentFormat.xlsx,
       );
+      expect(
+        DocumentFormat.detect(header: ole, name: 'a.xls'),
+        DocumentFormat.xls,
+      );
       expect(DocumentFormat.detect(header: ole), DocumentFormat.unknown);
       final named = Uint8List.fromList([...ole, ...'WordDocument'.codeUnits]);
       expect(DocumentFormat.detect(header: named), DocumentFormat.doc);
@@ -118,6 +122,7 @@ void main() {
       );
       expect(DocumentFormat.detect(name: 'slides.pptx'), DocumentFormat.pptx);
       expect(DocumentFormat.detect(name: 'book.xlsx'), DocumentFormat.xlsx);
+      expect(DocumentFormat.detect(name: 'old.XLS'), DocumentFormat.xls);
       expect(
         DocumentFormat.detect(name: r'C:\docs\old.DOC'),
         DocumentFormat.doc,

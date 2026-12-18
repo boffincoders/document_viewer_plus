@@ -8,6 +8,24 @@ import 'xlsx_reference.dart';
 /// default font).
 const double xlsxDefaultColumnWidth = 64;
 
+/// The base column width Excel's default width of 64 pixels comes from.
+const double xlsxDefaultBaseWidth = 8;
+
+/// The width of a digit in Excel's default font (Calibri 11), in pixels:
+/// the unit of column widths in the file.
+const double _digitWidth = 7;
+
+/// Column widths in the file include this much padding, in 1/256 of a
+/// character, rounded as Excel does.
+const double _widthPadding = 128 / 7;
+const double _widthUnits = 256;
+
+/// A column width in characters, as the file stores it, in pixels.
+double xlsxColumnPixels(double characters) =>
+    (((_widthUnits * characters + _widthPadding.truncate()) / _widthUnits) *
+            _digitWidth)
+        .truncateToDouble();
+
 /// Excel's default row height, in points.
 const double xlsxDefaultRowHeight = 15;
 

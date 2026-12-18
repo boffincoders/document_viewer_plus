@@ -12,6 +12,10 @@ Writes to test/fixtures/ and example/assets/documents/:
                  link, a javascript: link and a link to the other slide
   sample.xlsx    two sheets: cached formula, shared strings, an inline
                  string, an external link and a javascript: link
+  sample.xls     Excel 97-2003 workbook with one of everything that is read:
+                 see xls_fixture.py
+  encrypted.xls  (not in the example gallery) an Excel 97-2003 workbook with
+                 a password
   sample.doc     Word 97-2003 text with a page break (reading pages)
   formats.xlsx   (not in the example gallery) a sheet of numbers with custom
                  and built-in number formats (date, currency, time, percent,
@@ -43,6 +47,8 @@ import zlib
 import shutil
 import subprocess
 import sys
+
+import xls_fixture
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUTPUTS = [ROOT / "test" / "fixtures", ROOT / "example" / "assets" / "documents"]
@@ -677,17 +683,19 @@ def _ole_entry(name, kind, start, size):
     return data
 
 
-def compound_file(streams):
-    """A CFB v3 file whose streams are each smaller than the mini cutoff."""
+def compound_file(streams, linked=False):
+    """A CFB v3 file. With `linked`, the root names its streams, as real files do."""
     mini = 64
     sector = 512
     end = 0xFFFFFFFE
     free = 0xFFFFFFFF
     mini_blob = bytearray()
     locations = []
+    large = []
     for name, payload in streams:
         if len(payload) >= 4096:
-            raise ValueError(f"{name} must stay in the mini stream")
+            large.append((name, payload))
+            continue
         if not payload:
             locations.append((name, end, 0))
             continue
@@ -706,6 +714,13 @@ def compound_file(streams):
     fat[2] = end
     for index in range(data_sectors):
         fat[3 + index] = end if index == data_sectors - 1 else 4 + index
+    blob = bytearray()
+    for name, payload in large:
+        start = 3 + data_sectors + len(blob) // sector
+        count = (len(payload) + sector - 1) // sector
+        for index in range(count):
+            fat[start + index] = end if index == count - 1 else start + index + 1
+        blob.extend(payload + bytes(count * sector - len(payload)))
     mini_fat = [free] * (sector // 4)
     for _name, start, size in locations:
         if size <= 0:
@@ -718,6 +733,14 @@ def compound_file(streams):
     root_start = 3 if data_sectors else end
     entries = [_ole_entry("Root Entry", 5, root_start, logical)]
     entries.extend(_ole_entry(name, 2, start, size) for name, start, size in locations)
+    at = 3 + data_sectors
+    for name, payload in large:
+        entries.append(_ole_entry(name, 2, at, len(payload)))
+        at += (len(payload) + sector - 1) // sector
+    if linked:
+        struct.pack_into("<I", entries[0], 0x4C, 1)
+        for index in range(1, len(entries) - 1):
+            struct.pack_into("<I", entries[index], 0x48, index + 1)
     for index, entry in enumerate(entries):
         directory[index * 128 : (index + 1) * 128] = entry
     header = bytearray(512)
@@ -740,7 +763,7 @@ def compound_file(streams):
     def sector_bytes(values):
         return b"".join(struct.pack("<I", value) for value in values)
 
-    return bytes(header) + sector_bytes(fat) + bytes(directory) + sector_bytes(mini_fat) + bytes(mini_blob)
+    return bytes(header) + sector_bytes(fat) + bytes(directory) + sector_bytes(mini_fat) + bytes(mini_blob) + bytes(blob)
 
 
 def build_doc():
@@ -2190,6 +2213,11 @@ def main():
     pptx = build_pptx()
     xlsx = build_xlsx()
     doc = build_doc()
+    workbook = xls_fixture.workbook_stream(docx_png(8, 6, (14, 122, 254)))
+    xls = compound_file([("Workbook", workbook.ljust(4096, b"\0"))], linked=True)
+    encrypted_xls = compound_file([("Workbook", (
+        xls_fixture.begin(xls_fixture.WORKBOOK)
+        + xls_fixture.record(0x2F, bytes(6))).ljust(4096, b"\0"))], linked=True)
     formats_xlsx = build_formats_xlsx()
     encrypted_xlsx = compound_file([("EncryptedPackage", b"\x00")])
     outline_pdf = build_pdf(
@@ -2214,6 +2242,8 @@ def main():
         (directory / "sample.docx").write_bytes(docx)
         (directory / "sample.pptx").write_bytes(pptx)
         (directory / "sample.xlsx").write_bytes(xlsx)
+        (directory / "sample.xls").write_bytes(xls)
+        (directory / "encrypted.xls").write_bytes(encrypted_xls)
         (directory / "sample.doc").write_bytes(doc)
         (directory / "sample.csv").write_bytes(build_sample_csv().encode())
         (directory / "sample.txt").write_bytes(build_sample_text().encode())
