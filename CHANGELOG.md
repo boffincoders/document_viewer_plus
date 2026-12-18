@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.10.0
 
 - Excel 97-2003 workbooks (XLS) on every platform, drawn like XLSX: values,
   number formats, styles, column and row sizes, merged cells, frozen panes,
