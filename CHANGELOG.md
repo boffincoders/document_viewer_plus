@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.9.0
 
 - Word documents (DOCX) on Windows and Linux. The package has its own renderer
   for them, written in Dart: styles, lists, tables, pictures, shapes, charts,
