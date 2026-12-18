@@ -128,12 +128,11 @@ abstract final class DocumentRenderer {
     password: password,
   );
 
-  /// Whether documents of [format] can be displayed on this platform. DOCX
-  /// needs a WebView and is false where the app has none.
+  /// Whether documents of [format] can be displayed on this platform.
   ///
   /// ```dart
   /// DocumentRenderer.isSupported(DocumentFormat.pdf); // true
-  /// DocumentRenderer.isSupported(DocumentFormat.docx); // true with a WebView
+  /// DocumentRenderer.isSupported(DocumentFormat.docx); // true
   /// DocumentRenderer.isSupported(DocumentFormat.pptx); // true
   /// ```
   static bool isSupported(DocumentFormat format) =>
