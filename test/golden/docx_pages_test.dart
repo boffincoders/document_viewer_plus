@@ -56,14 +56,21 @@ void main() {
             cacheKey: name,
           ),
         );
+        final different = <String?>[];
         for (var page = 0; page < opened.info.pageCount!; page++) {
           final png = await opened.renderThumbnail(
             pageIndex: page,
             maxWidth: 480,
             maxHeight: 480,
           );
-          await expectLater(png, matchesGoldenFile('images/$name-$page.png'));
+          try {
+            await expectLater(png, matchesGoldenFile('images/$name-$page.png'));
+          } on TestFailure catch (failure) {
+            // Goes on, so that one run shows every page that differs.
+            different.add(failure.message);
+          }
         }
+        expect(different, isEmpty);
         await opened.dispose();
       });
     });
