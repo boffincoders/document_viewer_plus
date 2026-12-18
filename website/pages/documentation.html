@@ -37,7 +37,7 @@ schema: article
   </table>
   <p>The format is detected from the content when the whole file is available, so PDF and Office bytes need no
   file name. CSV, text and Markdown are recognised by the extension, so give their bytes a <code>name</code>.
-  PDF, DOCX, PPTX, XLSX, DOC (Word 97-2003), CSV, TXT and Markdown are supported. DOCX renders on the device:
+  PDF, DOCX, PPTX, XLSX, XLS (Excel 97-2003), DOC (Word 97-2003), CSV, TXT and Markdown are supported. DOCX renders on the device:
   as Flutter pages on Windows and Linux, and with the bundled docx-preview library in a local page without network
   access on Android, iOS and macOS (a WebView) and on the web (an iframe).
   <code>DocumentRendererConfig(docxWithoutWebView: true)</code> uses Flutter pages everywhere. The other formats are drawn as Flutter pages. DOC shows extracted text on reading pages.</p>
@@ -206,13 +206,15 @@ schema: article
   <h2 id="limitations">Known limitations</h2>
   <ul>
     <li>DOCX layout may differ from Microsoft Word; pages follow the breaks saved in the file. Comments and
-    tracked changes are not shown. Password-protected DOCX, PPTX, XLSX and DOC files are not decrypted.</li>
+    tracked changes are not shown. Password-protected DOCX, PPTX, XLSX, XLS and DOC files are not decrypted.</li>
     <li>DOCX pinch zoom uses the same limits as the zoom buttons. Page overlays
     can trail the page by a frame while scrolling.</li>
     <li>PPTX does not show animations, video, sound, 3-D effects or speaker notes. Fonts the device does not have are
     replaced.</li>
     <li>XLSX shows cached formula values, with number formats as in Excel (English, United States). Date-based
     conditional formats are left out, and pattern and gradient fills become one color.</li>
+    <li>XLS (Excel 97-2003) is drawn like XLSX, without charts, shapes and conditional formats. Excel 95 and older are
+    not supported.</li>
     <li>DOCX in a WebView does not draw charts. DOCX as Flutter pages writes equations as plain text, shows text columns
     as one column and puts text below a picture instead of around it. DOC pages are reading pages of the text, not Word's printed layout. Markdown leaves
     HTML tags and pictures out.</li>
