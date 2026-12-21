@@ -470,6 +470,17 @@ void main() {
     );
     expect(doc.pages.first, contains('Rainwater harvesting'));
     expect(doc.pages.last, contains('Maintenance is simple.'));
+    // Formatted Word 97-2003 files show Word's own pages.
+    final formatted = items
+        .firstWhere((item) => item.title == 'formatted.doc')
+        .source;
+    final word = await DocumentRenderer.inspect(formatted);
+    expect(word.format, DocumentFormat.doc);
+    expect(word.pageCount, 3);
+    final words = await DocumentRenderer.extractText(formatted);
+    expect(words.pages.first, contains('Formatted Word file'));
+    expect(words.pages.first, contains('A footnote.'));
+    expect(words.pages.last, contains('Landscape section'));
 
     await tester.pumpWidget(const DocumentViewerPlusExample());
     await openTile(tester, 'sample.xlsx');

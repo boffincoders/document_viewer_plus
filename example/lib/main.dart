@@ -74,6 +74,7 @@ const List<String> bundledDocuments = [
   'sample.xlsx',
   'sample.xls',
   'sample.doc',
+  'formatted.doc',
   'sample.md',
   'sample.csv',
   'sample.txt',
