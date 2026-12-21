@@ -115,7 +115,7 @@ void main() {
     });
 
     testWidgets('works on slides and Word text', (tester) async {
-      for (final name in ['sample.pptx', 'sample.doc']) {
+      for (final name in ['sample.pptx', 'damaged.doc']) {
         controller.dispose();
         controller = DocumentController();
         await _open(tester, controller, name);

@@ -208,7 +208,7 @@ class DocumentToolbarOptions {
   final DocumentToolbarStyle style;
 
   /// Whether to show the layout button. Its menu switches between vertical
-  /// and horizontal scrolling and, for Excel and Word 97-2003 documents,
+  /// and horizontal scrolling and, for Excel and CSV documents,
   /// picks a paper size from [pageSizes] or the screen layout.
   final bool showLayout;
 

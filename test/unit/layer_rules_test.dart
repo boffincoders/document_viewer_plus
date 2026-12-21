@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// Code that turns bytes into plain models. It runs in a background isolate,
 /// so nothing it reaches may draw, build widgets or call the platform.
 const List<String> _parsers = [
+  'rendering/doc/doc_binary.dart',
   'rendering/doc/doc_document.dart',
+  'rendering/doc/doc_parts.dart',
   'rendering/docx/docx_archive.dart',
   'rendering/docx/docx_model.dart',
   'rendering/docx/docx_reader.dart',

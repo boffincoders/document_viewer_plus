@@ -47,10 +47,10 @@ class DocxPageAdapter implements RendererAdapter {
 
 /// An open Word document, laid out on pages.
 class DocxPagesDocument implements OpenedDocument {
-  /// Creates an open document.
-  DocxPagesDocument(this.content)
+  /// Creates an open document of [format], DOCX unless it says otherwise.
+  DocxPagesDocument(this.content, {DocumentFormat format = DocumentFormat.docx})
     : info = DocumentInfo(
-        format: DocumentFormat.docx,
+        format: format,
         pageCount: content.pages.length,
         capabilities: docxCapabilities,
       );

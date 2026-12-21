@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 
 /// A paper size for formats whose pages the viewer lays out itself: Excel
-/// workbooks and Word 97-2003 documents.
+/// workbooks and CSV files. A Word 97-2003 document whose formatting cannot
+/// be read is shown as text, and uses it too.
 ///
 /// Sizes are in points, 1/72 of an inch, portrait unless built otherwise.
 /// Without a page size those formats keep their screen layout: each sheet

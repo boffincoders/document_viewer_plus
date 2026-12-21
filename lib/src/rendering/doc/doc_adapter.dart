@@ -12,13 +12,19 @@ import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
 import '../background_parse.dart';
 import '../cancellation.dart';
+import '../docx/docx_adapter.dart' show docxCapabilities;
+import '../docx/docx_layout.dart';
+import '../docx/docx_page_adapter.dart';
+import '../docx/docx_reader.dart';
 import '../office/office_raster.dart';
 import '../office/office_view.dart';
 import '../renderer_adapter.dart';
 import '../source_loader.dart';
 import 'doc_document.dart';
+import 'doc_parts.dart';
 
-/// Word 97-2003 capabilities: reading pages, zoom, thumbnails and text.
+/// The capabilities of a Word 97-2003 document whose formatting could not
+/// be read: reading pages, zoom, thumbnails and text.
 const DocumentCapabilities docCapabilities = DocumentCapabilities(
   pagination: true,
   zoom: true,
@@ -34,10 +40,13 @@ const double _docLineHeight = 1.4;
 const double _docPadding = 24;
 const Size _docPage = Size(612, 792);
 
-/// Renders Word 97-2003 documents as pages of extracted text.
+/// Renders Word 97-2003 documents on Word's own pages, with their
+/// formatting, as DOCX documents are drawn with Flutter alone.
 ///
-/// A password is not used to decrypt the file. An encrypted document fails
-/// with [DocumentErrorCode.passwordRequired].
+/// When the formatting cannot be read, the document opens as pages of its
+/// text with [docCapabilities] instead. A password is not used to decrypt
+/// the file. An encrypted document fails with
+/// [DocumentErrorCode.passwordRequired].
 class DocRendererAdapter implements RendererAdapter {
   /// Creates the adapter.
   const DocRendererAdapter();
@@ -46,13 +55,33 @@ class DocRendererAdapter implements RendererAdapter {
   DocumentFormat get format => DocumentFormat.doc;
 
   @override
-  DocumentCapabilities get capabilities => docCapabilities;
+  DocumentCapabilities get capabilities => docxCapabilities;
 
   @override
   Future<OpenedDocument> open(
     LoadedDocument document, {
     String? password,
-  }) async => DocOpenedDocument(await parseInBackground(document, readDocText));
+  }) async {
+    final DocxFile file;
+    try {
+      file = await parseInBackground(document, parseDoc);
+    } on DocumentException catch (error) {
+      if (_final.contains(error.code)) {
+        rethrow;
+      }
+      return DocOpenedDocument(await parseInBackground(document, readDocText));
+    }
+    return DocxPagesDocument(
+      await layoutDocx(file),
+      format: DocumentFormat.doc,
+    );
+  }
+
+  /// Errors the text of the document would fail with as well.
+  static const Set<DocumentErrorCode> _final = {
+    DocumentErrorCode.passwordRequired,
+    DocumentErrorCode.tooLarge,
+  };
 }
 
 /// An open Word 97-2003 document.

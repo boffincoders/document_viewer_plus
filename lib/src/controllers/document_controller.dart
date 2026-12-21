@@ -208,7 +208,7 @@ class DocumentController extends ChangeNotifier {
   /// [setScrollDirection] or `DocumentViewer.scrollDirection`, else the
   /// open format's default ([DocumentCapabilities.scrollDirection]):
   /// vertical for PDF and Word, horizontal, one page at a time, for
-  /// PowerPoint, Excel and Word 97-2003.
+  /// PowerPoint and Excel.
   Axis get scrollDirection =>
       _scrollDirection ?? _info?.capabilities.scrollDirection ?? Axis.vertical;
 
@@ -237,7 +237,7 @@ class DocumentController extends ChangeNotifier {
   /// when it is `null`. The choice stays for later documents opened with
   /// this controller.
   ///
-  /// Excel and Word 97-2003 documents are laid out again: the page count
+  /// Excel and CSV documents are laid out again: the page count
   /// changes, the viewer moves to the page with the same share of the
   /// document, and a [search] runs again, highlighting its matches without
   /// moving. Other formats keep their pages.

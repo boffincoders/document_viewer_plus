@@ -277,6 +277,10 @@ List<int> _windows1252(Uint8List bytes, int offset, int count) => [
   for (var i = 0; i < count; i++) _cp1252[bytes[offset + i]],
 ];
 
+/// The character of byte [code] in Windows-1252, the text of pieces of a
+/// Word file stored one byte a character.
+int docAnsiCharacter(int code) => _cp1252[code & 0xFF];
+
 const DocumentException _invalid = DocumentException(
   DocumentErrorCode.invalidFile,
   'The file is not a valid Word document or is damaged.',
