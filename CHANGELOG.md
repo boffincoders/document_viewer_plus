@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.11.0
 
 - Word 97-2003 documents (DOC) show Word's own pages with their formatting,
   drawn like DOCX on every platform: fonts, styles, headings, bulleted,
