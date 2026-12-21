@@ -548,36 +548,37 @@ void main() {
     }
   });
 
-  testWidgets('DOC pages the extracted text and highlights a match', (
-    tester,
-  ) async {
-    final controller = DocumentController();
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      _host(
-        DocumentViewer.bytes(
-          bytes: fixtureBytes('sample.doc'),
-          name: 'sample.doc',
-          controller: controller,
+  testWidgets(
+    'DOC without readable formatting pages its text and highlights a match',
+    (tester) async {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          DocumentViewer.bytes(
+            bytes: fixtureBytes('damaged.doc'),
+            name: 'damaged.doc',
+            controller: controller,
+          ),
         ),
-      ),
-    );
-    await _until(tester, find.textContaining('Rainwater harvesting'));
-    await tester.pump();
-    expect(controller.pageCount, 2);
-    expect(controller.zoom, 1);
-    expect(await controller.search('Maintenance'), 1);
-    await controller.goToPage(1);
-    await tester.pump();
-    await _until(tester, find.textContaining('Maintenance'));
-    expect(
-      find.byWidgetPredicate((widget) {
-        final text = widget is Text ? widget.style?.backgroundColor : null;
-        return text != null;
-      }),
-      findsOneWidget,
-    );
-  });
+      );
+      await _until(tester, find.textContaining('Formatted Word file'));
+      await tester.pump();
+      expect(controller.pageCount, 3);
+      expect(controller.zoom, 1);
+      expect(await controller.search('Landscape'), 1);
+      await controller.goToPage(2);
+      await tester.pump();
+      await _until(tester, find.textContaining('Last paragraph'));
+      expect(
+        find.byWidgetPredicate((widget) {
+          final text = widget is Text ? widget.style?.backgroundColor : null;
+          return text != null;
+        }),
+        findsOneWidget,
+      );
+    },
+  );
   testWidgets('DOC pages are tall enough for wide characters', (tester) async {
     final page = List.filled(120, '雨水收集系统把屋顶的雨水储存起来。').join();
     const style = TextStyle(fontSize: 16, height: 1.4);

@@ -266,7 +266,12 @@ final class DocxStyles {
       properties.attribute('spacing', ['line']) ?? '',
     );
     final rule = properties.attribute('spacing', ['lineRule']);
-    final hanging = docxTwips(properties.attribute('ind', ['hanging']));
+    // The most specific indent of the first line counts, hanging or not.
+    final first = properties._sources
+        .map((source) => source.child('ind'))
+        .where((ind) => ind?['hanging'] != null || ind?['firstLine'] != null)
+        .firstOrNull;
+    final hanging = docxTwips(first?['hanging']);
     final rightToLeft = properties.flag('bidi');
     final borders = properties.node('pBdr');
     final tabs = <double, DocxTabStop>{};
@@ -300,7 +305,9 @@ final class DocxStyles {
       },
       left: twips('ind', ['left', 'start']),
       right: twips('ind', ['right', 'end']),
-      firstLine: hanging == null ? twips('ind', ['firstLine']) : -hanging,
+      firstLine: hanging == null
+          ? docxTwips(first?['firstLine']) ?? 0
+          : -hanging,
       before: space('before'),
       after: space('after'),
       lineHeight: line == null || (rule != null && rule != 'auto')

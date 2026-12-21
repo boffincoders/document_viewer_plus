@@ -64,8 +64,8 @@ uploaded.
   through: PDF bookmarks, headings, slide titles and sheet names.
 - Reading position: open a document again where the reader left it.
 - A hook for your own OCR engine, so scanned PDFs can be searched.
-- Paper sizes (A4, Letter, Legal, A3, A5 or your own) for Excel, CSV and
-  Word 97-2003 pages.
+- Paper sizes (A4, Letter, Legal, A3, A5 or your own) for Excel and CSV
+  pages.
 - Overlays: a widget on every page (stamps, watermarks, signature boxes) and
   a layer over the whole viewer (badges, custom controls).
 - Links in documents open in the default browser, mail or phone app, or in
@@ -83,7 +83,7 @@ uploaded.
 > DOCX is rendered on the device by the bundled
 > [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) library in a
 > local page with no network access. PPTX, XLSX, XLS, CSV, text and Markdown are
-> drawn by the package itself. DOC shows the document's text on reading pages. None of these is a
+> drawn by the package itself, and so is DOC, on Word's own pages. None of these is a
 > pixel-perfect Office layout; see [Known limitations](#known-limitations).
 
 ## Installation
@@ -155,7 +155,7 @@ Pass `toolbar` to show a toolbar above the document with the document name,
 the page indicator, zoom buttons, a layout menu, search, an on-device
 summary, the outline, share and print. A back button appears when the route
 can be popped. The layout menu switches between vertical and horizontal
-scrolling and, for Excel and Word 97-2003 documents, picks a paper size.
+scrolling and, for Excel and CSV documents, picks a paper size.
 Each control can be turned off:
 
 ```dart
@@ -351,11 +351,10 @@ shown, keeping the current page in view.
 DocumentViewer.file(path: path, scrollDirection: Axis.horizontal);
 ```
 
-Excel, CSV and Word 97-2003 pages are laid out by the viewer, so they can
-use a paper size. Without `pageSize` a sheet is one page as large as its cells,
-and text pages are as wide as the screen. With a size, every page has that
-shape and scales with the zoom: a sheet is split into as many pages as its
-cells need, down then across, and text flows from page to page. PDF, Word
+Excel and CSV pages are laid out by the viewer, so they can use a paper
+size. Without `pageSize` a sheet is one page as large as its cells. With a
+size, every page has that shape and scales with the zoom: a sheet is split
+into as many pages as its cells need, down then across. PDF, Word
 (DOCX) and PowerPoint keep their own page sizes.
 
 ```dart
@@ -555,18 +554,18 @@ print('${info.format.name}: ${info.pageCount} pages');
 
 | Feature | PDF | DOCX | PPTX | XLSX, XLS, CSV | DOC | TXT, Markdown |
 | --- | --- | --- | --- | --- | --- | --- |
-| Viewer with scrolling and zoom | Yes | Yes | Yes | Yes | Yes (text) | Yes |
+| Viewer with scrolling and zoom | Yes | Yes | Yes | Yes | Yes | Yes |
 | Text selection and copy | Yes | Yes | Yes | Yes | Yes | Yes |
 | Text search with highlights | Yes | Yes | Yes | Yes | Yes | Yes |
 | Text extraction and on-device summary | Yes | Yes | Yes | Yes | Yes | Yes |
-| Outline | Bookmarks | Headings | Slide titles | Sheets | No | Markdown headings |
+| Outline | Bookmarks | Headings | Slide titles | Sheets | Headings | Markdown headings |
 | Reading position | Yes | Yes | Yes | Yes | Yes | Yes |
 | Charts | Yes | No | Yes | Yes (XLSX) | No | No |
-| Links | Yes | Yes | Yes, including other slides | XLSX and XLS, including other sheets | No | Markdown |
+| Links | Yes | Yes | Yes, including other slides | XLSX and XLS, including other sheets | Web links | Markdown |
 | Page and viewer overlays | Yes | Yes | Yes | Yes | Yes | Yes |
 | Vertical or horizontal scrolling | Yes | Yes | Yes | Yes | Yes | Yes |
-| Paper size | No (own pages) | No (own pages) | No (own slides) | Yes | Yes | No |
-| One page is | A page | A laid-out page | A slide | A sheet | A reading page | A reading page |
+| Paper size | No (own pages) | No (own pages) | No (own slides) | Yes | No (own pages) | No |
+| One page is | A page | A laid-out page | A slide | A sheet | A laid-out page | A reading page |
 | Thumbnail of any page | Yes | Yes | Yes | Yes | Yes | Yes |
 | Password-protected documents | Yes | No | No | No | No | – |
 | Share the original file | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -703,10 +702,14 @@ simplified, see [Known limitations](#known-limitations).
   instead of the picture.
 - Text formats have no signature, so bytes need a `name` ending in `.csv`,
   `.tsv`, `.txt`, `.log` or `.md`.
-- DOC (Word 97-2003) shows extracted text. A page is a stored page break, or
-  40 lines when a page is longer than that; with a paper size the text flows
-  over pages of that size, in the viewer's own font. Images, tables and the
-  printed layout are not reproduced. Word 6 and older are not supported.
+- DOC (Word 97-2003) is drawn by the same Dart renderer as DOCX, on the
+  document's own pages: fonts, styles, headings, lists, tables, PNG, JPEG and
+  BMP pictures, sections, headers, footers, page numbers, web links,
+  footnotes and endnotes. Floating shapes, text boxes and the pictures of
+  embedded objects (an Excel table in a Word file, say) are left out, as
+  blank space. When the formatting of a file cannot be read, its text is
+  shown on reading pages instead, as in earlier versions. Word 6 and older
+  are not supported.
 - Password-protected PDFs open with their password. Password-protected DOCX,
   PPTX, XLSX, XLS and DOC files are not decrypted. They
   fail with `passwordRequired`. Supplying a password and reloading fails

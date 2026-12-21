@@ -17,6 +17,9 @@ Writes to test/fixtures/ and example/assets/documents/:
   encrypted.xls  (not in the example gallery) an Excel 97-2003 workbook with
                  a password
   sample.doc     Word 97-2003 text with a page break (reading pages)
+  formatted.doc  Word 97-2003 with styles, lists, a table, a picture, a link,
+                 a footnote, a header, a footer and two sections
+  damaged.doc    formatted.doc with its list levels cut off (text only)
   formats.xlsx   (not in the example gallery) a sheet of numbers with custom
                  and built-in number formats (date, currency, time, percent,
                  decimals, thousands, negatives in parentheses) and a
@@ -48,12 +51,16 @@ import shutil
 import subprocess
 import sys
 
+import doc_fixture
 import xls_fixture
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUTPUTS = [ROOT / "test" / "fixtures", ROOT / "example" / "assets" / "documents"]
 
 LETTER = (612, 792)
+
+# The class of a Word document, which the root of its file names.
+WORD_CLASS = bytes.fromhex("0609020000000000c000000000000046")
 A5 = (420, 595)
 LANDSCAPE = (792, 612)
 
@@ -683,8 +690,9 @@ def _ole_entry(name, kind, start, size):
     return data
 
 
-def compound_file(streams, linked=False):
-    """A CFB v3 file. With `linked`, the root names its streams, as real files do."""
+def compound_file(streams, linked=False, root_class=b""):
+    """A CFB v3 file. With `linked`, the root names its streams, as real files do.
+    `root_class` is the class id of the root, which some readers check."""
     mini = 64
     sector = 512
     end = 0xFFFFFFFE
@@ -738,9 +746,13 @@ def compound_file(streams, linked=False):
         entries.append(_ole_entry(name, 2, at, len(payload)))
         at += (len(payload) + sector - 1) // sector
     if linked:
-        struct.pack_into("<I", entries[0], 0x4C, 1)
-        for index in range(1, len(entries) - 1):
-            struct.pack_into("<I", entries[index], 0x48, index + 1)
+        # Siblings are ordered by the length of their names, then by name.
+        names = [name for name, _start, _size in locations] + [name for name, _payload in large]
+        order = sorted(range(1, len(entries)), key=lambda i: (len(names[i - 1]), names[i - 1].upper()))
+        struct.pack_into("<I", entries[0], 0x4C, order[0])
+        for left, right in zip(order, order[1:]):
+            struct.pack_into("<I", entries[left], 0x48, right)
+    entries[0][0x50 : 0x50 + len(root_class)] = root_class
     for index, entry in enumerate(entries):
         directory[index * 128 : (index + 1) * 128] = entry
     header = bytearray(512)
@@ -793,6 +805,18 @@ def build_doc():
     struct.pack_into("<i", clx, 9, ccp)
     struct.pack_into("<I", clx, 15, 1024)
     return compound_file([("WordDocument", bytes(word)), ("1Table", bytes(clx))])
+
+
+def build_formatted_doc(damaged=False):
+    word, table, data = doc_fixture.write(damaged)
+    return compound_file(
+        # A damaged table stream ends where its lists are cut off.
+        [("WordDocument", word.ljust(4096, b"\0")),
+         ("1Table", table if damaged else table.ljust(4096, b"\0")),
+         ("Data", data.ljust(4096, b"\0"))],
+        linked=True,
+        root_class=WORD_CLASS,
+    )
 
 
 def _xml(text):
@@ -2213,6 +2237,8 @@ def main():
     pptx = build_pptx()
     xlsx = build_xlsx()
     doc = build_doc()
+    formatted_doc = build_formatted_doc()
+    damaged_doc = build_formatted_doc(damaged=True)
     workbook = xls_fixture.workbook_stream(docx_png(8, 6, (14, 122, 254)))
     xls = compound_file([("Workbook", workbook.ljust(4096, b"\0"))], linked=True)
     encrypted_xls = compound_file([("Workbook", (
@@ -2245,6 +2271,7 @@ def main():
         (directory / "sample.xls").write_bytes(xls)
         (directory / "encrypted.xls").write_bytes(encrypted_xls)
         (directory / "sample.doc").write_bytes(doc)
+        (directory / "formatted.doc").write_bytes(formatted_doc)
         (directory / "sample.csv").write_bytes(build_sample_csv().encode())
         (directory / "sample.txt").write_bytes(build_sample_text().encode())
         (directory / "sample.md").write_bytes(SAMPLE_MARKDOWN.encode())
@@ -2281,6 +2308,8 @@ def main():
         else:
             print("warning: qpdf not found; encrypted.pdf not regenerated", file=sys.stderr)
         print(f"wrote fixtures to {directory.relative_to(ROOT)}")
+    # Only tests need a damaged file.
+    (OUTPUTS[0] / "damaged.doc").write_bytes(damaged_doc)
 
 
 if __name__ == "__main__":

@@ -40,7 +40,8 @@ schema: article
   PDF, DOCX, PPTX, XLSX, XLS (Excel 97-2003), DOC (Word 97-2003), CSV, TXT and Markdown are supported. DOCX renders on the device:
   as Flutter pages on Windows and Linux, and with the bundled docx-preview library in a local page without network
   access on Android, iOS and macOS (a WebView) and on the web (an iframe).
-  <code>DocumentRendererConfig(docxWithoutWebView: true)</code> uses Flutter pages everywhere. The other formats are drawn as Flutter pages. DOC shows extracted text on reading pages.</p>
+  <code>DocumentRendererConfig(docxWithoutWebView: true)</code> uses Flutter pages everywhere. The other formats are drawn as Flutter pages. DOC uses the same pages as DOCX
+  without a WebView, on every platform.</p>
 
   <h2 id="viewer">DocumentViewer</h2>
   <table>
@@ -55,7 +56,7 @@ schema: article
       <tr><td><code>toolbar</code></td><td><code>null</code></td><td>Shows the built-in toolbar.</td></tr>
       <tr><td><code>minZoom</code> / <code>maxZoom</code></td><td>format limits</td><td>How far the user can zoom out and in.</td></tr>
       <tr><td><code>scrollDirection</code></td><td>format default</td><td><code>Axis.vertical</code> or <code>Axis.horizontal</code> page order.</td></tr>
-      <tr><td><code>pageSize</code></td><td><code>null</code></td><td>Paper size for Excel, CSV and Word 97-2003 pages (<code>DocumentPageSize</code>).</td></tr>
+      <tr><td><code>pageSize</code></td><td><code>null</code></td><td>Paper size for Excel and CSV pages (<code>DocumentPageSize</code>).</td></tr>
       <tr><td><code>backgroundColor</code></td><td>renderer default</td><td>Behind the pages.</td></tr>
       <tr><td><code>searchHighlightColor</code> / <code>activeSearchHighlightColor</code></td><td>yellow / orange</td><td>Search highlights.</td></tr>
       <tr><td><code>pageOverlayBuilder</code></td><td><code>null</code></td><td>A widget over each page that moves and scales with it.</td></tr>
@@ -84,7 +85,7 @@ schema: article
       <tr><td><code>showSearch</code></td><td><code>true</code></td><td>Search field, match count, previous and next.</td></tr>
       <tr><td><code>showSummary</code></td><td><code>true</code></td><td>On-device summary sheet.</td></tr>
       <tr><td><code>summarySentences</code> / <code>summarizer</code></td><td>5 / default</td><td>How the summary is made.</td></tr>
-      <tr><td><code>showLayout</code></td><td><code>true</code></td><td>Layout menu: scroll direction and, for Excel and Word 97-2003, paper size.</td></tr>
+      <tr><td><code>showLayout</code></td><td><code>true</code></td><td>Layout menu: scroll direction and, for Excel and CSV, paper size.</td></tr>
       <tr><td><code>pageSizes</code></td><td><code>DocumentPageSize.common</code></td><td>Paper sizes offered in the layout menu.</td></tr>
       <tr><td><code>style</code></td><td>theme</td><td><code>DocumentToolbarStyle</code>: background, text and icon colors, text styles, elevation and height.</td></tr>
       <tr><td><code>showOutline</code></td><td><code>true</code></td><td>Outline sheet. Shown only when the document has an outline: PDF bookmarks, headings, slide titles or sheet names.</td></tr>
@@ -113,9 +114,8 @@ schema: article
     <figure><img src="{{ROOT}}assets/media/xlsx-paper.png" alt="Excel sheet laid out on A4 pages in a vertical Flutter viewer" width="375" height="815" loading="lazy"><figcaption>An Excel sheet on A4 pages, scrolling vertically</figcaption></figure>
   </div>
   <p>Pages follow each other vertically or horizontally, for every format. Without a direction each format
-  keeps its own: PDF, DOCX, text and Markdown scroll vertically; PowerPoint, Excel and Word 97-2003 show one page at a time,
-  swiping horizontally. Excel and Word 97-2003 can also be laid out on paper: sheets split across pages and
-  text flows from page to page. <code>DocumentCapabilities.scrollDirection</code> and <code>pageSize</code>
+  keeps its own: PDF, Word, text and Markdown scroll vertically; PowerPoint and Excel show one page at a time,
+  swiping horizontally. Excel and CSV can also be laid out on paper: sheets split across pages. <code>DocumentCapabilities.scrollDirection</code> and <code>pageSize</code>
   tell you what a document supports.</p>
 <pre><code class="language-dart">DocumentViewer.file(
   path: '/documents/budget.xlsx',
@@ -216,7 +216,8 @@ schema: article
     <li>XLS (Excel 97-2003) is drawn like XLSX, without charts, shapes and conditional formats. Excel 95 and older are
     not supported.</li>
     <li>DOCX in a WebView does not draw charts. DOCX as Flutter pages writes equations as plain text, shows text columns
-    as one column and puts text below a picture instead of around it. DOC pages are reading pages of the text, not Word's printed layout. Markdown leaves
+    as one column and puts text below a picture instead of around it. DOC leaves out floating shapes, text boxes
+    and the pictures of embedded objects, and shows its text alone when its formatting cannot be read. Markdown leaves
     HTML tags and pictures out.</li>
     <li>Search and summaries need a text layer. For scanned PDFs, pass your own OCR engine as
     <code>DocumentRendererConfig.ocr</code>; none is included.</li>

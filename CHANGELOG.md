@@ -3,6 +3,21 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.11.0
+
+- Word 97-2003 documents (DOC) show Word's own pages with their formatting,
+  drawn like DOCX on every platform: fonts, styles, headings, bulleted,
+  numbered and nested lists, tables with borders, shading and merged cells,
+  PNG, JPEG and BMP pictures, sections, headers, footers, page numbers, web
+  links, footnotes and endnotes, with search, selection, an outline of the
+  headings, thumbnails, overlays and zoom. Floating shapes, text boxes and
+  the pictures of embedded objects are not drawn yet. When the formatting of
+  a file cannot be read, its text is shown on reading pages, as before.
+- Because DOC now has its own pages, a paper size no longer applies to it,
+  and its pages scroll vertically by default, like DOCX.
+- In Word documents (DOCX), a paragraph's own first-line indent now replaces
+  a hanging indent it would take from its list or style, as in Word.
+
 ## 0.10.0
 
 - Excel 97-2003 workbooks (XLS) on every platform, drawn like XLSX: values,

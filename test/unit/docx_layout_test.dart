@@ -199,6 +199,28 @@ void main() {
       expect(page.text, 'Item');
     });
 
+    test('take their own first line over a hanging one of a list', () async {
+      final page = (await _layout(
+        wordParagraph(
+          'Item',
+          '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
+              '<w:ind w:left="0" w:firstLine="375"/>',
+        ),
+        parts: {
+          'word/numbering.xml':
+              '<w:numbering><w:abstractNum w:abstractNumId="0">'
+              '<w:lvl w:ilvl="0"><w:numFmt w:val="none"/>'
+              '<w:lvlText w:val=""/>'
+              '<w:pPr><w:ind w:left="1500" w:hanging="750"/></w:pPr></w:lvl>'
+              '</w:abstractNum><w:num w:numId="1">'
+              '<w:abstractNumId w:val="0"/></w:num></w:numbering>',
+        },
+      )).pages.single;
+      final shape = page.shapes.single;
+      expect(shape.rect.left, 50);
+      expect(shape.body!.paragraphs.single.runs.first.box!.width, 25);
+    });
+
     test('of right-to-left paragraphs are on the right', () async {
       final shape = (await _layout(
         wordParagraph('שלום', '<w:bidi/><w:ind w:left="750"/>'),

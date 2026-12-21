@@ -376,7 +376,7 @@ class DocumentViewer extends StatefulWidget {
 
   /// The direction pages follow each other in, or `null` for the format's
   /// default: vertical for PDF and Word, horizontal, one page at a time,
-  /// for PowerPoint, Excel and Word 97-2003.
+  /// for PowerPoint and Excel.
   ///
   /// The toolbar's layout menu and `DocumentController.setScrollDirection`
   /// change it while the viewer is shown; a new value here replaces their
@@ -387,7 +387,7 @@ class DocumentViewer extends StatefulWidget {
   /// ```
   final Axis? scrollDirection;
 
-  /// The paper size of the pages of Excel and Word 97-2003 documents, or
+  /// The paper size of the pages of Excel and CSV documents, or
   /// `null` for their screen layout. Other formats keep their own pages.
   /// See [DocumentPageSize].
   ///

@@ -6,6 +6,7 @@ import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/rendering/cancellation.dart';
 import 'package:document_viewer_plus/src/rendering/doc/doc_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/doc/doc_document.dart';
+import 'package:document_viewer_plus/src/rendering/docx/docx_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/office/office_format.dart';
 import 'package:document_viewer_plus/src/rendering/office/office_raster.dart';
 import 'package:document_viewer_plus/src/rendering/pptx/pptx_adapter.dart';
@@ -426,7 +427,7 @@ void main() {
       ),
     );
     expect(doc.info.format, DocumentFormat.doc);
-    expect(doc.info.capabilities, docCapabilities);
+    expect(doc.info.capabilities, docxCapabilities);
     expect((await doc.search('Maintenance')).single.pageIndex, 1);
     await doc.dispose();
     await doc.dispose();

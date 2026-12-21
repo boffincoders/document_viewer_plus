@@ -59,7 +59,16 @@ const double _smallestPage = 20;
 DocxFile parseDocx(Uint8List bytes) {
   requireOfficeZip(bytes, 'Word document');
   checkDocxArchive(bytes);
-  final files = readZipParts(bytes, 'Word document');
+  return readDocxParts(readZipParts(bytes, 'Word document'));
+}
+
+/// Reads the Word document whose parts [files] holds by name, as a DOCX
+/// package holds them.
+///
+/// ```dart
+/// final file = readDocxParts(docParts(bytes));
+/// ```
+DocxFile readDocxParts(Map<String, Uint8List> files) {
   final package = _Package(files);
   final name = package.mainPart;
   final body = package.root(name)?.child('body');
