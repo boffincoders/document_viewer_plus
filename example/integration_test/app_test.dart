@@ -481,6 +481,15 @@ void main() {
     expect(words.pages.first, contains('Formatted Word file'));
     expect(words.pages.first, contains('A footnote.'));
     expect(words.pages.last, contains('Landscape section'));
+    // Text boxes and shapes, with WMF and EMF pictures among them.
+    final drawings = items
+        .firstWhere((item) => item.title == 'drawings.doc')
+        .source;
+    final drawn = await DocumentRenderer.extractText(drawings);
+    expect(drawn.pages.single, contains('Rainwater first'));
+    expect(drawn.pages.single, contains('Header box'));
+    final page = await DocumentRenderer.thumbnail(source: drawings);
+    expect(page, isNotEmpty);
 
     await tester.pumpWidget(const DocumentViewerPlusExample());
     await openTile(tester, 'sample.xlsx');
