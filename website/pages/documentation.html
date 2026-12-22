@@ -216,9 +216,11 @@ schema: article
     <li>XLS (Excel 97-2003) is drawn like XLSX, without charts, shapes and conditional formats. Excel 95 and older are
     not supported.</li>
     <li>DOCX in a WebView does not draw charts. DOCX as Flutter pages writes equations as plain text, shows text columns
-    as one column and puts text below a picture instead of around it. DOC leaves out floating shapes, text boxes
-    and the pictures of embedded objects, and shows its text alone when its formatting cannot be read. Markdown leaves
+    as one column and puts text below a picture instead of around it. DOC draws WordArt as plain
+    text and rare shapes as rectangles, and shows its text alone when its formatting cannot be read. Markdown leaves
     HTML tags and pictures out.</li>
+    <li>WMF and EMF pictures are drawn in PPTX, XLSX, DOC, and DOCX as Flutter pages, but not by a WebView. EMF+
+    records are skipped.</li>
     <li>Search and summaries need a text layer. For scanned PDFs, pass your own OCR engine as
     <code>DocumentRendererConfig.ocr</code>; none is included.</li>
     <li>Summaries are extractive and use English stop words by default.</li>
