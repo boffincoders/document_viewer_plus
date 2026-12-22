@@ -19,6 +19,10 @@ Writes to test/fixtures/ and example/assets/documents/:
   sample.doc     Word 97-2003 text with a page break (reading pages)
   formatted.doc  Word 97-2003 with styles, lists, a table, a picture, a link,
                  a footnote, a header, a footer and two sections
+  drawings.doc   Word 97-2003 with a floating picture, WMF and EMF pictures,
+                 text boxes, shapes, a group and a drawing in the header
+  table.wmf      (not in the example gallery) the WMF picture of drawings.doc
+  chart.emf      (not in the example gallery) the EMF picture of drawings.doc
   damaged.doc    formatted.doc with its list levels cut off (text only)
   formats.xlsx   (not in the example gallery) a sheet of numbers with custom
                  and built-in number formats (date, currency, time, percent,
@@ -52,6 +56,7 @@ import subprocess
 import sys
 
 import doc_fixture
+import metafile_fixture
 import xls_fixture
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -807,8 +812,15 @@ def build_doc():
     return compound_file([("WordDocument", bytes(word)), ("1Table", bytes(clx))])
 
 
+def build_drawings_doc():
+    return word_file(*doc_fixture.write_drawings())
+
+
 def build_formatted_doc(damaged=False):
-    word, table, data = doc_fixture.write(damaged)
+    return word_file(*doc_fixture.write(damaged), damaged=damaged)
+
+
+def word_file(word, table, data, damaged=False):
     return compound_file(
         # A damaged table stream ends where its lists are cut off.
         [("WordDocument", word.ljust(4096, b"\0")),
@@ -2238,6 +2250,7 @@ def main():
     xlsx = build_xlsx()
     doc = build_doc()
     formatted_doc = build_formatted_doc()
+    drawings_doc = build_drawings_doc()
     damaged_doc = build_formatted_doc(damaged=True)
     workbook = xls_fixture.workbook_stream(docx_png(8, 6, (14, 122, 254)))
     xls = compound_file([("Workbook", workbook.ljust(4096, b"\0"))], linked=True)
@@ -2272,6 +2285,7 @@ def main():
         (directory / "encrypted.xls").write_bytes(encrypted_xls)
         (directory / "sample.doc").write_bytes(doc)
         (directory / "formatted.doc").write_bytes(formatted_doc)
+        (directory / "drawings.doc").write_bytes(drawings_doc)
         (directory / "sample.csv").write_bytes(build_sample_csv().encode())
         (directory / "sample.txt").write_bytes(build_sample_text().encode())
         (directory / "sample.md").write_bytes(SAMPLE_MARKDOWN.encode())
@@ -2310,6 +2324,8 @@ def main():
         print(f"wrote fixtures to {directory.relative_to(ROOT)}")
     # Only tests need a damaged file.
     (OUTPUTS[0] / "damaged.doc").write_bytes(damaged_doc)
+    (OUTPUTS[0] / "table.wmf").write_bytes(metafile_fixture.table_wmf())
+    (OUTPUTS[0] / "chart.emf").write_bytes(metafile_fixture.chart_emf())
 
 
 if __name__ == "__main__":

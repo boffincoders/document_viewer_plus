@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'package:document_viewer_plus/src/models/document_format.dart';
+import 'package:document_viewer_plus/src/rendering/doc/doc_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/docx/docx_page_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
 import 'package:flutter/foundation.dart';
@@ -102,13 +103,23 @@ void main() {
 
   // The text is drawn in the square letters of the test font, so the images
   // do not depend on the fonts of the computer.
-  for (final name in ['sample', 'colorful', 'features', 'report']) {
-    testWidgets('the pages of $name.docx look as approved', (tester) async {
+  for (final (name, format) in [
+    ('sample', DocumentFormat.docx),
+    ('colorful', DocumentFormat.docx),
+    ('features', DocumentFormat.docx),
+    ('report', DocumentFormat.docx),
+    ('drawings', DocumentFormat.doc),
+  ]) {
+    final file = '$name.${format.name}';
+    testWidgets('the pages of $file look as approved', (tester) async {
       await binding.runAsync(() async {
-        final opened = await const DocxPageAdapter().open(
+        final adapter = format == DocumentFormat.doc
+            ? const DocRendererAdapter()
+            : const DocxPageAdapter();
+        final opened = await adapter.open(
           LoadedBytes(
-            bytes: fixtureBytes('$name.docx'),
-            format: DocumentFormat.docx,
+            bytes: fixtureBytes(file),
+            format: format,
             cacheKey: name,
           ),
         );

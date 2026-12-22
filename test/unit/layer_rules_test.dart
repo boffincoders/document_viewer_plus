@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 const List<String> _parsers = [
   'rendering/doc/doc_binary.dart',
   'rendering/doc/doc_document.dart',
+  'rendering/doc/doc_drawings.dart',
   'rendering/doc/doc_parts.dart',
   'rendering/docx/docx_archive.dart',
   'rendering/docx/docx_model.dart',
@@ -15,6 +16,8 @@ const List<String> _parsers = [
   'rendering/drawing/chart_data.dart',
   'rendering/drawing/drawing_color.dart',
   'rendering/drawing/shape_geometry.dart',
+  'rendering/office/ansi_text.dart',
+  'rendering/office/bitmap_file.dart',
   'rendering/office/compound_file.dart',
   'rendering/office/office_format.dart',
   'rendering/ooxml/xml_events.dart',

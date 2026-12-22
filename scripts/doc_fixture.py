@@ -1,10 +1,15 @@
-"""Writes the streams of formatted.doc, a Word 97-2003 document.
+"""Writes the streams of formatted.doc and drawings.doc, Word 97-2003
+documents.
 
-It holds one of each kind of formatting the reader supports: styles with a
+formatted.doc holds one of each kind of formatting the reader supports: styles with a
 heading, character formatting, a link, a footnote, bulleted, numbered and
 restarted lists, a table with borders and shading, a PNG picture, a page
 break, a header and a footer with the page number, and a second section
 on a landscape page.
+
+drawings.doc holds one of each kind of drawing: a floating picture, WMF and
+EMF pictures, text boxes, shapes, a group, a shape drawn by hand, decorative
+writing, and a text box in the header.
 
 Layouts follow [MS-DOC]. Everything is written in one piece of 16-bit text
 at FC 0x400 of the WordDocument stream, so the FC of a character is
@@ -12,6 +17,9 @@ at FC 0x400 of the WordDocument stream, so the FC of a character is
 """
 
 import struct
+import zlib
+
+import metafile_fixture
 
 TEXT_AT = 0x400
 PAGE = 512
@@ -455,8 +463,6 @@ def lists():
 
 
 def png(width, height):
-    import zlib
-
     raw = b"".join(b"\0" + bytes((40, 120 + y * 3, 200)) * width for y in range(height))
 
     def chunk(kind, data):
@@ -504,25 +510,224 @@ def bitmap_picture(width_twips, height_twips):
     return bytes(header) + name + container + entry
 
 
+def metafile_blip(kind, data, width_emu, height_emu, bounds):
+    """A WMF or EMF picture as documents store it: zipped, without the header
+    of a WMF file."""
+    packed = zlib.compress(data)
+    instance, code = {"wmf": (0x216, 0xF01B), "emf": (0x3D4, 0xF01A)}[kind]
+    head = struct.pack("<I4iiiIBB", len(data), *bounds, width_emu, height_emu, len(packed), 0, 0xFE)
+    return record(0, instance, code, bytes(16) + head + packed)
+
+
+def store_entry(blip, kind, stored_at=None):
+    """An entry of the pictures' store, with its picture, or with the place
+    of it in the stream of the text."""
+    head = bytes([kind, kind]) + bytes(16)
+    head += struct.pack("<HIIIBBBB", 0xFF, len(blip), 1, stored_at or 0, 0, 0, 0, 0)
+    return record(2, kind, 0xF007, head + (b"" if stored_at else blip))
+
+
+def metafile_picture(kind, data, width_twips, height_twips, bounds):
+    """A metafile in the text."""
+    blip = metafile_blip(kind, data, width_twips * 635, height_twips * 635, bounds)
+    entry = store_entry(blip, 3 if kind == "wmf" else 2)
+    container = record(0xF, 0, 0xF004, record(2, 75, 0xF00A, struct.pack("<II", 1027, 0xA00))
+                       + record(3, 1, 0xF00B, struct.pack("<HI", 0x4104, 1)))
+    header = bytearray(0x44)
+    struct.pack_into("<IHH", header, 0, 0x44 + len(container) + len(entry), 0x44, 0x64)
+    struct.pack_into("<HHHH", header, 28, width_twips, height_twips, 1000, 1000)
+    return bytes(header) + container + entry
+
+
+def options(values, kind=0xF00B):
+    """Options of a shape: numbers, or bytes for those that need more room."""
+    fixed = extra = b""
+    for code, value in sorted(values.items()):
+        if isinstance(value, bytes):
+            fixed += struct.pack("<HI", code | 0x8000, len(value))
+            extra += value
+        else:
+            fixed += struct.pack("<HI", code, value & 0xFFFFFFFF)
+    return record(3, len(values), kind, fixed + extra)
+
+
+def shape(number, kind, values, flags=0xA00, box=None, place=None, word=None):
+    body = record(2, kind, 0xF00A, struct.pack("<II", number, flags)) + options(values)
+    if word:
+        body += options(word, 0xF122)
+    if place:
+        body += record(0, 0, 0xF00F, struct.pack("<4i", *place))
+    if box:
+        body += record(0, 0, 0xF00D, struct.pack("<HH", 0, box))
+    return record(0xF, 0, 0xF004, body)
+
+
+def group(number, space, members):
+    own = (record(1, 0, 0xF009, struct.pack("<4i", *space))
+           + record(2, 0, 0xF00A, struct.pack("<II", number, 0x201)))
+    return record(0xF, 0, 0xF003, record(0xF, 0, 0xF004, own) + b"".join(members))
+
+
+def points(values, size=0xFFF0):
+    return struct.pack("<HHH", len(values), len(values), size) + b"".join(struct.pack("<hh", *value) for value in values)
+
+
+FILLED, UNFILLED = 0x00100010, 0x00100000
+UNLINED = 0x00080000
+
+
+def anchor(number, box, wrap=2, across=2, down=2, below=False):
+    """Where a shape stands: its box in twips, from the column and the
+    paragraph unless told otherwise."""
+    flags = across << 1 | down << 3 | wrap << 5 | (0x4000 if below else 0)
+    return struct.pack("<I4iHI", number, *box, flags, 0)
+
+
+class Drawings:
+    """The drawings of drawings.doc, and where they are anchored."""
+
+    def __init__(self):
+        self.story = Story()
+        self.anchors = []
+        self.boxes = ["Rainwater first\rA text box with two paragraphs.\r", "In a group\r"]
+        self.header_boxes = ["Header box\r"]
+        rgb = metafile_fixture.rgb
+        story = self.story
+        wmf = metafile_fixture.table_wmf()
+        emf = metafile_fixture.chart_emf()
+        table = metafile_picture("wmf", wmf, 3000, 1200, (0, 0, 300, 120))
+        chart = metafile_picture("emf", emf, 4000, 2400, (0, 0, 400, 240))
+        self.data = table + chart
+
+        story.run("Drawings in Word")
+        story.end(HEADING1)
+        self.anchor(1026, (0, 0, 1440, 960), wrap=1)
+        story.run("Text after a floating picture.")
+        story.end(papx=after(120))
+        story.run("Spreadsheet: ")
+        story.run("\x01", SPECIAL + picture_at(0))
+        story.end(papx=after(120))
+        story.run("Chart: ")
+        story.run("\x01", SPECIAL + picture_at(len(table)))
+        story.end(papx=after(120))
+        self.anchor(1027, (4600, 0, 8600, 1100), wrap=3)
+        self.anchor(1028, (0, 0, 1800, 1100), wrap=3, below=True)
+        story.run("Behind this text is an ellipse.")
+        story.end(papx=after(1000))
+        self.anchor(1029, (0, 0, 4000, 1000), wrap=1)
+        self.anchor(1034, (0, 1500, 1200, 2500), wrap=3)
+        self.anchor(1035, (1600, 1500, 4600, 2200), wrap=3)
+        self.anchor(1036, (5000, 1900, 8000, 1900), wrap=3)
+        story.run("Shapes in a group, by hand and as writing.")
+        # One that was deleted, one that is not there and one without a size.
+        self.anchor(1037, (0, 0, 900, 900))
+        self.anchor(4000, (0, 0, 900, 900))
+        self.anchor(1028, (0, 0, 0, 0))
+        story.end(papx=after(1400))
+        story.run("Last paragraph")
+        story.end()
+
+        self.pictures = png(48, 32)
+        words = "Clean water\0".encode("utf-16le")
+        hand = points([(0, 21600), (10800, 0), (21600, 21600), (16000, 30000), (5600, 30000), (0, 21600)])
+        steps = struct.pack("<HHH5H", 5, 5, 2, 0x4000, 0x0002, 0x2001, 0x6000, 0x8000)
+        self.shapes = [
+            shape(1026, 75, {0x4104: 1, 0x0100: 0x2000}, word={0x038F: 2, 0x0390: 2}),
+            shape(1027, 202, {0x0181: rgb(0xFF, 0xF4, 0xD6), 0x01BF: FILLED, 0x01C0: metafile_fixture.GOLD,
+                              0x01CB: 19050, 0x0087: 1}, box=1),
+            shape(1028, 3, {0x0181: metafile_fixture.PALE, 0x0182: 0x8000, 0x01BF: FILLED, 0x01FF: UNLINED}),
+            group(1029, (1000, 1000, 5000, 2000), [
+                shape(1030, 2, {0x0181: metafile_fixture.GREEN, 0x0147: 5400}, box=2, place=(1000, 1000, 2600, 2000)),
+                shape(1031, 13, {0x0180: 7, 0x0181: metafile_fixture.BLUE, 0x0183: WHITE, 0x018C: 100},
+                      place=(2800, 1200, 3800, 1800)),
+                shape(1032, 4, {0x0004: 90 << 16, 0x0181: metafile_fixture.GOLD}, place=(4000, 1000, 5000, 2000)),
+            ]),
+            shape(1034, 0, {0x0143: 30000, 0x0145: hand, 0x0146: steps, 0x0181: metafile_fixture.BLUE}),
+            shape(1035, 136, {0x00C0: words, 0x00C3: 24 << 16, 0x0181: metafile_fixture.GREEN,
+                              0x01BF: FILLED, 0x01FF: UNLINED}),
+            shape(1036, 20, {0x01C0: rgb(0xC0, 0x10, 0x20), 0x01CB: 25400, 0x01CE: 6, 0x01D0: 4, 0x01D1: 1}),
+            shape(1037, 1, {0x0181: 0}, flags=0xA08),
+        ]
+        self.header = [
+            shape(2050, 202, {0x01BF: UNFILLED, 0x01C0: metafile_fixture.BLUE}, box=1),
+        ]
+
+    def anchor(self, number, box, **place):
+        self.anchors.append((self.story.cp, anchor(number, box, **place)))
+        self.story.run("\x08", SPECIAL)
+
+    def headers(self):
+        """Six empty stories of notes, then the header, which is a text box
+        at the right of the margin."""
+        story = Story()
+        self.header_anchors = [(0, anchor(2050, (6000, 0, 9000, 500), wrap=3, across=0))]
+        story.run("\x08", SPECIAL)
+        story.run("Header text")
+        story.end()
+        return story, [0] * 8 + [story.cp] * 4
+
+    def stored(self, picture_at):
+        """The shared pictures and the shapes, for a picture at picture_at in
+        the stream of the text."""
+        blip = self.blip()
+        shared = record(0xF, 0, 0xF000, record(0, 0, 0xF006, struct.pack("<IIII", 4096, 1, 12, 2))
+                        + record(0xF, 1, 0xF001, store_entry(blip, 6, picture_at)))
+
+        def drawing(number, shapes):
+            page = record(0xF, 0, 0xF004, record(1, 0, 0xF009, bytes(16))
+                          + record(2, 0, 0xF00A, struct.pack("<II", number, 5)))
+            return record(0xF, 0, 0xF002, record(0, 1, 0xF008, struct.pack("<II", len(shapes) + 1, number + 20))
+                          + record(0xF, 0, 0xF003, page + b"".join(shapes)))
+
+        return shared + b"\0" + drawing(1024, self.shapes) + b"\1" + drawing(2048, self.header)
+
+    def blip(self):
+        return record(0, 0x6E0, 0xF01E, bytes(16) + b"\xff" + self.pictures)
+
+
+WHITE = metafile_fixture.WHITE
+
+
 def write(damaged=False):
-    """The WordDocument, 1Table and Data streams. A damaged file has lists
-    whose levels are cut off, so only its text can be read."""
+    """The WordDocument, 1Table and Data streams of formatted.doc. A damaged
+    file has lists whose levels are cut off, so only its text can be read."""
     data = picture(1440, 960)
     bitmap_at = len(data)
     data += bitmap_picture(960, 480)
     main, section_end = main_story(0, bitmap_at)
-    notes = note_story(" A footnote.")
-    endnotes = note_story(" An endnote.")
-    headers, header_starts = header_story()
+    word, table = document(main, header_story(), section_end, note_story(" A footnote."),
+                           note_story(" An endnote."), damaged=damaged)
+    return word, table, data
 
-    ccp_text, ccp_note = main.cp, notes.cp + 1
+
+def write_drawings():
+    """The WordDocument, 1Table and Data streams of drawings.doc."""
+    drawings = Drawings()
+    word, table = document(drawings.story, drawings.headers(), drawings=drawings)
+    return word, table, drawings.data
+
+
+def document(main, header, section_end=None, notes=None, endnotes=None, damaged=False, drawings=None):
+    headers, header_starts = header
+    notes, endnotes = notes or Story(), endnotes or Story()
+
+    ccp_text, ccp_note = main.cp, notes.cp + bool(notes.cp)
     note_start = ccp_text
     header_start = ccp_text + ccp_note
     ccp_header = headers.cp + 1
     endnote_start = header_start + ccp_header
-    ccp_endnote = endnotes.cp + 1
-    text = ("".join(main.text) + "".join(notes.text) + "\r" + "".join(headers.text) + "\r"
-            + "".join(endnotes.text) + "\r" + "\r")
+    ccp_endnote = endnotes.cp + bool(endnotes.cp)
+    boxes = drawings.boxes if drawings else []
+    header_boxes = drawings.header_boxes if drawings else []
+
+    def closed(story):
+        return "".join(story.text) + "\r" * bool(story.cp)
+
+    def closed_boxes(texts):
+        return "".join(texts) + "\r" * bool(texts)
+
+    text = ("".join(main.text) + closed(notes) + closed(headers) + closed(endnotes)
+            + closed_boxes(boxes) + closed_boxes(header_boxes) + "\r")
     total = len(text)
 
     def fc(cp):
@@ -575,6 +780,9 @@ def write(damaged=False):
     for page in chpx + papx:
         word += page
     word += sepx
+    blip_at = len(word)
+    if drawings:
+        word += drawings.blip()
     word += bytes((-len(word)) % PAGE)
 
     table = bytearray()
@@ -592,14 +800,17 @@ def write(damaged=False):
     if damaged:
         levels = levels[:10]
     put(1, stylesheet())
-    put(2, plc(main.notes + [ccp_text], [struct.pack("<H", 1)] * len(main.notes)))
-    put(3, plc([0, notes.cp, ccp_note]))
-    put(46, plc(main.endnotes + [ccp_text], [struct.pack("<H", 1)] * len(main.endnotes)))
-    put(47, plc([0, endnotes.cp, ccp_endnote]))
-    put(6, plc([0, section_end, ccp_text], [
-        struct.pack("<HIHI", 0, sepx_at, 0, 0xFFFFFFFF),
-        struct.pack("<HIHI", 0, second_at, 0, 0xFFFFFFFF),
-    ]))
+    if main.notes:
+        put(2, plc(main.notes + [ccp_text], [struct.pack("<H", 1)] * len(main.notes)))
+        put(3, plc([0, notes.cp, ccp_note]))
+    if main.endnotes:
+        put(46, plc(main.endnotes + [ccp_text], [struct.pack("<H", 1)] * len(main.endnotes)))
+        put(47, plc([0, endnotes.cp, ccp_endnote]))
+    sections = [struct.pack("<HIHI", 0, at, 0, 0xFFFFFFFF) for at in (sepx_at, second_at)]
+    if section_end:
+        put(6, plc([0, section_end, ccp_text], sections))
+    else:
+        put(6, plc([0, ccp_text], sections[:1]))
     put(11, plc(header_starts + [headers.cp, ccp_header]))
     put(12, chpx_plc)
     put(13, papx_plc)
@@ -618,6 +829,18 @@ def write(damaged=False):
     clx += struct.pack("<HIH", 0, TEXT_AT, 0)
     put(33, bytes(clx))
     put(74, uses)
+    if drawings:
+        def box_plc(texts):
+            ends = [0]
+            for text in texts:
+                ends.append(ends[-1] + len(text))
+            return plc(ends + [ends[-1] + 1], [bytes(22)] * (len(texts) + 1))
+
+        for index, anchors, end in ((40, drawings.anchors, ccp_text), (41, drawings.header_anchors, ccp_header)):
+            put(index, plc([cp for cp, _ in anchors] + [end], [entry for _, entry in anchors]))
+        put(50, drawings.stored(blip_at))
+        put(56, box_plc(boxes))
+        put(58, box_plc(header_boxes))
     # The levels follow the list table, past its stated length, at the end.
     places[73] = (len(table), len(list_table))
     table.extend(list_table + levels)
@@ -630,7 +853,7 @@ def write(damaged=False):
     struct.pack_into("<H", header, 62, 22)
     struct.pack_into("<I", header, 64, len(word))
     struct.pack_into("<iii", header, 76, ccp_text, ccp_note, ccp_header)
-    struct.pack_into("<i", header, 96, ccp_endnote)
+    struct.pack_into("<iii", header, 96, ccp_endnote, len(closed_boxes(boxes)), len(closed_boxes(header_boxes)))
     # Fast-saved formatting: none, which 0xFFFFF says.
     for index in (11, 14, 17):
         struct.pack_into("<I", header, 64 + index * 4, 0xFFFFF)
@@ -639,4 +862,4 @@ def write(damaged=False):
     for index, (at, length) in places.items():
         struct.pack_into("<II", header, 154 + index * 8, at, length)
     word[:TEXT_AT] = header[:TEXT_AT]
-    return bytes(word), bytes(table), data
+    return bytes(word), bytes(table)
