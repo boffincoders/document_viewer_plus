@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../docx/docx_reader.dart';
@@ -12,10 +13,10 @@ import 'doc_binary.dart';
 /// footers, page numbers, links, footnotes and endnotes is read. Floating
 /// shapes, text boxes and the pictures of embedded objects are left out.
 Map<String, Uint8List> docParts(Uint8List bytes) {
-  final binary = DocBinary(bytes);
   try {
-    return _DocWriter(binary).write();
-  } on RangeError {
+    return _DocWriter(DocBinary(bytes)).write();
+  } on ArgumentError {
+    // A place outside the file, or a size below zero.
     throw docInvalid;
   }
 }
@@ -631,7 +632,9 @@ final class _DocWriter {
     bool notes = false,
   }) {
     final xml = StringBuffer();
-    final paragraphs = _paragraphs(from, to, {
+    // A damaged file may say that a story ends far past the text.
+    final last = math.min(to, binary.characters.length);
+    final paragraphs = _paragraphs(from, last, {
       for (final end in sections.keys) end,
     });
     final rows = <({List<String> cells, _Paragraph end})>[];

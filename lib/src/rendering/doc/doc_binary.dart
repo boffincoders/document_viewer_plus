@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../../models/document_exception.dart';
@@ -279,7 +280,7 @@ final class DocBinary {
           } else {
             size = size * 2 - 1;
           }
-          final end = (begin + size).clamp(begin, _page - 1);
+          final end = math.min(begin + size, _page - 1);
           if (end - begin >= 2) {
             style = view.getUint16(begin, Endian.little);
             sprms = _huge(Uint8List.sublistView(page, begin + 2, end));
