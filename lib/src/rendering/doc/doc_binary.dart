@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../../models/document_exception.dart';
+import '../office/ansi_text.dart';
 import '../office/compound_file.dart';
 import 'doc_document.dart';
 
@@ -199,7 +200,7 @@ final class DocBinary {
         }
         characters.add(
           ansi
-              ? docAnsiCharacter(word[position])
+              ? ansiCharacter(word[position])
               : word[position] | word[position + 1] << 8,
         );
         _fcs.add(position);
@@ -467,11 +468,26 @@ const int docFonts = 15;
 /// The pieces of the text.
 const int docClx = 33;
 
+/// Where drawings are anchored in the main text.
+const int docMainAnchors = 40;
+
+/// Where drawings are anchored in the headers.
+const int docHeaderAnchors = 41;
+
 /// Where endnotes are referred to.
 const int docEndnoteReferences = 46;
 
 /// Where each endnote's text starts.
 const int docEndnoteTexts = 47;
+
+/// The drawings and the pictures they share.
+const int docDrawings = 50;
+
+/// Where each text box's text starts.
+const int docTextboxes = 56;
+
+/// Where the text of each text box of the headers starts.
+const int docHeaderTextboxes = 58;
 
 /// The lists.
 const int docLists = 73;
@@ -492,6 +508,12 @@ const int docHeaderText = 2;
 
 /// The endnotes.
 const int docEndnotes = 5;
+
+/// The text boxes.
+const int docTextboxText = 6;
+
+/// The text boxes of the headers.
+const int docHeaderTextboxText = 7;
 
 const int _fibBase = 32;
 const int _wordIdent = 0xA5EC;
