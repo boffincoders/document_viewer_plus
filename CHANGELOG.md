@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.12.0
 
 - Word 97-2003 documents (DOC) show their floating pictures, text boxes,
   shapes and groups, in the text and in headers and footers, with their
