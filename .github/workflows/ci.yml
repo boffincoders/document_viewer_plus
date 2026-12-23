@@ -93,7 +93,9 @@ jobs:
 
   example-ios:
     name: Build example (iOS and macOS, no release signing)
-    runs-on: macos-latest
+    # Same macOS and Xcode as macos-latest. Its arm64 machines were often
+    # not available, which failed the job before its first step.
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
