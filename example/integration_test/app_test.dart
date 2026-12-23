@@ -20,7 +20,13 @@ Future<void> pumpUntil(
       return;
     }
   }
-  fail('Timed out waiting for $finder');
+  final shown = find
+      .byType(Text)
+      .evaluate()
+      .map((element) => (element.widget as Text).data)
+      .nonNulls
+      .toSet();
+  fail('Timed out waiting for $finder. Texts on screen: $shown');
 }
 
 /// Submits the password field.
@@ -228,6 +234,30 @@ void main() {
     );
     await submitPassword(tester);
     await pumpUntil(tester, find.text('1 / 3'));
+  });
+
+  testWidgets('a missing password is always reported as one', (tester) async {
+    // Windows keeps PDFium's error where other code can overwrite it, so one
+    // attempt proves little.
+    const attempts = 2000;
+    final items = await loadGallery();
+    final locked = items
+        .firstWhere((item) => item.title == 'encrypted.pdf')
+        .source;
+    final answers = <String, int>{};
+    for (var i = 0; i < attempts; i++) {
+      String answer;
+      try {
+        await DocumentRenderer.inspect(locked);
+        answer = 'opened';
+      } on DocumentException catch (error) {
+        answer = error.code == DocumentErrorCode.passwordRequired
+            ? error.code.name
+            : '${error.code.name}: ${error.cause}';
+      }
+      answers[answer] = (answers[answer] ?? 0) + 1;
+    }
+    expect(answers, {DocumentErrorCode.passwordRequired.name: attempts});
   });
 
   testWidgets('damaged documents show an error', (tester) async {
