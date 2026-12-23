@@ -697,17 +697,22 @@ simplified, see [Known limitations](#known-limitations).
   conditional formats, and pictures other than PNG and JPEG are not drawn. A
   link made with the HYPERLINK function shows its text only. Excel 95 and
   older are not supported.
+- WMF and EMF pictures are drawn in PPTX, XLSX, DOC, and DOCX without a
+  WebView; a WebView leaves them out. Hatched and patterned fills become one
+  color, and the newer EMF+ records are skipped, so a picture with nothing
+  else stays empty.
 - CSV shows up to 100,000 rows and 1,000 columns. The separator is detected.
 - Markdown leaves HTML tags out and shows the description of a picture
   instead of the picture.
 - Text formats have no signature, so bytes need a `name` ending in `.csv`,
   `.tsv`, `.txt`, `.log` or `.md`.
 - DOC (Word 97-2003) is drawn by the same Dart renderer as DOCX, on the
-  document's own pages: fonts, styles, headings, lists, tables, PNG, JPEG and
-  BMP pictures, sections, headers, footers, page numbers, web links,
-  footnotes and endnotes. Floating shapes, text boxes and the pictures of
-  embedded objects (an Excel table in a Word file, say) are left out, as
-  blank space. When the formatting of a file cannot be read, its text is
+  document's own pages: fonts, styles, headings, lists, tables, pictures,
+  shapes, text boxes, sections, headers, footers, page numbers, web links,
+  footnotes and endnotes. An embedded object (an Excel table in a Word file,
+  say) shows as the picture saved with it. Text goes below a floating
+  picture instead of around it, rare shapes become rectangles, and WordArt
+  becomes plain text. When the formatting of a file cannot be read, its text is
   shown on reading pages instead, as in earlier versions. Word 6 and older
   are not supported.
 - Password-protected PDFs open with their password. Password-protected DOCX,

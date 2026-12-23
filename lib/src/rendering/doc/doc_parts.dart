@@ -1,21 +1,24 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../docx/docx_reader.dart';
 import 'doc_binary.dart';
+import 'doc_drawings.dart';
 
 /// Reads a Word 97-2003 document into the parts a DOCX package of the same
 /// document holds, by name. The DOCX reader then does the rest, so both
 /// formats look the same.
 ///
 /// Text with its fonts, styles, lists, tables, pictures, sections, headers,
-/// footers, page numbers, links, footnotes and endnotes is read. Floating
-/// shapes, text boxes and the pictures of embedded objects are left out.
+/// footers, page numbers, links, footnotes and endnotes is read, and so are
+/// floating pictures, shapes and text boxes. An embedded object is shown by
+/// its picture.
 Map<String, Uint8List> docParts(Uint8List bytes) {
-  final binary = DocBinary(bytes);
   try {
-    return _DocWriter(binary).write();
-  } on RangeError {
+    return _DocWriter(DocBinary(bytes)).write();
+  } on ArgumentError {
+    // A place outside the file, or a size below zero.
     throw docInvalid;
   }
 }
@@ -631,7 +634,9 @@ final class _DocWriter {
     bool notes = false,
   }) {
     final xml = StringBuffer();
-    final paragraphs = _paragraphs(from, to, {
+    // A damaged file may say that a story ends far past the text.
+    final last = math.min(to, binary.characters.length);
+    final paragraphs = _paragraphs(from, last, {
       for (final end in sections.keys) end,
     });
     final rows = <({List<String> cells, _Paragraph end})>[];
@@ -807,6 +812,11 @@ final class _DocWriter {
             }
           case _pictureCharacter:
             final drawing = _picture(sprms);
+            if (drawing != null) {
+              write(drawing);
+            }
+          case _drawingCharacter:
+            final drawing = _drawings.at(at, _target);
             if (drawing != null) {
               write(drawing);
             }
@@ -1010,6 +1020,21 @@ final class _DocWriter {
 
   // Pictures ---------------------------------------------------------------------
 
+  final DocPictures _found = DocPictures();
+  late final DocDrawings _drawings = DocDrawings(binary, _found);
+  late final DocDrawingTarget _target = (
+    store: _storePicture,
+    story: _story,
+    escape: _escape,
+  );
+
+  /// Adds [picture] to the package and returns the id of its relation.
+  String _storePicture(DocPicture picture) {
+    final name = 'media/image${_pictures++}.${picture.extension}';
+    parts['word/$name'] = picture.bytes;
+    return _part.relate('image', name);
+  }
+
   String? _picture(List<DocSprm> sprms) {
     final location = sprms.where((sprm) => sprm.code == _pictureAt).lastOrNull;
     final pictures = binary.data;
@@ -1035,13 +1060,13 @@ final class _DocWriter {
     if (docUint16(record, _mapModeAt) == _namedShape && start < record.length) {
       start += 1 + record[start];
     }
-    final image = _blip(Uint8List.sublistView(record, start.clamp(0, size)));
+    final image = _found.find(
+      Uint8List.sublistView(record, start.clamp(0, size)),
+    );
     if (image == null || width <= 0 || height <= 0) {
       return null;
     }
-    final name = 'media/image${_pictures++}.${image.extension}';
-    parts['word/$name'] = image.bytes;
-    final id = _part.relate('image', name);
+    final id = _storePicture(image);
     final cx = (width * _emuPerTwip).round();
     final cy = (height * _emuPerTwip).round();
     return '<w:drawing><wp:inline><wp:extent cx="$cx" cy="$cy"/>'
@@ -1052,80 +1077,6 @@ final class _DocWriter {
         '<a:ext cx="$cx" cy="$cy"/></a:xfrm><a:prstGeom prst="rect"/>'
         '</pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline>'
         '</w:drawing>';
-  }
-
-  /// The first PNG, JPEG or bitmap picture among the drawing records in
-  /// [bytes].
-  ({Uint8List bytes, String extension})? _blip(
-    Uint8List bytes, {
-    int depth = 0,
-  }) {
-    var at = 0;
-    while (at + _recordHead <= bytes.length && depth < _deepestRecords) {
-      final head = docUint16(bytes, at);
-      final type = docUint16(bytes, at + 2);
-      final length = docUint32(bytes, at + 4);
-      final end = (at + _recordHead + length).clamp(
-        at + _recordHead,
-        bytes.length,
-      );
-      final body = Uint8List.sublistView(bytes, at + _recordHead, end);
-      final instance = head >> 4;
-      if (head & 0x0F == _container) {
-        final found = _blip(body, depth: depth + 1);
-        if (found != null) {
-          return found;
-        }
-      } else if (type == _storeEntry && body.length > _storeEntryBytes) {
-        final skip = _storeEntryBytes + body[_storeNameAt];
-        final found = _blip(
-          Uint8List.sublistView(body, skip.clamp(0, body.length)),
-          depth: depth + 1,
-        );
-        if (found != null) {
-          return found;
-        }
-      } else if (_bitmaps[type] case final String extension) {
-        // One or two checksums, then a byte the picture does not need.
-        final offset = _checksum * (instance.isOdd ? 2 : 1) + 1;
-        if (body.length > offset) {
-          final picture = Uint8List.sublistView(body, offset);
-          return extension == 'bmp'
-              ? (bytes: _bitmapFile(picture), extension: 'bmp')
-              : (bytes: picture, extension: extension);
-        }
-      }
-      at = end;
-    }
-    return null;
-  }
-
-  /// A bitmap file around [dib], which lacks the file header.
-  Uint8List _bitmapFile(Uint8List dib) {
-    final headerSize = docUint32(dib, 0);
-    final bits = docUint16(dib, _bitCountAt);
-    final compression = docUint32(dib, _bitCountAt + 2);
-    var colors = docUint32(dib, _bitCountAt + 18);
-    if (colors == 0 && bits <= _palettedBits) {
-      colors = 1 << bits;
-    }
-    final masks = compression == _bitFields && headerSize == _infoHeader
-        ? _maskBytes
-        : 0;
-    final file = BytesBuilder(copy: false);
-    final head = ByteData(_fileHeader)
-      ..setUint8(0, 0x42)
-      ..setUint8(1, 0x4D)
-      ..setUint32(2, _fileHeader + dib.length, Endian.little)
-      ..setUint32(
-        10,
-        _fileHeader + headerSize + masks + colors * 4,
-        Endian.little,
-      );
-    file
-      ..add(head.buffer.asUint8List())
-      ..add(dib);
-    return file.takeBytes();
   }
 
   // Sections, headers and notes -----------------------------------------------
@@ -1468,6 +1419,7 @@ const int _lineBreak = 0x0B;
 const int _tab = 0x09;
 const int _noteMark = 0x02;
 const int _pictureCharacter = 0x01;
+const int _drawingCharacter = 0x08;
 const int _fieldStart = 0x13;
 const int _fieldSeparator = 0x14;
 const int _fieldEnd = 0x15;
@@ -1605,25 +1557,6 @@ const int _goalAt = 28;
 const int _namedShape = 0x66;
 const double _scaleUnit = 1000;
 const double _emuPerTwip = 635;
-const int _recordHead = 8;
-const int _deepestRecords = 8;
-const int _container = 0x0F;
-const int _storeEntry = 0xF007;
-const int _storeEntryBytes = 36;
-const int _storeNameAt = 33;
-const int _checksum = 16;
-const Map<int, String> _bitmaps = {
-  0xF01D: 'jpeg',
-  0xF02A: 'jpeg',
-  0xF01E: 'png',
-  0xF01F: 'bmp',
-};
-const int _bitCountAt = 14;
-const int _palettedBits = 8;
-const int _bitFields = 3;
-const int _infoHeader = 40;
-const int _maskBytes = 12;
-const int _fileHeader = 14;
 
 const int _none = 0xFFFFFFFF;
 const int _automaticColor = 0xFF;

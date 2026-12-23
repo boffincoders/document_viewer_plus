@@ -30,6 +30,20 @@ int _wordStart(Uint8List bytes) {
   throw StateError('No Word file header');
 }
 
+/// Where the bytes of [part] start in [bytes].
+int _tableStart(Uint8List bytes, Uint8List part) {
+  for (var i = 0; i + part.length <= bytes.length; i++) {
+    var same = 0;
+    while (same < part.length && bytes[i + same] == part[same]) {
+      same++;
+    }
+    if (same == part.length) {
+      return i;
+    }
+  }
+  throw StateError('Not in the file');
+}
+
 String _part(Map<String, Uint8List> parts, String name) =>
     utf8.decode(parts[name]!);
 
@@ -270,6 +284,43 @@ void main() {
       () => docParts(fixtureBytes('sample.pdf')),
       throwsA(_code(DocumentErrorCode.invalidFile)),
     );
+  });
+
+  test('a damaged file header is refused as one', () {
+    // The header says its own numbers go on far past the end of the file.
+    final copy = Uint8List.fromList(formatted)
+      ..fillRange(_wordStart(formatted) + 32, _wordStart(formatted) + 34, 0xFF);
+    expect(() => docParts(copy), throwsA(_code(DocumentErrorCode.invalidFile)));
+  });
+
+  test('a header that ends past the text is read to the end of it', () {
+    final copy = Uint8List.fromList(formatted);
+    final ends = DocBinary(formatted).slice(docHeaders);
+    final table = _tableStart(copy, ends);
+    ByteData.sublistView(copy)
+      ..setInt32(table + ends.length - 8, 0x10000000, Endian.little)
+      ..setInt32(table + ends.length - 4, 0x10000000, Endian.little);
+    final parts = docParts(copy);
+    expect(
+      parts.keys.where((name) => name.startsWith('word/header')),
+      isNotEmpty,
+    );
+  }, timeout: const Timeout(Duration(seconds: 10)));
+
+  test('formatting at the very end of its page is left out', () {
+    const page = 512;
+    final copy = Uint8List.fromList(formatted);
+    final table = DocBinary(formatted).slice(docParagraphTable);
+    final count = (table.length - 4) ~/ 8;
+    final number = docUint32(table, (count + 1) * 4);
+    final at = _wordStart(formatted) + number * page;
+    final entries = copy[at + page - 1];
+    copy
+      ..[at + (entries + 1) * 4] = 0xFF
+      ..[at + page - 2] = 0;
+    final text = _part(docParts(copy), 'word/document.xml');
+    expect(text, contains('Formatted Word file'));
+    expect(text, contains('<w:tbl>'));
   });
 
   test('too much text is refused before it is read', () {

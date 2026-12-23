@@ -3,6 +3,20 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.12.0
+
+- Word 97-2003 documents (DOC) show their floating pictures, text boxes,
+  shapes and groups, in the text and in headers and footers, with their
+  place, size, fill and outline. An embedded object, such as an Excel table,
+  shows as the picture saved with it.
+- WMF and EMF pictures, the drawings of Windows programs, are drawn sharp at
+  any zoom on every platform, in DOC, PPTX and XLSX, and in DOCX when it is
+  drawn without a WebView.
+- A DOC file that names the same bitmap picture very many times can no
+  longer fill the memory.
+- Damaged DOC files no longer take many seconds to open, and always fail
+  with a `DocumentException` or show their text.
+
 ## 0.11.0
 
 - Word 97-2003 documents (DOC) show Word's own pages with their formatting,

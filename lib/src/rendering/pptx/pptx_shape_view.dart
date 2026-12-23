@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import '../drawing/metafile_picture.dart';
 import '../drawing/svg_picture.dart';
 import '../office/office_raster.dart';
 import '../office/office_view.dart';
@@ -15,6 +16,9 @@ import 'pptx_text.dart';
 Widget pptxPicture(Uint8List bytes, Size size, double pixelRatio) {
   if (looksLikeSvg(bytes)) {
     return _SvgView(bytes: bytes);
+  }
+  if (looksLikeMetafile(bytes)) {
+    return _MetafileView(bytes: bytes);
   }
   return Image(
     image: ResizeImage(
@@ -55,6 +59,64 @@ class _SvgViewState extends State<_SvgView> {
     painter: PptxPaintWith(
       _picture,
       1,
+      (canvas, size) => _picture?.paint(canvas, Offset.zero & size),
+    ),
+  );
+}
+
+/// A WMF or EMF picture, read once however often the page is drawn.
+class _MetafileView extends StatefulWidget {
+  const _MetafileView({required this.bytes});
+
+  final Uint8List bytes;
+
+  @override
+  State<_MetafileView> createState() => _MetafileViewState();
+}
+
+class _MetafileViewState extends State<_MetafileView> {
+  MetafilePicture? _picture;
+
+  /// Goes up when the pictures inside are ready, to draw again.
+  double _version = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+  }
+
+  @override
+  void didUpdateWidget(_MetafileView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.bytes, widget.bytes)) {
+      _picture?.dispose();
+      _read();
+    }
+  }
+
+  @override
+  void dispose() {
+    _picture?.dispose();
+    super.dispose();
+  }
+
+  void _read() {
+    final picture = _picture = MetafilePicture.parse(widget.bytes);
+    if (picture != null && picture.needsDecoding) {
+      picture.decode().then((_) {
+        if (mounted && identical(picture, _picture)) {
+          setState(() => _version++);
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: PptxPaintWith(
+      _picture,
+      _version,
       (canvas, size) => _picture?.paint(canvas, Offset.zero & size),
     ),
   );
@@ -285,14 +347,14 @@ Future<List<ui.Image?>> decodePptxPictures(
     for (final shape in shapes) {
       final data = shape.imageBytes;
       final whole = pptxPictureRect(shape, sizes(shape));
+      final width = math.min(whole.width, limit.width).ceil();
+      final height = math.min(whole.height, limit.height).ceil();
       images.add(
         data == null || looksLikeSvg(data)
             ? null
-            : await decodeOfficeImage(
-                data,
-                width: math.min(whole.width, limit.width).ceil(),
-                height: math.min(whole.height, limit.height).ceil(),
-              ),
+            : looksLikeMetafile(data)
+            ? await _metafileImage(data, width, height)
+            : await decodeOfficeImage(data, width: width, height: height),
       );
       check();
     }
@@ -303,6 +365,20 @@ Future<List<ui.Image?>> decodePptxPictures(
     rethrow;
   }
   return images;
+}
+
+Future<ui.Image?> _metafileImage(Uint8List data, int width, int height) async {
+  final picture = MetafilePicture.parse(data);
+  if (picture == null || width <= 0 || height <= 0) {
+    picture?.dispose();
+    return null;
+  }
+  try {
+    await picture.decode();
+    return await picture.toImage(width, height);
+  } finally {
+    picture.dispose();
+  }
 }
 
 /// Draws the whole of [shape] in [rect], with its decoded picture [image].
