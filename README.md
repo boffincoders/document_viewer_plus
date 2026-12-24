@@ -14,13 +14,13 @@
   <a href="https://boffincoders.github.io/document_viewer_plus/documentation/"><img src="https://img.shields.io/badge/documentation-website-0ea5e9" alt="documentation"></a>
   <a href="https://pub.dev/packages/document_viewer_plus/score"><img src="https://img.shields.io/badge/wasm-compatible-654ff0" alt="WASM compatible"></a>
   <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/badge/platforms-android%20%7C%20ios%20%7C%20macos%20%7C%20web%20%7C%20windows%20%7C%20linux-0284c7" alt="platforms: Android, iOS, macOS, web, Windows and Linux"></a>
-  <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/badge/formats-pdf%20%7C%20docx%20%7C%20doc%20%7C%20pptx%20%7C%20xlsx%20%7C%20xls%20%7C%20csv%20%7C%20txt%20%7C%20md-7c3aed" alt="formats: PDF, DOCX, DOC, PPTX, XLSX, XLS, CSV, TXT and Markdown"></a>
+  <a href="https://pub.dev/packages/document_viewer_plus"><img src="https://img.shields.io/badge/formats-pdf%20%7C%20docx%20%7C%20doc%20%7C%20pptx%20%7C%20xlsx%20%7C%20xls%20%7C%20ppt%20%7C%20csv%20%7C%20txt%20%7C%20md-7c3aed" alt="formats: PDF, DOCX, DOC, PPTX, XLSX, XLS, CSV, TXT and Markdown"></a>
   <a href="https://boffincoders.com"><img src="https://img.shields.io/badge/made%20by-Boffin%20Coders-d4a012" alt="made by Boffin Coders"></a>
 </p>
 
 A document and office file viewer in one widget: PDF (password-protected
-files too), Word (DOC and DOCX), PowerPoint (PPTX), Excel (XLSX and
-XLS), CSV, plain text and Markdown. Display, search, select, copy and summarise documents on
+files too), Word (DOC and DOCX), PowerPoint (PPTX and PPT), Excel
+(XLSX and XLS), CSV, plain text and Markdown. Display, search, select, copy and summarise documents on
 the device, and generate thumbnails (PNG preview images), on Android, iOS,
 macOS, Windows, Linux and the web. MIT, no license key, and nothing is
 uploaded.
@@ -63,6 +63,8 @@ uploaded.
 - Text selection and copy in every format, and an outline you can jump
   through: PDF bookmarks, headings, slide titles and sheet names.
 - Reading position: open a document again where the reader left it.
+- PDF highlights: the reader marks text in a color, and your app saves the
+  highlights as JSON. PDF pages can be turned.
 - A hook for your own OCR engine, so scanned PDFs can be searched.
 - Paper sizes (A4, Letter, Legal, A3, A5 or your own) for Excel and CSV
   pages.
@@ -82,7 +84,7 @@ uploaded.
 
 > DOCX is rendered on the device by the bundled
 > [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) library in a
-> local page with no network access. PPTX, XLSX, XLS, CSV, text and Markdown are
+> local page with no network access. PPTX, PPT, XLSX, XLS, CSV, text and Markdown are
 > drawn by the package itself, and so is DOC, on Word's own pages. None of these is a
 > pixel-perfect Office layout; see [Known limitations](#known-limitations).
 
@@ -137,7 +139,7 @@ import 'package:flutter/foundation.dart';
 final file = await FilePicker.pickFile(
   type: FileType.custom,
   allowedExtensions: [
-    'pdf', 'docx', 'doc', 'pptx', 'xlsx', 'xls', 'csv', 'txt', 'md', //
+    'pdf', 'docx', 'doc', 'pptx', 'ppt', 'xlsx', 'xls', 'csv', 'txt', 'md', //
   ],
 );
 if (file != null) {
@@ -328,7 +330,9 @@ class _ReportPageState extends State<ReportPage> {
 `DocumentController` exposes `state`, `info`, `error`, `pageIndex`,
 `pageCount`, `zoom`, `scrollDirection`, `pageSize`, `goToPage`, `nextPage`,
 `previousPage`, `setZoom`, `zoomIn`, `zoomOut`, `setScrollDirection`,
-`setPageSize` and `reload`.
+`setPageSize` and `reload`. For PDFs it also has `rotation`,
+`rotateClockwise`, `rotateCounterclockwise`, `setRotation` and the
+[highlights](#highlights-pdf).
 
 `minZoom` and `maxZoom` limit how far the user can zoom out and in, with
 pinch and with the controls. Without them each format keeps its own limits:
@@ -389,8 +393,8 @@ DocumentViewer.file(
 ```
 
 On DOCX the page positions come from the page that renders the document, so
-page overlays can trail the page by a frame while scrolling. PPTX, XLSX,
-XLS and DOC overlays use the page's on-screen size.
+page overlays can trail the page by a frame while scrolling. PPTX, PPT,
+XLSX, XLS and DOC overlays use the page's on-screen size.
 
 ### Links
 
@@ -408,6 +412,41 @@ DocumentViewer.file(
   ),
   // enableLinks: false, // ignore links to other apps entirely
 );
+```
+
+### Highlights (PDF)
+
+Set `onHighlightsChanged` and the menu of selected text gets a "Highlight"
+entry with a choice of colors. Tapping a highlight changes its color or
+removes it. The package does not store highlights and never writes them into
+the PDF: save them, and pass them back when the document opens again.
+
+```dart
+DocumentViewer.file(
+  path: path,
+  initialHighlights: [
+    for (final json in jsonDecode(saved) as List)
+      DocumentHighlight.fromJson(json as Map<String, Object?>),
+  ],
+  onHighlightsChanged: (highlights) =>
+      store(jsonEncode([for (final h in highlights) h.toJson()])),
+);
+```
+
+`highlightColors` sets the colors to choose from. From code, use
+`controller.highlightSelection(color)`, `setHighlights`, `recolorHighlight`
+and `removeHighlight`. Without `onHighlightsChanged`, highlights are only
+shown.
+
+### Turning PDF pages
+
+The toolbar has a rotate button (`showRotate: false` hides it), and the
+controller turns pages from code. Search, selection, overlays, highlights and
+the saved position follow. Only the view turns, not the file.
+
+```dart
+await controller.rotateClockwise();
+await controller.setRotation(0); // upright again
 ```
 
 ### Loading, errors and passwords
@@ -552,7 +591,7 @@ print('${info.format.name}: ${info.pageCount} pages');
 
 ## Capability matrix
 
-| Feature | PDF | DOCX | PPTX | XLSX, XLS, CSV | DOC | TXT, Markdown |
+| Feature | PDF | DOCX | PPTX, PPT | XLSX, XLS, CSV | DOC | TXT, Markdown |
 | --- | --- | --- | --- | --- | --- | --- |
 | Viewer with scrolling and zoom | Yes | Yes | Yes | Yes | Yes | Yes |
 | Text selection and copy | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -560,8 +599,10 @@ print('${info.format.name}: ${info.pageCount} pages');
 | Text extraction and on-device summary | Yes | Yes | Yes | Yes | Yes | Yes |
 | Outline | Bookmarks | Headings | Slide titles | Sheets | Headings | Markdown headings |
 | Reading position | Yes | Yes | Yes | Yes | Yes | Yes |
-| Charts | Yes | No | Yes | Yes (XLSX) | No | No |
+| Charts | Yes | No | PPTX; PPT shows their saved picture | Yes (XLSX) | No | No |
 | Links | Yes | Yes | Yes, including other slides | XLSX and XLS, including other sheets | Web links | Markdown |
+| Highlights the reader makes | Yes | No | No | No | No | No |
+| Turn pages | Yes | No | No | No | No | No |
 | Page and viewer overlays | Yes | Yes | Yes | Yes | Yes | Yes |
 | Vertical or horizontal scrolling | Yes | Yes | Yes | Yes | Yes | Yes |
 | Paper size | No (own pages) | No (own pages) | No (own slides) | Yes | No (own pages) | No |
@@ -683,6 +724,10 @@ simplified, see [Known limitations](#known-limitations).
   drawing. Animations, transitions, video, sound, 3-D effects and speaker
   notes are not shown. Fonts the device does not have are replaced, so line
   breaks can differ. 3-D charts are drawn flat.
+- PPT (PowerPoint 97-2003) is drawn like PPTX, with the same limits. A chart
+  or another embedded object shows as the picture saved with it, WordArt
+  becomes plain text, rare shapes become rectangles, and dates that update
+  themselves are left out. PowerPoint 95 and older are not supported.
 - XLSX shows the cached value of a formula, not a recalculated result.
   Number formats are applied as Excel does with an English (United States)
   locale; fraction formats show the plain number. Charts, pictures, shapes,
@@ -697,7 +742,7 @@ simplified, see [Known limitations](#known-limitations).
   conditional formats, and pictures other than PNG and JPEG are not drawn. A
   link made with the HYPERLINK function shows its text only. Excel 95 and
   older are not supported.
-- WMF and EMF pictures are drawn in PPTX, XLSX, DOC, and DOCX without a
+- WMF and EMF pictures are drawn in PPTX, PPT, XLSX, DOC, and DOCX without a
   WebView; a WebView leaves them out. Hatched and patterned fills become one
   color, and the newer EMF+ records are skipped, so a picture with nothing
   else stays empty.
@@ -716,12 +761,13 @@ simplified, see [Known limitations](#known-limitations).
   shown on reading pages instead, as in earlier versions. Word 6 and older
   are not supported.
 - Password-protected PDFs open with their password. Password-protected DOCX,
-  PPTX, XLSX, XLS and DOC files are not decrypted. They
+  PPTX, PPT, XLSX, XLS and DOC files are not decrypted. They
   fail with `passwordRequired`. Supplying a password and reloading fails
   again, because the password is never checked. Office Open XML archives
   that would expand beyond 256 MiB, or contain more than 10,000 parts, fail
   with `tooLarge`.
-- Annotations and form filling are not included.
+- Highlights and turned pages belong to the view and are not written into the
+  PDF. Other annotations and form filling are not included.
 - Search and summaries need a text layer; scanned PDFs need an OCR engine of
   your own. Summaries are extractive and use English stop words by
   default.
@@ -743,7 +789,7 @@ Four small apps to copy. Each is one file in
 | Review and approve | Pin notes and put stamps on a page, drag them, and change their color, style and size | [Try it](https://boffincoders.github.io/document_viewer_plus/demo/?app=review) |
 
 The [example app](example/) shows a thumbnail gallery of PDF, DOCX, PPTX,
-XLSX, XLS, DOC, CSV, text and Markdown files (from files and from bytes) with format badges, including
+PPT, XLSX, XLS, DOC, CSV, text and Markdown files (from files and from bytes) with format badges, including
 colorful sample documents, a full viewer with page navigation, zoom and an
 overlay toggle, a password prompt, error states, opening a URL and opening
 a file picked from the device.
@@ -754,5 +800,5 @@ MIT. PDF rendering uses PDFium (BSD-3-Clause and Apache-2.0) through pdfrx
 (MIT); their notices are shipped with those packages. DOCX rendering bundles
 docx-preview (Apache-2.0), JSZip (MIT) and html2canvas (MIT); see
 [assets/docx/THIRD_PARTY_NOTICES.md](assets/docx/THIRD_PARTY_NOTICES.md).
-PPTX and XLSX packages are read with the `archive` package (MIT). DOC
-and XLS are read by this package.
+PPTX and XLSX packages are read with the `archive` package (MIT). DOC,
+XLS and PPT are read by this package.

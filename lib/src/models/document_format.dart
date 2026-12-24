@@ -42,8 +42,8 @@ enum DocumentFormat {
 
   /// Word 97-2003 document (`.doc`).
   ///
-  /// Pages are reading pages of the extracted text, not the layout Word
-  /// would print.
+  /// Shown like [docx] without a WebView. When the formatting cannot be read,
+  /// pages are reading pages of the text.
   doc,
 
   /// Comma-, semicolon- or tab-separated values (`.csv`, `.tsv`).
