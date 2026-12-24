@@ -29,6 +29,22 @@ Future<void> pumpUntil(
   fail('Timed out waiting for $finder. Texts on screen: $shown');
 }
 
+/// Fills the password field with [password].
+///
+/// A real keyboard that is open can put the text it knows back after
+/// `enterText`, so without the fake one the field is filled directly.
+Future<void> typePassword(WidgetTester tester, String password) async {
+  final field = find.byKey(const ValueKey('password-field'));
+  if (tester.testTextInput.isRegistered) {
+    await tester.enterText(field, password);
+    return;
+  }
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pump(const Duration(milliseconds: 400));
+  tester.widget<TextField>(field).controller!.text = password;
+  await tester.pump();
+}
+
 /// Submits the password field.
 ///
 /// Simulators register a fake keyboard, so the field's action submits.
@@ -241,17 +257,11 @@ void main() {
     await pumpUntil(tester, find.byKey(const ValueKey('password-field')));
     await settleRoute(tester);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('password-field')),
-      'wrong',
-    );
+    await typePassword(tester, 'wrong');
     await submitPassword(tester);
     await pumpUntil(tester, find.text('Wrong password'));
 
-    await tester.enterText(
-      find.byKey(const ValueKey('password-field')),
-      'secret',
-    );
+    await typePassword(tester, 'secret');
     await submitPassword(tester);
     await pumpUntil(tester, find.text('1 / 3'));
   });
