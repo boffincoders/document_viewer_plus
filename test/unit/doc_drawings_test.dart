@@ -3,10 +3,10 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:document_viewer_plus/src/rendering/doc/doc_binary.dart';
-import 'package:document_viewer_plus/src/rendering/doc/doc_drawings.dart';
 import 'package:document_viewer_plus/src/rendering/doc/doc_parts.dart';
 import 'package:document_viewer_plus/src/rendering/docx/docx_layout.dart';
 import 'package:document_viewer_plus/src/rendering/drawing/metafile_picture.dart';
+import 'package:document_viewer_plus/src/rendering/office/office_art.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers.dart';
@@ -238,7 +238,7 @@ void main() {
         _metafile(data, instance: 0x3D5),
         _metafile(data, zip: false),
       ]) {
-        final found = DocPictures().find(record)!;
+        final found = OfficePictures().find(record)!;
         expect(found.extension, 'emf');
         expect(found.bytes, data);
       }
@@ -247,25 +247,25 @@ void main() {
         type: 0xF01B,
         instance: 0x216,
       );
-      expect(DocPictures().find(placeable)!.bytes, hasLength(8));
+      expect(OfficePictures().find(placeable)!.bytes, hasLength(8));
     });
 
     test('that are damaged or unknown are left out', () {
-      expect(DocPictures().find(Uint8List(40)), isNull);
-      expect(DocPictures().find(_record(0xF01A, 0x3D4, [1, 2])), isNull);
+      expect(OfficePictures().find(Uint8List(40)), isNull);
+      expect(OfficePictures().find(_record(0xF01A, 0x3D4, [1, 2])), isNull);
       expect(
-        DocPictures().find(_record(0xF01C, 0, List.filled(90, 0))),
+        OfficePictures().find(_record(0xF01C, 0, List.filled(90, 0))),
         isNull,
       );
       final broken = _metafile(fixtureBytes('chart.emf'));
       broken.fillRange(62, 90, 0xFF);
-      expect(DocPictures().find(broken), isNull);
+      expect(OfficePictures().find(broken), isNull);
     });
 
     test('share a limit, whatever size they say', () {
       final large = Uint8List(40 * 1024 * 1024);
       final record = _metafile(large, size: 10);
-      final pictures = DocPictures();
+      final pictures = OfficePictures();
       expect(pictures.find(record)!.bytes, hasLength(large.length));
       expect(pictures.find(record), isNull);
       expect(pictures.find(_metafile(large)), isNull);

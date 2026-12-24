@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../../models/document_exception.dart';
 import '../office/ansi_text.dart';
 import '../office/compound_file.dart';
+import '../office/office_bytes.dart';
 import 'doc_document.dart';
 
 /// The records of a Word 97-2003 file that its formatting is read from.
@@ -301,7 +302,7 @@ final class DocBinary {
     final pictures = data;
     for (final sprm in docSprms(sprms)) {
       if (sprm.code == _hugeFormatting && pictures != null) {
-        final at = docUint32(sprm.operand, 0);
+        final at = leUint32(sprm.operand, 0);
         if (at + 2 <= pictures.length) {
           final size = pictures[at] | pictures[at + 1] << 8;
           if (at + 2 + size <= pictures.length) {
@@ -415,23 +416,6 @@ Iterable<DocSprm> docSprms(Uint8List bytes) sync* {
     at += size;
   }
 }
-
-/// A little-endian 16-bit number at [at] of [bytes], or 0.
-int docUint16(Uint8List bytes, int at) =>
-    at >= 0 && at + 2 <= bytes.length ? bytes[at] | bytes[at + 1] << 8 : 0;
-
-/// A little-endian 16-bit number with a sign at [at] of [bytes], or 0.
-int docInt16(Uint8List bytes, int at) => docUint16(bytes, at).toSigned(16);
-
-/// A little-endian 32-bit number at [at] of [bytes], or 0.
-int docUint32(Uint8List bytes, int at) =>
-    docUint16(bytes, at) + docUint16(bytes, at + 2) * 0x10000;
-
-/// Text of [count] UTF-16 code units at [at] of [bytes].
-String docUtf16(Uint8List bytes, int at, int count) => String.fromCharCodes([
-  for (var i = 0; i < count && at + i * 2 + 2 <= bytes.length; i++)
-    docUint16(bytes, at + i * 2),
-]);
 
 /// The error of a damaged Word file.
 const DocumentException docInvalid = DocumentException(
