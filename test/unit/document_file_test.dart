@@ -28,6 +28,11 @@ void main() {
     expect(documentShareName(null, DocumentFormat.xlsx), 'document.xlsx');
     expect(documentShareName(null, DocumentFormat.xls), 'document.xls');
     expect(documentMimeType(DocumentFormat.xls), 'application/vnd.ms-excel');
+    expect(documentShareName(null, DocumentFormat.ppt), 'document.ppt');
+    expect(
+      documentMimeType(DocumentFormat.ppt),
+      'application/vnd.ms-powerpoint',
+    );
     expect(
       documentShareName(
         const DocumentSource.file('blob:http://localhost/abc'),

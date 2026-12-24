@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 
 import '../models/document_format.dart';
+import '../models/document_highlight.dart';
 import '../models/document_info.dart';
 import '../models/document_ocr.dart';
 import '../models/document_outline.dart';
@@ -109,6 +110,32 @@ abstract interface class OcrDocument {
   abstract DocumentOcr? ocr;
 }
 
+/// An open document whose pages can be turned. Its viewer is a
+/// [RotatingViewer].
+abstract interface class RotatableDocument {
+  /// How far the pages are turned: clockwise quarter turns, 0 to 3.
+  abstract int quarterTurns;
+}
+
+/// A viewer that turns the pages of a [RotatableDocument].
+abstract interface class RotatingViewer {
+  /// Turns the pages to [quarterTurns], keeping the user's place.
+  Future<void> rotate(int quarterTurns);
+}
+
+/// A viewer that draws highlights over the text of its pages.
+abstract interface class HighlightingViewer {
+  /// Draws [highlights] instead of the ones before.
+  void showHighlights(List<DocumentHighlight> highlights);
+
+  /// The selected text as highlights in [color], one for each page, or an
+  /// empty list when nothing is selected.
+  Future<List<DocumentHighlight>> highlightsOfSelection(Color color);
+
+  /// Selects nothing.
+  Future<void> clearSelection();
+}
+
 /// Connects an adapter's viewer widget to a `DocumentController`.
 @immutable
 class ViewerBinding {
@@ -131,6 +158,8 @@ class ViewerBinding {
     this.darkMode = false,
     this.onScroll,
     this.onSelectionChanged,
+    this.onHighlightSelection,
+    this.onHighlightTap,
   });
 
   /// The default color of search matches: translucent yellow.
@@ -187,6 +216,14 @@ class ViewerBinding {
 
   /// Called with the selected text, empty when nothing is selected.
   final void Function(String text)? onSelectionChanged;
+
+  /// Called when the user asks to highlight the selected text, or `null`
+  /// when the user may not.
+  final void Function()? onHighlightSelection;
+
+  /// Called when the user taps a highlight, or `null` when that does
+  /// nothing.
+  final void Function(DocumentHighlight highlight)? onHighlightTap;
 
   /// Whether a PDF renders in dark mode. The viewer sets this from the
   /// surrounding theme. Other formats ignore it. Embedded images stay as

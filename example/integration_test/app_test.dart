@@ -111,6 +111,7 @@ Widget _viewer(
   Key? key,
   DocumentPosition? initialPosition,
   DocumentPositionCallback? onPositionChanged,
+  DocumentPageOverlayBuilder? pageOverlayBuilder,
 }) => MaterialApp(
   home: Scaffold(
     body: SafeArea(
@@ -120,10 +121,29 @@ Widget _viewer(
         controller: controller,
         initialPosition: initialPosition,
         onPositionChanged: onPositionChanged,
+        pageOverlayBuilder: pageOverlayBuilder,
       ),
     ),
   ),
 );
+
+/// Marks a page for [pageRect].
+Widget _pageMark(BuildContext context, DocumentPageOverlay page) =>
+    SizedBox.expand(key: ValueKey('page-${page.pageIndex}'));
+
+/// Where the first page of a viewer with [_pageMark] is on screen.
+Rect pageRect(WidgetTester tester) => tester.getRect(
+  find
+      .ancestor(
+        of: find.byKey(const ValueKey('page-0')),
+        matching: find.byType(RotatedBox),
+      )
+      .first,
+);
+
+/// The word "harvesting" on the first page of article.pdf, as a share of the
+/// page.
+const Offset harvesting = Offset(0.245, 0.128);
 
 String indicator(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const ValueKey('page-indicator'))).data!;
@@ -234,6 +254,183 @@ void main() {
     );
     await submitPassword(tester);
     await pumpUntil(tester, find.text('1 / 3'));
+  });
+
+  testWidgets('PDF pages turn and keep the place', (tester) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    final overlays = <int, Size>{};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SafeArea(
+            child: DocumentViewer(
+              source: DocumentSource.bytes(
+                (await rootBundle.load('assets/documents/article.pdf')).buffer
+                    .asUint8List(),
+              ),
+              controller: controller,
+              pageOverlayBuilder: (context, page) {
+                overlays[page.pageIndex] = page.size;
+                return Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    key: ValueKey('corner-${page.pageIndex}'),
+                    width: 10,
+                    height: 10,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await pumpUntilTrue(tester, () => controller.zoom != null);
+    // Animations need frames, so nothing here waits for one directly.
+    unawaited(controller.goToPage(1));
+    await pumpUntilTrue(tester, () => controller.pageIndex == 1);
+    await tester.pump(const Duration(milliseconds: 500));
+    final zoom = controller.zoom!;
+    final offset = controller.position!.pageOffset;
+    final corner = find.byKey(const ValueKey('corner-1'));
+    final page = overlays[1]!;
+    for (var turn = 1; turn <= 4; turn++) {
+      final turned = controller.rotateClockwise();
+      await pumpUntilTrue(tester, () => controller.rotation == turn % 4);
+      await tester.pump(const Duration(milliseconds: 500));
+      await turned;
+      await tester.pump(const Duration(milliseconds: 500));
+      if (turn.isEven) {
+        expect(controller.pageIndex, 1, reason: 'turn $turn');
+      }
+      // The builder always sees the upright page.
+      final size = overlays[1]!;
+      expect(size.width / size.height, closeTo(page.width / page.height, 0.02));
+      // Its top left corner turns with the page.
+      final box = tester.getRect(
+        find.ancestor(of: corner, matching: find.byType(RotatedBox)).first,
+      );
+      // On a tall phone the pages on their side end inside the view. The last
+      // one is current then, as after scrolling, but this one stays in sight.
+      final view = tester.getRect(find.byType(DocumentViewer));
+      expect(view.overlaps(box), isTrue, reason: 'turn $turn');
+      final at = tester.getRect(corner).center;
+      final (left, top) = (at.dx < box.center.dx, at.dy < box.center.dy);
+      expect(
+        (left, top),
+        switch (turn % 4) {
+          1 => (false, true),
+          2 => (false, false),
+          3 => (true, false),
+          _ => (true, true),
+        },
+        reason: 'turn $turn',
+      );
+    }
+    expect(controller.zoom, closeTo(zoom, 0.01));
+    expect(controller.position!.pageOffset, closeTo(offset, 0.02));
+
+    // Two quick turns count as two.
+    unawaited(controller.rotateClockwise());
+    unawaited(controller.rotateClockwise());
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controller.rotation, 2);
+    expect(controller.pageIndex, 1);
+
+    // Search still finds and shows matches.
+    unawaited(controller.setRotation(1));
+    unawaited(controller.search('rainwater harvesting'));
+    await pumpUntilTrue(tester, () => controller.searchMatches.length == 4);
+    unawaited(controller.goToMatch(3));
+    await pumpUntilTrue(tester, () => controller.pageIndex == 2);
+    expect(controller.rotation, 1);
+  });
+
+  testWidgets('PDF text can be highlighted, also on turned pages', (
+    tester,
+  ) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    var saved = const <DocumentHighlight>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SafeArea(
+            child: DocumentViewer(
+              source: DocumentSource.bytes(
+                (await rootBundle.load('assets/documents/article.pdf')).buffer
+                    .asUint8List(),
+              ),
+              controller: controller,
+              onHighlightsChanged: (highlights) => saved = highlights,
+              pageOverlayBuilder: _pageMark,
+            ),
+          ),
+        ),
+      ),
+    );
+    await pumpUntilTrue(tester, () => controller.zoom != null);
+    await tester.pump(const Duration(seconds: 1));
+
+    // Exactly on a word: a press beside the text opens a menu, and the next
+    // press could choose "Select all" in it.
+    var page = pageRect(tester);
+    await tester.longPressAt(
+      page.topLeft + harvesting.scale(page.width, page.height),
+    );
+    await pumpUntilTrue(tester, () => controller.selectedText.isNotEmpty);
+    final word = controller.selectedText;
+    expect(word.trim(), 'harvesting');
+    await pumpUntil(tester, find.text('Highlight'));
+    await tester.tap(find.text('Highlight'));
+    final green = find.byKey(
+      const ValueKey('document_viewer_plus.highlight.1'),
+    );
+    await pumpUntil(tester, green);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(green);
+    await pumpUntilTrue(tester, () => saved.isNotEmpty);
+    expect(saved.single.text, word);
+    expect(saved.single.color, DocumentHighlight.defaultColors[1]);
+    await pumpUntilTrue(tester, () => controller.selectedText.isEmpty);
+
+    // Tapping it changes the color, also after a turn to the right.
+    const spot = harvesting;
+    unawaited(controller.rotateClockwise());
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 1));
+    page = pageRect(tester);
+    await tester.tapAt(
+      page.topLeft + Offset((1 - spot.dy) * page.width, spot.dx * page.height),
+    );
+    final remove = find.byKey(
+      const ValueKey('document_viewer_plus.highlight.remove'),
+    );
+    await pumpUntil(tester, remove);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(
+      find.byKey(const ValueKey('document_viewer_plus.highlight.2')),
+    );
+    await pumpUntilTrue(
+      tester,
+      () => saved.single.color == DocumentHighlight.defaultColors[2],
+    );
+
+    // And removes it.
+    unawaited(controller.setRotation(0));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 1));
+    page = pageRect(tester);
+    await tester.tapAt(
+      page.topLeft + Offset(spot.dx * page.width, spot.dy * page.height),
+    );
+    await pumpUntil(tester, remove);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(remove);
+    await pumpUntilTrue(tester, () => saved.isEmpty);
+    expect(controller.highlights, isEmpty);
   });
 
   testWidgets('a missing password is always reported as one', (tester) async {
@@ -462,7 +659,9 @@ void main() {
     );
   });
 
-  testWidgets('PPTX, XLSX, XLS and DOC render pages and text', (tester) async {
+  testWidgets('PPTX, PPT, XLSX, XLS and DOC render pages and text', (
+    tester,
+  ) async {
     final items = await loadGallery();
     const expected = {
       'sample.pptx': DocumentFormat.pptx,
@@ -495,6 +694,20 @@ void main() {
     );
     expect(old.pages.first, contains(r'$240.00'));
     expect(old.pages.last, contains('filtration'));
+    final oldDeck = items
+        .firstWhere((item) => item.title == 'sample.ppt')
+        .source;
+    final slides = await DocumentRenderer.inspect(oldDeck);
+    expect(slides.format, DocumentFormat.ppt);
+    expect(slides.pageCount, 4);
+    final slideText = await DocumentRenderer.extractText(oldDeck);
+    expect(slideText.pages.first, contains('Rain & wind'));
+    expect(slideText.pages[2], contains('Litres'));
+    final slide = await DocumentRenderer.thumbnail(
+      source: oldDeck,
+      pageIndex: 2,
+    );
+    expect(slide.sublist(0, 4), [137, 80, 78, 71]);
     final doc = await DocumentRenderer.extractText(
       items.firstWhere((item) => item.title == 'sample.doc').source,
     );
@@ -880,20 +1093,17 @@ void main() {
         .source;
     final controller = DocumentController();
     addTearDown(controller.dispose);
-    await tester.pumpWidget(_viewer(source, controller));
+    await tester.pumpWidget(
+      _viewer(source, controller, pageOverlayBuilder: _pageMark),
+    );
     await pumpUntilTrue(tester, () => controller.position != null);
     await tester.pump(const Duration(seconds: 1));
-    final view = tester.getRect(find.byType(DocumentViewer));
-    // The exact place of the lines depends on the screen: try down the page.
-    for (
-      var y = view.top + 40;
-      y < view.bottom - 40 && controller.selectedText.trim().isEmpty;
-      y += 12
-    ) {
-      await tester.longPressAt(Offset(view.left + view.width * 0.3, y));
-      await tester.pump(const Duration(milliseconds: 300));
-    }
-    expect(controller.selectedText.trim(), isNotEmpty);
+    final page = pageRect(tester);
+    await tester.longPressAt(
+      page.topLeft + harvesting.scale(page.width, page.height),
+    );
+    await pumpUntilTrue(tester, () => controller.selectedText.isNotEmpty);
+    expect(controller.selectedText.trim(), 'harvesting');
     expect(await controller.copySelection(), isTrue);
   });
 }

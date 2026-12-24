@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/rendering/rendering_engine.dart';
+import 'package:document_viewer_plus/src/widgets/highlight_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' as material_ui;
@@ -380,6 +381,234 @@ void main() {
       headers: const {'A': 'b'},
     );
     expect(network.source, isA<NetworkDocumentSource>());
+  });
+
+  group('highlights', () {
+    const first = DocumentHighlight(pageIndex: 0, start: 0, end: 4);
+    const second = DocumentHighlight(pageIndex: 2, start: 3, end: 8);
+
+    Future<(DocumentController, FakeViewerState)> open(
+      WidgetTester tester, {
+      List<DocumentHighlight> initialHighlights = const [],
+      DocumentHighlightsCallback? onHighlightsChanged,
+    }) async {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          DocumentViewer.bytes(
+            bytes: _pdf,
+            controller: controller,
+            initialHighlights: initialHighlights,
+            onHighlightsChanged: onHighlightsChanged,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (controller, adapter.documents.last.viewer!);
+    }
+
+    testWidgets('saved ones are shown without reporting them', (tester) async {
+      final reports = <List<DocumentHighlight>>[];
+      const empty = DocumentHighlight(pageIndex: 0, start: 0, end: 0);
+      final (controller, viewer) = await open(
+        tester,
+        initialHighlights: [first, empty, second],
+        onHighlightsChanged: reports.add,
+      );
+      expect(controller.highlights, [first, second]);
+      expect(viewer.highlights, [first, second]);
+      expect(reports, isEmpty);
+
+      await controller.reload();
+      await tester.pumpAndSettle();
+      expect(adapter.documents.last.viewer!.highlights, [first, second]);
+      expect(reports, isEmpty);
+
+      controller.removeHighlight(first);
+      expect(reports.single, [second]);
+      controller
+        ..removeHighlight(first)
+        ..setHighlights([second]);
+      expect(reports, hasLength(1));
+    });
+
+    testWidgets('the user highlights the selection in a color', (tester) async {
+      final reports = <List<DocumentHighlight>>[];
+      final (controller, viewer) = await open(
+        tester,
+        onHighlightsChanged: reports.add,
+      );
+      expect(viewer.canHighlight, isTrue);
+      viewer
+        ..selection = [(0, 5, 9), (1, 0, 3)]
+        ..askToHighlight();
+      await tester.pumpAndSettle();
+      expect(find.byKey(highlightRemoveKey), findsNothing);
+      await tester.tap(find.byKey(highlightColorKey(1)));
+      await tester.pumpAndSettle();
+      final green = DocumentHighlight.defaultColors[1];
+      expect(controller.highlights, [
+        DocumentHighlight(
+          pageIndex: 0,
+          start: 5,
+          end: 9,
+          color: green,
+          text: 'marked',
+        ),
+        DocumentHighlight(
+          pageIndex: 1,
+          start: 0,
+          end: 3,
+          color: green,
+          text: 'marked',
+        ),
+      ]);
+      expect(reports.single, controller.highlights);
+      expect(viewer.highlights, controller.highlights);
+      expect(viewer.selection, isEmpty);
+
+      // The same text again changes its color.
+      viewer.selection = [(0, 5, 9)];
+      await controller.highlightSelection(DocumentHighlight.yellow);
+      expect(controller.highlights, hasLength(2));
+      expect(controller.highlights.last.color, DocumentHighlight.yellow);
+
+      // Nothing selected, or the sheet closed: nothing changes.
+      expect(await controller.highlightSelection(green), isEmpty);
+      viewer.askToHighlight();
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(reports, hasLength(2));
+    });
+
+    testWidgets('a tapped one changes color or goes away', (tester) async {
+      final (controller, viewer) = await open(
+        tester,
+        initialHighlights: [first, second],
+        onHighlightsChanged: (_) {},
+      );
+      viewer.tapHighlight(first);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      await tester.tap(find.byKey(highlightColorKey(3)));
+      await tester.pumpAndSettle();
+      final pink = first.withColor(DocumentHighlight.defaultColors[3]);
+      expect(controller.highlights, [pink, second]);
+
+      viewer.tapHighlight(pink);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(highlightRemoveKey));
+      await tester.pumpAndSettle();
+      expect(controller.highlights, [second]);
+    });
+
+    testWidgets('cannot be made when nobody saves them', (tester) async {
+      final (controller, viewer) = await open(
+        tester,
+        initialHighlights: [first],
+      );
+      expect(viewer.highlights, [first]);
+      expect(viewer.canHighlight, isFalse);
+
+      // Another document starts without them.
+      await tester.pumpWidget(
+        _host(
+          DocumentViewer.bytes(
+            bytes: fixtureBytes('article.pdf'),
+            controller: controller,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.highlights, isEmpty);
+    });
+  });
+
+  group('rotation', () {
+    Future<DocumentController> open(
+      WidgetTester tester, {
+      DocumentPosition? initialPosition,
+      DocumentPositionCallback? onPositionChanged,
+    }) async {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DocumentViewer.bytes(
+            bytes: fixtureBytes('sample.pdf'),
+            controller: controller,
+            initialPosition: initialPosition,
+            onPositionChanged: onPositionChanged,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return controller;
+    }
+
+    testWidgets('turns the pages and tells listeners', (tester) async {
+      final positions = <DocumentPosition>[];
+      final controller = await open(tester, onPositionChanged: positions.add);
+      final viewer = adapter.documents.single.viewer!;
+      var notified = 0;
+      controller.addListener(() => notified++);
+      expect(controller.rotation, 0);
+      await controller.rotateClockwise();
+      expect(controller.rotation, 1);
+      expect(notified, 1);
+      await controller.setRotation(5); // The same turn: nothing to do.
+      expect(notified, 1);
+      await controller.rotateCounterclockwise();
+      await controller.rotateCounterclockwise();
+      expect(controller.rotation, 3);
+      expect(viewer.calls, ['rotate(1)', 'rotate(0)', 'rotate(3)']);
+      expect(controller.position!.rotation, 3);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(positions.last.rotation, 3);
+    });
+
+    testWidgets('opens a saved position turned, a new document upright', (
+      tester,
+    ) async {
+      final controller = await open(
+        tester,
+        initialPosition: const DocumentPosition(pageIndex: 1, rotation: 2),
+      );
+      expect(controller.rotation, 2);
+      expect(adapter.documents.single.quarterTurns, 2);
+      await controller.goToPosition(const DocumentPosition(pageIndex: 0));
+      expect(controller.rotation, 2);
+      await controller.goToPosition(
+        const DocumentPosition(pageIndex: 0, rotation: 0),
+      );
+      expect(controller.rotation, 0);
+
+      await controller.setRotation(1);
+      await controller.reload();
+      await tester.pumpAndSettle();
+      expect(controller.rotation, 1);
+      expect(adapter.documents.last.quarterTurns, 1);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DocumentViewer.bytes(
+            bytes: fixtureBytes('article.pdf'),
+            controller: controller,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.rotation, 0);
+    });
+
+    testWidgets('does nothing before the document is ready', (tester) async {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      await controller.rotateClockwise();
+      expect(controller.rotation, 0);
+    });
   });
 
   group('search', () {

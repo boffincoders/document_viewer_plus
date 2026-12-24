@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
-import 'package:flutter/widgets.dart' show Axis;
+import 'package:flutter/widgets.dart' show Axis, Color;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -109,6 +109,10 @@ void main() {
         DocumentFormat.detect(header: ole, name: 'a.xls'),
         DocumentFormat.xls,
       );
+      expect(
+        DocumentFormat.detect(header: ole, name: 'a.pps'),
+        DocumentFormat.ppt,
+      );
       expect(DocumentFormat.detect(header: ole), DocumentFormat.unknown);
       final named = Uint8List.fromList([...ole, ...'WordDocument'.codeUnits]);
       expect(DocumentFormat.detect(header: named), DocumentFormat.doc);
@@ -123,6 +127,7 @@ void main() {
       expect(DocumentFormat.detect(name: 'slides.pptx'), DocumentFormat.pptx);
       expect(DocumentFormat.detect(name: 'book.xlsx'), DocumentFormat.xlsx);
       expect(DocumentFormat.detect(name: 'old.XLS'), DocumentFormat.xls);
+      expect(DocumentFormat.detect(name: 'old.ppt'), DocumentFormat.ppt);
       expect(
         DocumentFormat.detect(name: r'C:\docs\old.DOC'),
         DocumentFormat.doc,
@@ -232,10 +237,43 @@ void main() {
         anyPageThumbnail: false,
         scrollDirection: Axis.horizontal,
         pageSize: true,
+        rotation: true,
       );
       expect(sideways, isNot(caps));
       expect(sideways.toString(), contains('scrollDirection: horizontal'));
       expect(sideways.toString(), contains('pageSize: true'));
+      expect(caps.rotation, isFalse);
+      expect(sideways.toString(), contains('rotation: true'));
+    });
+
+    test('DocumentHighlight reads and writes JSON', () {
+      const highlight = DocumentHighlight(
+        pageIndex: 2,
+        start: 5,
+        end: 9,
+        color: Color(0x6642A5F5),
+        text: 'rain',
+      );
+      final copy = DocumentHighlight.fromJson(highlight.toJson());
+      expect(copy, highlight);
+      expect(copy.hashCode, highlight.hashCode);
+      expect(copy.isEmpty, isFalse);
+      expect('$copy', isNot(contains('rain')));
+      final green = highlight.withColor(DocumentHighlight.defaultColors[1]);
+      expect(green, isNot(highlight));
+      expect(green.text, 'rain');
+
+      for (final damaged in <Map<String, Object?>>[
+        {},
+        {'page': -1, 'start': 0, 'end': 4},
+        {'page': 0, 'start': 4, 'end': 4},
+        {'page': 0, 'start': -4, 'end': 4},
+        {'page': 'x', 'start': 0, 'end': 4, 'color': 'red', 'text': 7},
+      ]) {
+        final read = DocumentHighlight.fromJson(damaged);
+        expect(read.isEmpty, isTrue, reason: '$damaged');
+        expect(read.color, DocumentHighlight.yellow);
+      }
     });
 
     test('DocumentPageSize sizes, landscape and equality', () {

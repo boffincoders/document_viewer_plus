@@ -17,6 +17,7 @@ const List<String> pickableExtensions = [
   'docx',
   'doc',
   'pptx',
+  'ppt',
   'xlsx',
   'xls',
   'csv',
@@ -73,6 +74,7 @@ const List<String> bundledDocuments = [
   'sample.pptx',
   'sample.xlsx',
   'sample.xls',
+  'sample.ppt',
   'sample.doc',
   'formatted.doc',
   'drawings.doc',
@@ -84,6 +86,10 @@ const List<String> bundledDocuments = [
 /// Where each document was left, so it opens there again. An app would store
 /// `position.toJson()` instead of keeping it in memory.
 final Map<String, DocumentPosition> readingPositions = {};
+
+/// The highlights made in each PDF. An app would store `highlight.toJson()`
+/// of each of them.
+final Map<String, List<DocumentHighlight>> savedHighlights = {};
 
 /// A gallery of thumbnails that opens each document in a full viewer.
 class DocumentViewerPlusExample extends StatelessWidget {
@@ -470,6 +476,11 @@ class _ViewerPageState extends State<ViewerPage> {
         initialPosition: readingPositions[widget.title],
         onPositionChanged: (position) =>
             readingPositions[widget.title] = position,
+        // Select text in a PDF and choose Highlight. Tap a highlight to change
+        // or remove it.
+        initialHighlights: savedHighlights[widget.title] ?? const [],
+        onHighlightsChanged: (highlights) =>
+            savedHighlights[widget.title] = highlights,
         // The built-in toolbar, plus one app action. Turn controls off
         // with showZoom, showSearch, and so on.
         toolbar: DocumentToolbarOptions(

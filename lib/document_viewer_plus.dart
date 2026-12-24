@@ -23,6 +23,7 @@ export 'src/controllers/document_controller.dart'
 export 'src/models/document_exception.dart'
     show DocumentErrorCode, DocumentException;
 export 'src/models/document_format.dart' show DocumentFormat;
+export 'src/models/document_highlight.dart' show DocumentHighlight;
 export 'src/models/document_info.dart' show DocumentCapabilities, DocumentInfo;
 export 'src/models/document_ocr.dart'
     show DocumentOcr, DocumentOcrPage, DocumentOcrResult, DocumentOcrWord;
@@ -57,6 +58,7 @@ export 'src/widgets/document_toolbar.dart'
 export 'src/widgets/document_viewer.dart'
     show
         DocumentErrorBuilder,
+        DocumentHighlightsCallback,
         DocumentLoadingBuilder,
         DocumentOverlayBuilder,
         DocumentPositionCallback,

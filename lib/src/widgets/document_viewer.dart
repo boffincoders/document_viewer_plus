@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controllers/document_controller.dart';
 import '../models/document_exception.dart';
+import '../models/document_highlight.dart';
 import '../models/document_overlay.dart';
 import '../models/document_page_size.dart';
 import '../models/document_position.dart';
@@ -14,6 +15,7 @@ import '../rendering/renderer_adapter.dart';
 import 'default_states.dart';
 import 'document_links.dart';
 import 'document_toolbar.dart';
+import 'highlight_sheet.dart';
 
 /// Builds the widget shown while a document loads.
 typedef DocumentLoadingBuilder = Widget Function(BuildContext context);
@@ -32,6 +34,11 @@ typedef DocumentOverlayBuilder = Widget Function(
 
 /// Receives the place the user is at in a document.
 typedef DocumentPositionCallback = void Function(DocumentPosition position);
+
+/// Receives every highlight of a document after one changed.
+typedef DocumentHighlightsCallback = void Function(
+  List<DocumentHighlight> highlights,
+);
 
 /// How long the view must stay still before its place is reported.
 const Duration _settleTime = Duration(milliseconds: 300);
@@ -66,6 +73,9 @@ class DocumentViewer extends StatefulWidget {
     this.initialPageIndex = 0,
     this.initialPosition,
     this.onPositionChanged,
+    this.initialHighlights = const [],
+    this.onHighlightsChanged,
+    this.highlightColors = DocumentHighlight.defaultColors,
     this.backgroundColor,
     this.searchHighlightColor,
     this.activeSearchHighlightColor,
@@ -100,6 +110,9 @@ class DocumentViewer extends StatefulWidget {
     int initialPageIndex = 0,
     DocumentPosition? initialPosition,
     DocumentPositionCallback? onPositionChanged,
+    List<DocumentHighlight> initialHighlights = const [],
+    DocumentHighlightsCallback? onHighlightsChanged,
+    List<Color> highlightColors = DocumentHighlight.defaultColors,
     Color? backgroundColor,
     Color? searchHighlightColor,
     Color? activeSearchHighlightColor,
@@ -125,6 +138,9 @@ class DocumentViewer extends StatefulWidget {
          initialPageIndex: initialPageIndex,
          initialPosition: initialPosition,
          onPositionChanged: onPositionChanged,
+         initialHighlights: initialHighlights,
+         onHighlightsChanged: onHighlightsChanged,
+         highlightColors: highlightColors,
          backgroundColor: backgroundColor,
          searchHighlightColor: searchHighlightColor,
          activeSearchHighlightColor: activeSearchHighlightColor,
@@ -154,6 +170,9 @@ class DocumentViewer extends StatefulWidget {
     int initialPageIndex = 0,
     DocumentPosition? initialPosition,
     DocumentPositionCallback? onPositionChanged,
+    List<DocumentHighlight> initialHighlights = const [],
+    DocumentHighlightsCallback? onHighlightsChanged,
+    List<Color> highlightColors = DocumentHighlight.defaultColors,
     Color? backgroundColor,
     Color? searchHighlightColor,
     Color? activeSearchHighlightColor,
@@ -179,6 +198,9 @@ class DocumentViewer extends StatefulWidget {
          initialPageIndex: initialPageIndex,
          initialPosition: initialPosition,
          onPositionChanged: onPositionChanged,
+         initialHighlights: initialHighlights,
+         onHighlightsChanged: onHighlightsChanged,
+         highlightColors: highlightColors,
          backgroundColor: backgroundColor,
          searchHighlightColor: searchHighlightColor,
          activeSearchHighlightColor: activeSearchHighlightColor,
@@ -208,6 +230,9 @@ class DocumentViewer extends StatefulWidget {
     int initialPageIndex = 0,
     DocumentPosition? initialPosition,
     DocumentPositionCallback? onPositionChanged,
+    List<DocumentHighlight> initialHighlights = const [],
+    DocumentHighlightsCallback? onHighlightsChanged,
+    List<Color> highlightColors = DocumentHighlight.defaultColors,
     Color? backgroundColor,
     Color? searchHighlightColor,
     Color? activeSearchHighlightColor,
@@ -233,6 +258,9 @@ class DocumentViewer extends StatefulWidget {
          initialPageIndex: initialPageIndex,
          initialPosition: initialPosition,
          onPositionChanged: onPositionChanged,
+         initialHighlights: initialHighlights,
+         onHighlightsChanged: onHighlightsChanged,
+         highlightColors: highlightColors,
          backgroundColor: backgroundColor,
          searchHighlightColor: searchHighlightColor,
          activeSearchHighlightColor: activeSearchHighlightColor,
@@ -285,6 +313,33 @@ class DocumentViewer extends StatefulWidget {
   /// )
   /// ```
   final DocumentPositionCallback? onPositionChanged;
+
+  /// The highlights shown when the document opens, as saved from
+  /// [onHighlightsChanged]. Later changes to this list have no effect; use
+  /// `DocumentController.setHighlights`.
+  final List<DocumentHighlight> initialHighlights;
+
+  /// Called with all highlights when they change, to save them. Nothing is
+  /// written into the file.
+  ///
+  /// Setting it is also what lets the user highlight: the menu of selected
+  /// text gets a "Highlight" entry, and tapping a highlight changes its
+  /// color or removes it. Without it, highlights are only shown. Works for
+  /// formats with `DocumentCapabilities.highlights`: PDF.
+  ///
+  /// ```dart
+  /// DocumentViewer.file(
+  ///   path: path,
+  ///   initialHighlights: saved,
+  ///   onHighlightsChanged: (highlights) => store(
+  ///     jsonEncode([for (final h in highlights) h.toJson()]),
+  ///   ),
+  /// )
+  /// ```
+  final DocumentHighlightsCallback? onHighlightsChanged;
+
+  /// The colors the user can pick from.
+  final List<Color> highlightColors;
 
   /// The color behind the pages, or `null` for the renderer's default.
   final Color? backgroundColor;
@@ -443,9 +498,13 @@ class _DocumentViewerState extends State<DocumentViewer> {
   Axis _bindingDirection = Axis.vertical;
   bool _bindingTextSelection = true;
   bool _bindingDarkMode = false;
+  bool _bindingHighlighting = false;
 
   Timer? _moved;
   DocumentPosition? _reported;
+
+  /// The highlights the app knows about.
+  List<DocumentHighlight> _knownHighlights = const [];
 
   bool _darkMode(BuildContext context) =>
       widget.darkMode ?? Theme.brightnessOf(context) == Brightness.dark;
@@ -563,6 +622,7 @@ class _DocumentViewerState extends State<DocumentViewer> {
         password: widget.password,
         initialPageIndex: widget.initialPageIndex,
         initialPosition: widget.initialPosition,
+        initialHighlights: widget.initialHighlights,
         owner: this,
         // Called from initState and didUpdateWidget, during a build: other
         // widgets listening to the controller rebuild after this frame.
@@ -570,14 +630,21 @@ class _DocumentViewerState extends State<DocumentViewer> {
             WidgetsBinding.instance.addPostFrameCallback((_) => notify()),
       ),
     );
+    _knownHighlights = _controller.highlights;
   }
 
   void _onControllerChanged() {
     if (mounted) {
       if (_controller.position case final position?
           when position.pageIndex != _reported?.pageIndex ||
-              position.zoom != _reported?.zoom) {
+              position.zoom != _reported?.zoom ||
+              position.rotation != _reported?.rotation) {
         _onMoved();
+      }
+      final highlights = _controller.highlights;
+      if (!identical(highlights, _knownHighlights)) {
+        _knownHighlights = highlights;
+        widget.onHighlightsChanged?.call(highlights);
       }
       setState(() {});
     }
@@ -639,7 +706,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
         _bindingMaxZoom == widget.maxZoom &&
         _bindingDirection == controller.scrollDirection &&
         _bindingTextSelection == widget.enableTextSelection &&
-        _bindingDarkMode == _darkMode(context)) {
+        _bindingDarkMode == _darkMode(context) &&
+        _bindingHighlighting == (widget.onHighlightsChanged != null)) {
       return current;
     }
     _bindingDocument = document;
@@ -653,6 +721,7 @@ class _DocumentViewerState extends State<DocumentViewer> {
     _bindingDirection = controller.scrollDirection;
     _bindingTextSelection = widget.enableTextSelection;
     _bindingDarkMode = _darkMode(context);
+    _bindingHighlighting = widget.onHighlightsChanged != null;
     return _binding = controllerBinding(
       controller,
       backgroundColor: widget.backgroundColor,
@@ -660,11 +729,46 @@ class _DocumentViewerState extends State<DocumentViewer> {
       activeSearchHighlightColor: widget.activeSearchHighlightColor,
       pageOverlayBuilder: _bindingHasPageOverlay ? _buildPageOverlay : null,
       onLinkTap: _bindingLinks ? _openLink : null,
+      onHighlightSelection: _bindingHighlighting ? _highlightSelection : null,
+      onHighlightTap: _bindingHighlighting ? _changeHighlight : null,
       minZoom: widget.minZoom,
       maxZoom: widget.maxZoom,
       enableTextSelection: widget.enableTextSelection,
       darkMode: _bindingDarkMode,
     );
+  }
+
+  // Stable for the binding. The selection stays while the sheet is open.
+  void _highlightSelection() => unawaited(_pickColor(null));
+
+  void _changeHighlight(DocumentHighlight highlight) =>
+      unawaited(_pickColor(highlight));
+
+  /// Asks for a color for the selection, or for [highlight], which can also
+  /// be removed.
+  Future<void> _pickColor(DocumentHighlight? highlight) async {
+    if (!mounted) {
+      return;
+    }
+    final controller = _controller;
+    final choice = await showHighlightSheet(
+      context,
+      colors: widget.highlightColors,
+      current: highlight,
+    );
+    if (choice == null || !mounted || !identical(controller, _controller)) {
+      return;
+    }
+    final color = choice.color;
+    if (highlight == null) {
+      if (color != null) {
+        await controller.highlightSelection(color);
+      }
+    } else if (color == null) {
+      controller.removeHighlight(highlight);
+    } else {
+      controller.recolorHighlight(highlight, color);
+    }
   }
 
   // Stable for the binding; only openable schemes reach the handler.

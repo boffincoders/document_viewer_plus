@@ -48,6 +48,19 @@ ListenableBuilder(
 await controller.nextPage();
 await controller.setZoom(2);</code></pre>
 
+  <h2>Turn pages and highlight text</h2>
+  <p>The toolbar's rotate button turns the pages; <code>controller.rotateClockwise()</code> does it from code. With
+  <code>onHighlightsChanged</code>, the reader can mark selected text in a color, and tap a highlight to change or
+  remove it. Your app stores the highlights; the PDF file is not changed.</p>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: path,
+  toolbar: const DocumentToolbarOptions(title: 'Annual report.pdf'),
+  initialHighlights: saved,
+  onHighlightsChanged: (highlights) =&gt; store(
+    jsonEncode([for (final h in highlights) h.toJson()]),
+  ),
+)</code></pre>
+
   <h2>Passwords and errors</h2>
 <pre><code class="language-dart">DocumentViewer.file(
   path: path,

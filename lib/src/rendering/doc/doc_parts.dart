@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../docx/docx_reader.dart';
+import '../office/office_art.dart';
+import '../office/office_bytes.dart';
 import 'doc_binary.dart';
 import 'doc_drawings.dart';
 
@@ -111,7 +113,7 @@ final class _Paragraph {
 
   int? _number(int code) {
     final found = sprms.where((sprm) => sprm.code == code).lastOrNull;
-    return found == null ? null : docUint32(found.operand, 0);
+    return found == null ? null : leUint32(found.operand, 0);
   }
 
   static DocSprm _none() => (code: 0, operand: Uint8List(0));
@@ -143,7 +145,7 @@ final class _DocWriter {
     if (table.length < 4) {
       return const [];
     }
-    final count = docUint16(table, 0);
+    final count = leUint16(table, 0);
     final found = <String>[];
     var at = 4;
     for (var i = 0; i < count && at < table.length; i++) {
@@ -151,7 +153,7 @@ final class _DocWriter {
       final end = at + 1 + size;
       final name = StringBuffer();
       for (var c = at + 1 + _fontNameAt; c + 2 <= end; c += 2) {
-        final code = docUint16(table, c);
+        final code = leUint16(table, c);
         if (code == 0) {
           break;
         }
@@ -163,7 +165,7 @@ final class _DocWriter {
     return found;
   }
 
-  late final int _defaultFont = docUint16(
+  late final int _defaultFont = leUint16(
     binary.slice(docStyles),
     _defaultFontAt,
   );
@@ -173,30 +175,30 @@ final class _DocWriter {
     if (table.length < 4) {
       return const [];
     }
-    final header = docUint16(table, 0);
-    final count = docUint16(table, 2);
-    final baseSize = docUint16(table, 4);
+    final header = leUint16(table, 0);
+    final count = leUint16(table, 2);
+    final baseSize = leUint16(table, 4);
     var at = 2 + header;
     final found = <_Style?>[];
     for (var i = 0; i < count && at + 2 <= table.length; i++) {
-      final size = docUint16(table, at);
+      final size = leUint16(table, at);
       final start = at + 2;
       at = start + size;
       if (size == 0 || at > table.length) {
         found.add(null);
         continue;
       }
-      final first = docUint16(table, start);
-      final second = docUint16(table, start + 2);
-      final upxCount = docUint16(table, start + 4) & 0x0F;
+      final first = leUint16(table, start);
+      final second = leUint16(table, start + 2);
+      final upxCount = leUint16(table, start + 4) & 0x0F;
       final kind = second & 0x0F;
       var cursor = start + baseSize;
-      final length = docUint16(table, cursor);
-      final name = docUtf16(table, cursor + 2, length);
+      final length = leUint16(table, cursor);
+      final name = leUtf16(table, cursor + 2, length);
       cursor += 2 + (length + 1) * 2;
       final groups = <Uint8List>[];
       for (var g = 0; g < upxCount && cursor + 2 <= at; g++) {
-        final groupSize = docUint16(table, cursor);
+        final groupSize = leUint16(table, cursor);
         final end = (cursor + 2 + groupSize).clamp(cursor + 2, at);
         groups.add(Uint8List.sublistView(table, cursor + 2, end));
         cursor = end + (groupSize.isOdd ? 1 : 0);
@@ -304,7 +306,7 @@ final class _DocWriter {
     if (lists.length < 2 || uses.length < 4) {
       return null;
     }
-    final count = docUint16(lists, 0);
+    final count = leUint16(lists, 0);
     final ids = <int>[];
     final simple = <bool>[];
     for (var i = 0; i < count; i++) {
@@ -312,7 +314,7 @@ final class _DocWriter {
       if (at + _listBytes > lists.length) {
         break;
       }
-      ids.add(docUint32(lists, at));
+      ids.add(leUint32(lists, at));
       simple.add(lists[at + _listFlagsAt] & 1 != 0);
     }
     var at = 2 + ids.length * _listBytes;
@@ -326,19 +328,19 @@ final class _DocWriter {
       }
       xml.write('</w:abstractNum>');
     }
-    final used = docUint32(uses, 0);
+    final used = leUint32(uses, 0);
     // Each use may change some levels: where they start or all they are.
     var change = 4 + used * _useBytes;
     for (var i = 0; i < used && 4 + (i + 1) * _useBytes <= uses.length; i++) {
       final changes = uses[4 + i * _useBytes + _changeCountAt];
       xml.write(
         '<w:num w:numId="${i + 1}"><w:abstractNumId '
-        'w:val="${docUint32(uses, 4 + i * _useBytes)}"/>',
+        'w:val="${leUint32(uses, 4 + i * _useBytes)}"/>',
       );
       // Each use has a place for its changes, with or without them.
       change += 4;
       for (var c = 0; c < changes && change + 8 <= uses.length; c++) {
-        final start = docUint32(uses, change);
+        final start = leUint32(uses, change);
         final flags = uses[change + 4];
         final level = flags & 0x0F;
         change += 8;
@@ -360,7 +362,7 @@ final class _DocWriter {
   }
 
   (_Level, int) _level(Uint8List lists, int at) {
-    final start = docUint32(lists, at);
+    final start = leUint32(lists, at);
     final format = lists[at + 4];
     final align = lists[at + 5] & 0x03;
     final follow = lists[at + _levelFollowAt];
@@ -379,11 +381,11 @@ final class _DocWriter {
       cursor + characterSize,
     );
     cursor += characterSize;
-    final length = docUint16(lists, cursor);
+    final length = leUint16(lists, cursor);
     final symbolic = _symbolic(character);
     final text = StringBuffer();
     for (var c = 0; c < length; c++) {
-      final code = docUint16(lists, cursor + 2 + c * 2);
+      final code = leUint16(lists, cursor + 2 + c * 2);
       if (code < _levels) {
         text.write('%${code + 1}');
       } else {
@@ -426,16 +428,14 @@ final class _DocWriter {
   bool _symbolic(Uint8List sprms) => docSprms(sprms).any(
     (sprm) =>
         _fontCodes.contains(sprm.code) &&
-        _symbolFonts.contains(
-          fonts.elementAtOrNull(docUint16(sprm.operand, 0)),
-        ),
+        _symbolFonts.contains(fonts.elementAtOrNull(leUint16(sprm.operand, 0))),
   );
 
   // Formatting -----------------------------------------------------------------
 
   String _paragraphXml(Iterable<DocSprm> sprms, {int? heading}) {
     final found = <String, String>{};
-    String twips(Uint8List operand) => '${docInt16(operand, 0)}';
+    String twips(Uint8List operand) => '${leInt16(operand, 0)}';
     var left = '', right = '', first = '';
     var before = '', after = '', line = '';
     for (final sprm in sprms) {
@@ -451,12 +451,12 @@ final class _DocWriter {
         case _firstLine || _logicalFirstLine:
           first = twips(operand);
         case _before:
-          before = '${docUint16(operand, 0)}';
+          before = '${leUint16(operand, 0)}';
         case _after:
-          after = '${docUint16(operand, 0)}';
+          after = '${leUint16(operand, 0)}';
         case _lineSpacing:
-          final height = docInt16(operand, 0);
-          final multiple = docInt16(operand, 2) == 1;
+          final height = leInt16(operand, 0);
+          final multiple = leInt16(operand, 2) == 1;
           line =
               'w:line="${height.abs()}" w:lineRule="${multiple
                   ? 'auto'
@@ -471,7 +471,7 @@ final class _DocWriter {
           found['pageBreakBefore'] =
               '<w:pageBreakBefore w:val="${operand.first}"/>';
         case _listUse:
-          final use = docInt16(operand, 0);
+          final use = leInt16(operand, 0);
           found['numId'] = use <= 0 ? '0' : '$use';
         case _listLevel:
           found['ilvl'] = '${operand.first}';
@@ -480,7 +480,7 @@ final class _DocWriter {
             found['outlineLvl'] = '<w:outlineLvl w:val="${operand.first}"/>';
           }
         case _oldParagraphShade:
-          found['shd'] = _oldShade(docUint16(operand, 0));
+          found['shd'] = _oldShade(leUint16(operand, 0));
         case _paragraphShade:
           found['shd'] = _shade(operand);
       }
@@ -545,12 +545,12 @@ final class _DocWriter {
       }
       switch (sprm.code) {
         case _characterStyle:
-          found['rStyle'] = '<w:rStyle w:val="s${docUint16(operand, 0)}"/>';
+          found['rStyle'] = '<w:rStyle w:val="s${leUint16(operand, 0)}"/>';
         case _underline:
           found['u'] =
               '<w:u w:val="${_underlines[operand.first] ?? 'single'}"/>';
         case _size:
-          found['sz'] = '<w:sz w:val="${docUint16(operand, 0)}"/>';
+          found['sz'] = '<w:sz w:val="${leUint16(operand, 0)}"/>';
         case _colorIndex:
           final color = _indexColor(operand.first);
           found['color'] = '<w:color w:val="${color ?? 'auto'}"/>';
@@ -558,7 +558,7 @@ final class _DocWriter {
           found['color'] = '<w:color w:val="${_rgb(operand) ?? 'auto'}"/>';
         case _font || _otherFont:
           if (sprm.code == _font || !found.containsKey('rFonts')) {
-            found['rFonts'] = _fontXml(docUint16(operand, 0));
+            found['rFonts'] = _fontXml(leUint16(operand, 0));
           }
         case _highlight:
           final name = _highlights[operand.first];
@@ -569,7 +569,7 @@ final class _DocWriter {
           found['vertAlign'] =
               '<w:vertAlign w:val="${const ['baseline', 'superscript', 'subscript'][operand.first.clamp(0, 2)]}"/>';
         case _oldCharacterShade:
-          found['shd'] = _oldShade(docUint16(operand, 0));
+          found['shd'] = _oldShade(leUint16(operand, 0));
         case _characterShade:
           found['shd'] = _shade(operand);
       }
@@ -718,7 +718,7 @@ final class _DocWriter {
       ];
       final characterStyle = sprms
           .where((sprm) => sprm.code == _characterStyle)
-          .map((sprm) => docUint16(sprm.operand, 0))
+          .map((sprm) => leUint16(sprm.operand, 0))
           .lastOrNull;
       bool base(int code) {
         final inherited = _toggle(paragraph.style, code);
@@ -849,7 +849,7 @@ final class _DocWriter {
 
   String? _symbolOf(List<DocSprm> sprms) {
     final symbol = sprms.where((sprm) => sprm.code == _symbolCode).lastOrNull;
-    return symbol == null ? null : _symbol(docUint16(symbol.operand, 2));
+    return symbol == null ? null : _symbol(leUint16(symbol.operand, 2));
   }
 
   // Tables -----------------------------------------------------------------------
@@ -920,13 +920,13 @@ final class _DocWriter {
           edges
             ..clear()
             ..addAll([
-              for (var i = 0; i <= count; i++) docInt16(operand, 1 + i * 2),
+              for (var i = 0; i <= count; i++) leInt16(operand, 1 + i * 2),
             ]);
           cells.clear();
           final described = 1 + (count + 1) * 2;
           for (var i = 0; i < count; i++) {
             final at = described + i * _cellBytes;
-            final flags = docUint16(operand, at);
+            final flags = leUint16(operand, at);
             final sides = [
               for (final side in const ['top', 'left', 'bottom', 'right'])
                 (
@@ -975,7 +975,7 @@ final class _DocWriter {
           }
         case _oldTableShades:
           for (var i = 0; i + 2 <= operand.length; i += 2) {
-            shades.add(_oldShade(docUint16(operand, i)));
+            shades.add(_oldShade(leUint16(operand, i)));
           }
         case _tableShades:
           shades.clear();
@@ -1009,7 +1009,7 @@ final class _DocWriter {
               ),
           ].join();
         case _rowHeight:
-          height = docInt16(operand, 0);
+          height = leInt16(operand, 0);
       }
     }
     for (var i = 0; i < cells.length && i < shades.length; i++) {
@@ -1020,7 +1020,7 @@ final class _DocWriter {
 
   // Pictures ---------------------------------------------------------------------
 
-  final DocPictures _found = DocPictures();
+  final OfficePictures _found = OfficePictures();
   late final DocDrawings _drawings = DocDrawings(binary, _found);
   late final DocDrawingTarget _target = (
     store: _storePicture,
@@ -1029,7 +1029,7 @@ final class _DocWriter {
   );
 
   /// Adds [picture] to the package and returns the id of its relation.
-  String _storePicture(DocPicture picture) {
+  String _storePicture(OfficePicture picture) {
     final name = 'media/image${_pictures++}.${picture.extension}';
     parts['word/$name'] = picture.bytes;
     return _part.relate('image', name);
@@ -1041,23 +1041,21 @@ final class _DocWriter {
     if (location == null || pictures == null) {
       return null;
     }
-    final at = docUint32(location.operand, 0);
-    final size = docUint32(pictures, at);
-    final header = docUint16(pictures, at + 4);
+    final at = leUint32(location.operand, 0);
+    final size = leUint32(pictures, at);
+    final header = leUint16(pictures, at + 4);
     if (size < _pictureHeader || at + size > pictures.length) {
       return null;
     }
     final record = Uint8List.sublistView(pictures, at, at + size);
     final width =
-        docUint16(record, _goalAt) *
-        docUint16(record, _goalAt + 4) /
-        _scaleUnit;
+        leUint16(record, _goalAt) * leUint16(record, _goalAt + 4) / _scaleUnit;
     final height =
-        docUint16(record, _goalAt + 2) *
-        docUint16(record, _goalAt + 6) /
+        leUint16(record, _goalAt + 2) *
+        leUint16(record, _goalAt + 6) /
         _scaleUnit;
     var start = header;
-    if (docUint16(record, _mapModeAt) == _namedShape && start < record.length) {
+    if (leUint16(record, _mapModeAt) == _namedShape && start < record.length) {
       start += 1 + record[start];
     }
     final image = _found.find(
@@ -1089,10 +1087,10 @@ final class _DocWriter {
     final headerStart = binary.start(docHeaderText);
     for (var i = 0; i < sections.entries.length; i++) {
       final end = sections.cps[i + 1].clamp(0, main);
-      final at = docUint32(sections.entries[i], 2);
+      final at = leUint32(sections.entries[i], 2);
       Uint8List sprms = Uint8List(0);
       if (at != _none && at + 2 <= binary.word.length) {
-        final size = docUint16(binary.word, at);
+        final size = leUint16(binary.word, at);
         sprms = Uint8List.sublistView(
           binary.word,
           at + 2,
@@ -1184,21 +1182,21 @@ final class _DocWriter {
       final operand = sprm.operand;
       switch (sprm.code) {
         case _pageWidthCode:
-          width = docUint16(operand, 0);
+          width = leUint16(operand, 0);
         case _pageHeightCode:
-          height = docUint16(operand, 0);
+          height = leUint16(operand, 0);
         case _leftMargin:
-          left = docUint16(operand, 0);
+          left = leUint16(operand, 0);
         case _rightMargin:
-          right = docUint16(operand, 0);
+          right = leUint16(operand, 0);
         case _topMarginCode:
-          top = docInt16(operand, 0);
+          top = leInt16(operand, 0);
         case _bottomMargin:
-          bottom = docInt16(operand, 0);
+          bottom = leInt16(operand, 0);
         case _headerAt:
-          header = docUint16(operand, 0);
+          header = leUint16(operand, 0);
         case _footerAt:
-          footer = docUint16(operand, 0);
+          footer = leUint16(operand, 0);
         case _breakKind:
           continuous = operand.first == 0;
         case _titlePage:
@@ -1206,7 +1204,7 @@ final class _DocWriter {
         case _restartNumbers:
           restart = operand.first == 1;
         case _firstNumberCode:
-          firstNumber = docUint16(operand, 0);
+          firstNumber = leUint16(operand, 0);
         case _numberFormatCode:
           numberFormat = operand.first;
       }
@@ -1310,7 +1308,7 @@ final class _Row {
 
 /// A border in the old four-byte form, or null when there is none.
 String? _oldBorder(String side, Uint8List border) {
-  if (border.length < 4 || docUint32(border, 0) == _none) {
+  if (border.length < 4 || leUint32(border, 0) == _none) {
     return null;
   }
   final style = _borderStyles[border[1]];
@@ -1323,7 +1321,7 @@ String? _oldBorder(String side, Uint8List border) {
 
 /// A border in the eight-byte form, or null when there is none.
 String? _border(String side, Uint8List border) {
-  if (border.length < 8 || docUint32(border, 4) == _none) {
+  if (border.length < 8 || leUint32(border, 4) == _none) {
     return null;
   }
   final style = _borderStyles[border[5]];
@@ -1347,7 +1345,7 @@ String _shade(Uint8List operand) {
   if (operand.length < _shadeBytes) {
     return '';
   }
-  final pattern = docUint16(operand, 8);
+  final pattern = leUint16(operand, 8);
   final fill = pattern == 1
       ? _rgb(operand)
       : _rgb(Uint8List.sublistView(operand, 4));

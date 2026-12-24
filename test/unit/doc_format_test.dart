@@ -9,6 +9,7 @@ import 'package:document_viewer_plus/src/rendering/doc/doc_parts.dart';
 import 'package:document_viewer_plus/src/rendering/docx/docx_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/docx/docx_layout.dart';
 import 'package:document_viewer_plus/src/rendering/docx/docx_page_adapter.dart';
+import 'package:document_viewer_plus/src/rendering/office/office_bytes.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -312,7 +313,7 @@ void main() {
     final copy = Uint8List.fromList(formatted);
     final table = DocBinary(formatted).slice(docParagraphTable);
     final count = (table.length - 4) ~/ 8;
-    final number = docUint32(table, (count + 1) * 4);
+    final number = leUint32(table, (count + 1) * 4);
     final at = _wordStart(formatted) + number * page;
     final entries = copy[at + page - 1];
     copy
@@ -349,9 +350,9 @@ void main() {
     expect(read[1].operand, [24, 0]);
     expect(read[4].operand, hasLength(9));
     expect(read[5].operand, [1, 0]);
-    expect(docUint32(Uint8List.fromList([1, 0, 0, 0x80]), 0), 0x80000001);
-    expect(docInt16(Uint8List.fromList([0xFF, 0xFF]), 0), -1);
-    expect(docUint16(Uint8List(1), 0), 0);
-    expect(docUtf16(Uint8List.fromList([0x41, 0, 0x42, 0]), 0, 5), 'AB');
+    expect(leUint32(Uint8List.fromList([1, 0, 0, 0x80]), 0), 0x80000001);
+    expect(leInt16(Uint8List.fromList([0xFF, 0xFF]), 0), -1);
+    expect(leUint16(Uint8List(1), 0), 0);
+    expect(leUtf16(Uint8List.fromList([0x41, 0, 0x42, 0]), 0, 5), 'AB');
   });
 }

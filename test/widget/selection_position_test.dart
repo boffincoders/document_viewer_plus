@@ -194,6 +194,16 @@ void main() {
         DocumentPosition.fromJson(const {'page': -2, 'offset': 'x', 'zoom': 0}),
         const DocumentPosition(pageIndex: 0),
       );
+      const turned = DocumentPosition(pageIndex: 1, rotation: 3);
+      expect(turned.toJson()['rotation'], 3);
+      expect(DocumentPosition.fromJson(turned.toJson()), turned);
+      expect(turned, isNot(const DocumentPosition(pageIndex: 1)));
+      for (final damaged in [-1, 4, 'x', 1.5]) {
+        expect(
+          DocumentPosition.fromJson({'page': 0, 'rotation': damaged}).rotation,
+          isNull,
+        );
+      }
     });
 
     for (final axis in Axis.values) {

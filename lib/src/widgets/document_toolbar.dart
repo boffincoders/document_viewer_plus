@@ -14,6 +14,7 @@ import '../platform/platform.dart';
 import '../rendering/pdf/pdf_adapter.dart' show whilePdfiumIsIdle;
 import '../summary/document_summarizer.dart';
 import 'default_states.dart';
+import 'material_scope.dart';
 
 /// A button the app adds to the built-in toolbar.
 ///
@@ -173,6 +174,7 @@ class DocumentToolbarOptions {
     this.showOutline = true,
     this.showShare = true,
     this.showPrint = true,
+    this.showRotate = true,
   }) : assert(summarySentences > 0, 'summarySentences must be positive');
 
   /// The name shown at the start of the toolbar, such as the file name.
@@ -228,6 +230,10 @@ class DocumentToolbarOptions {
   /// button is disabled for other formats. Sharing still works for them.
   final bool showPrint;
 
+  /// Whether to show the rotate button, which turns every page a quarter
+  /// turn to the right. It appears only for documents that can turn: PDF.
+  final bool showRotate;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentToolbarOptions &&
@@ -244,6 +250,7 @@ class DocumentToolbarOptions {
       other.showOutline == showOutline &&
       other.showShare == showShare &&
       other.showPrint == showPrint &&
+      other.showRotate == showRotate &&
       listEquals(other.pageSizes, pageSizes) &&
       _sameActions(other.actions);
 
@@ -275,6 +282,7 @@ class DocumentToolbarOptions {
     showOutline,
     showShare,
     showPrint,
+    showRotate,
     Object.hashAll(pageSizes),
   );
 }
@@ -353,6 +361,9 @@ class DocumentToolbar extends StatefulWidget {
   /// The key of the print button.
   static const Key printButtonKey = ValueKey('document_viewer_plus.print');
 
+  /// The key of the rotate button.
+  static const Key rotateButtonKey = ValueKey('document_viewer_plus.rotate');
+
   /// The key of the outline entry at [path], such as `0` or `1.0` for a
   /// nested entry.
   static Key outlineEntryKey(String path) =>
@@ -404,24 +415,6 @@ const double _hintOpacity = 0.6;
 /// The scrim behind the summary sheet.
 const Color _barrierColor = Color(0x8A000000);
 
-/// Provides default Material localizations when the app has none of the
-/// kind this package's widgets use, for example in apps built with
-/// package:flutter/material.dart.
-Widget _materialScope(BuildContext context, Widget child) {
-  if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) !=
-      null) {
-    return child;
-  }
-  return Localizations(
-    locale: Localizations.maybeLocaleOf(context) ?? const Locale('en'),
-    delegates: const [
-      DefaultMaterialLocalizations.delegate,
-      DefaultWidgetsLocalizations.delegate,
-    ],
-    child: child,
-  );
-}
-
 /// Shown when sharing fails. The failure itself is not logged.
 const String _shareFailed = 'The document could not be shared.';
 
@@ -457,6 +450,9 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       _controller.isReady && (_controller.info?.capabilities.text ?? false);
 
   bool get _hasOutline => _controller.isReady && _controller.outline.isNotEmpty;
+
+  bool get _canRotate =>
+      _controller.isReady && (_controller.info?.capabilities.rotation ?? false);
 
   bool get _canPrint => _canShare && documentCanPrint(_controller.info?.format);
 
@@ -508,7 +504,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       barrierLabel: 'Close summary',
       barrierColor: _barrierColor,
       transitionDuration: _sheetTransition,
-      pageBuilder: (dialogContext, _, _) => _materialScope(
+      pageBuilder: (dialogContext, _, _) => materialScope(
         dialogContext,
         Align(
           alignment: Alignment.bottomCenter,
@@ -539,7 +535,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       barrierLabel: 'Close outline',
       barrierColor: _barrierColor,
       transitionDuration: _sheetTransition,
-      pageBuilder: (dialogContext, _, _) => _materialScope(
+      pageBuilder: (dialogContext, _, _) => materialScope(
         dialogContext,
         Align(
           alignment: Alignment.bottomCenter,
@@ -620,7 +616,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
     final options = widget.options;
     final theme = Theme.of(context);
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
-    return _materialScope(context, _buildBar(context, options, theme, canPop));
+    return materialScope(context, _buildBar(context, options, theme, canPop));
   }
 
   /// The controls in display order, each with the entries it shows in the
@@ -762,6 +758,23 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
             Icons.print_outlined,
             'Print',
             _canPrint ? () => unawaited(_printDocument()) : null,
+          ),
+        ],
+      ),
+    if (options.showRotate && _canRotate)
+      _Control(
+        rank: 10,
+        button: IconButton(
+          key: DocumentToolbar.rotateButtonKey,
+          tooltip: 'Rotate',
+          icon: const Icon(Icons.rotate_90_degrees_cw_outlined),
+          onPressed: () => unawaited(_controller.rotateClockwise()),
+        ),
+        entries: [
+          _moreItem(
+            Icons.rotate_90_degrees_cw_outlined,
+            'Rotate',
+            () => unawaited(_controller.rotateClockwise()),
           ),
         ],
       ),

@@ -27,6 +27,9 @@ DocumentFormat? identifyOffice(Uint8List bytes) {
       if (file.hasStream('Workbook') || file.hasStream('Book')) {
         return DocumentFormat.xls;
       }
+      if (file.hasStream('PowerPoint Document')) {
+        return DocumentFormat.ppt;
+      }
     }
   } on Object {
     return null;

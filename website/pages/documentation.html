@@ -37,7 +37,7 @@ schema: article
   </table>
   <p>The format is detected from the content when the whole file is available, so PDF and Office bytes need no
   file name. CSV, text and Markdown are recognised by the extension, so give their bytes a <code>name</code>.
-  PDF, DOCX, PPTX, XLSX, XLS (Excel 97-2003), DOC (Word 97-2003), CSV, TXT and Markdown are supported. DOCX renders on the device:
+  PDF, DOCX, PPTX, PPT (PowerPoint 97-2003), XLSX, XLS (Excel 97-2003), DOC (Word 97-2003), CSV, TXT and Markdown are supported. DOCX renders on the device:
   as Flutter pages on Windows and Linux, and with the bundled docx-preview library in a local page without network
   access on Android, iOS and macOS (a WebView) and on the web (an iframe).
   <code>DocumentRendererConfig(docxWithoutWebView: true)</code> uses Flutter pages everywhere. The other formats are drawn as Flutter pages. DOC uses the same pages as DOCX
@@ -59,6 +59,9 @@ schema: article
       <tr><td><code>pageSize</code></td><td><code>null</code></td><td>Paper size for Excel and CSV pages (<code>DocumentPageSize</code>).</td></tr>
       <tr><td><code>backgroundColor</code></td><td>renderer default</td><td>Behind the pages.</td></tr>
       <tr><td><code>searchHighlightColor</code> / <code>activeSearchHighlightColor</code></td><td>yellow / orange</td><td>Search highlights.</td></tr>
+      <tr><td><code>initialHighlights</code></td><td>none</td><td>PDF highlights to show, as saved earlier (<code>DocumentHighlight</code>).</td></tr>
+      <tr><td><code>onHighlightsChanged</code></td><td><code>null</code></td><td>Lets the reader highlight PDF text, and gives your app the highlights to save. Nothing is written into the file.</td></tr>
+      <tr><td><code>highlightColors</code></td><td>five colors</td><td>The colors the reader can choose.</td></tr>
       <tr><td><code>pageOverlayBuilder</code></td><td><code>null</code></td><td>A widget over each page that moves and scales with it.</td></tr>
       <tr><td><code>overlayBuilder</code></td><td><code>null</code></td><td>One layer over the viewer, rebuilt as the controller changes.</td></tr>
       <tr><td><code>enableLinks</code> / <code>onLinkTap</code></td><td><code>true</code> / browser</td><td>Links open in the browser, mail or phone app, or your handler. Only <code>http</code>, <code>https</code>, <code>mailto</code> and <code>tel</code>.</td></tr>
@@ -82,6 +85,7 @@ schema: article
       <tr><td><code>showBackButton</code></td><td><code>true</code></td><td>Shown when the route can be popped.</td></tr>
       <tr><td><code>showPageIndicator</code></td><td><code>true</code></td><td>"page / pages".</td></tr>
       <tr><td><code>showZoom</code></td><td><code>true</code></td><td>Zoom out and zoom in.</td></tr>
+      <tr><td><code>showRotate</code></td><td><code>true</code></td><td>Turns the pages of a PDF.</td></tr>
       <tr><td><code>showSearch</code></td><td><code>true</code></td><td>Search field, match count, previous and next.</td></tr>
       <tr><td><code>showSummary</code></td><td><code>true</code></td><td>On-device summary sheet.</td></tr>
       <tr><td><code>summarySentences</code> / <code>summarizer</code></td><td>5 / default</td><td>How the summary is made.</td></tr>
@@ -134,6 +138,8 @@ schema: article
     <li>Navigation: <code>goToPage</code>, <code>nextPage</code>, <code>previousPage</code>, <code>hasNextPage</code>, <code>hasPreviousPage</code>.</li>
     <li>Zoom: <code>setZoom</code>, <code>zoomIn</code>, <code>zoomOut</code>.</li>
     <li>Layout: <code>scrollDirection</code>, <code>setScrollDirection</code>, <code>pageSize</code>, <code>setPageSize</code>.</li>
+    <li>Rotation (PDF): <code>rotation</code>, <code>setRotation</code>, <code>rotateClockwise</code>, <code>rotateCounterclockwise</code>.</li>
+    <li>Highlights (PDF): <code>highlights</code>, <code>setHighlights</code>, <code>highlightSelection</code>, <code>recolorHighlight</code>, <code>removeHighlight</code>.</li>
     <li>Search: <code>search</code>, <code>nextMatch</code>, <code>previousMatch</code>, <code>goToMatch</code>, <code>clearSearch</code>, <code>searchMatches</code>, <code>currentMatchIndex</code>, <code>searchQuery</code>, <code>isSearching</code>.</li>
     <li>Text: <code>extractText</code>, <code>summarize</code>, <code>selectedText</code>, <code>copySelection</code>.</li>
     <li>Position: <code>position</code>, <code>goToPosition</code>. <code>DocumentPosition</code> converts to and from JSON.</li>
@@ -206,11 +212,13 @@ schema: article
   <h2 id="limitations">Known limitations</h2>
   <ul>
     <li>DOCX layout may differ from Microsoft Word; pages follow the breaks saved in the file. Comments and
-    tracked changes are not shown. Password-protected DOCX, PPTX, XLSX, XLS and DOC files are not decrypted.</li>
+    tracked changes are not shown. Password-protected DOCX, PPTX, PPT, XLSX, XLS and DOC files are not decrypted.</li>
     <li>DOCX pinch zoom uses the same limits as the zoom buttons. Page overlays
     can trail the page by a frame while scrolling.</li>
     <li>PPTX does not show animations, video, sound, 3-D effects or speaker notes. Fonts the device does not have are
     replaced.</li>
+    <li>PPT (PowerPoint 97-2003) is drawn like PPTX. Charts show as their saved picture, and dates that update
+    themselves are left out. PowerPoint 95 and older are not supported.</li>
     <li>XLSX shows cached formula values, with number formats as in Excel (English, United States). Date-based
     conditional formats are left out, and pattern and gradient fills become one color.</li>
     <li>XLS (Excel 97-2003) is drawn like XLSX, without charts, shapes and conditional formats. Excel 95 and older are
@@ -219,7 +227,7 @@ schema: article
     as one column and puts text below a picture instead of around it. DOC draws WordArt as plain
     text and rare shapes as rectangles, and shows its text alone when its formatting cannot be read. Markdown leaves
     HTML tags and pictures out.</li>
-    <li>WMF and EMF pictures are drawn in PPTX, XLSX, DOC, and DOCX as Flutter pages, but not by a WebView. EMF+
+    <li>WMF and EMF pictures are drawn in PPTX, PPT, XLSX, DOC, and DOCX as Flutter pages, but not by a WebView. EMF+
     records are skipped.</li>
     <li>Search and summaries need a text layer. For scanned PDFs, pass your own OCR engine as
     <code>DocumentRendererConfig.ocr</code>; none is included.</li>

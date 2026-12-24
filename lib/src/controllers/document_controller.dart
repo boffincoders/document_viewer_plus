@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../exchange/document_file.dart';
 import '../models/document_exception.dart';
+import '../models/document_highlight.dart';
 import '../models/document_info.dart';
 import '../models/document_outline.dart';
 import '../models/document_overlay.dart';
@@ -66,6 +68,8 @@ class DocumentController extends ChangeNotifier {
   Axis? _scrollDirection;
   DocumentPageSize? _pageSize;
   bool _caseSensitive = false;
+  int _rotation = 0;
+  List<DocumentHighlight> _highlights = const [];
 
   OpenedDocument? _opened;
   ViewerDelegate? _delegate;
@@ -148,11 +152,12 @@ class DocumentController extends ChangeNotifier {
             pageIndex: _pageIndex,
             pageOffset: delegate.pageOffset,
             zoom: _zoom,
+            rotation: _info?.capabilities.rotation ?? false ? _rotation : null,
           );
   }
 
   /// Returns to [position]. A page the document no longer has becomes its
-  /// last page.
+  /// last page. The pages turn when [DocumentPosition.rotation] is set.
   ///
   /// Throws a [StateError] before the document is ready or for formats
   /// without pages.
@@ -162,6 +167,9 @@ class DocumentController extends ChangeNotifier {
   /// ```
   Future<void> goToPosition(DocumentPosition position) async {
     final count = _requirePages();
+    if (position.rotation case final rotation?) {
+      await setRotation(rotation);
+    }
     final delegate = _delegate;
     if (delegate == null) {
       // The viewer is not laid out yet; apply when it attaches.
@@ -227,6 +235,144 @@ class DocumentController extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// How far the pages are turned, in clockwise quarter turns from 0 to 3.
+  int get rotation => _rotation;
+
+  /// Turns every page to [quarterTurns] clockwise quarter turns from how
+  /// the file shows it, keeping the user's place. Other numbers wrap around:
+  /// 4 is upright and -1 is a turn to the left.
+  ///
+  /// Only the view turns, never the file. Search, text selection and page
+  /// overlays follow the pages. Another document starts upright.
+  ///
+  /// Does nothing before the document is ready and for formats that cannot
+  /// turn; see [DocumentCapabilities.rotation].
+  ///
+  /// ```dart
+  /// await controller.setRotation(2); // Upside down.
+  /// ```
+  Future<void> setRotation(int quarterTurns) async {
+    _assertNotDisposed();
+    final turns = quarterTurns % _fullTurn;
+    final opened = _opened;
+    if (turns == _rotation || opened is! RotatableDocument) {
+      return;
+    }
+    _rotation = turns;
+    final delegate = _delegate;
+    final Future<void>? turned;
+    if (delegate is RotatingViewer) {
+      turned = (delegate as RotatingViewer).rotate(turns);
+    } else {
+      (opened as RotatableDocument).quarterTurns = turns;
+      turned = null;
+    }
+    notifyListeners();
+    await turned;
+  }
+
+  /// Turns every page a quarter turn to the right. See [setRotation].
+  ///
+  /// ```dart
+  /// IconButton(
+  ///   icon: const Icon(Icons.rotate_right),
+  ///   onPressed: controller.rotateClockwise,
+  /// );
+  /// ```
+  Future<void> rotateClockwise() => setRotation(_rotation + 1);
+
+  /// Turns every page a quarter turn to the left. See [setRotation].
+  Future<void> rotateCounterclockwise() => setRotation(_rotation - 1);
+
+  static const int _fullTurn = 4;
+
+  /// The highlights of the open document, in the order they were made.
+  List<DocumentHighlight> get highlights => _highlights;
+
+  /// Shows [highlights] instead of the current ones. Empty highlights are
+  /// left out. Formats without highlights keep the list but draw nothing;
+  /// see [DocumentCapabilities.highlights].
+  ///
+  /// ```dart
+  /// controller.setHighlights([
+  ///   for (final match in controller.searchMatches)
+  ///     DocumentHighlight(
+  ///       pageIndex: match.pageIndex,
+  ///       start: match.start,
+  ///       end: match.end,
+  ///       text: match.text,
+  ///     ),
+  /// ]);
+  /// ```
+  void setHighlights(Iterable<DocumentHighlight> highlights) {
+    _assertNotDisposed();
+    final next = _withoutEmpty(highlights);
+    if (listEquals(next, _highlights)) {
+      return;
+    }
+    _highlights = next;
+    _showHighlights();
+    notifyListeners();
+  }
+
+  /// Highlights the selected text in [color] and clears the selection.
+  /// Returns the new highlights, one for each page with selected text, or an
+  /// empty list when nothing is selected.
+  ///
+  /// Marking the same text again only changes its color.
+  ///
+  /// ```dart
+  /// await controller.highlightSelection(DocumentHighlight.yellow);
+  /// ```
+  Future<List<DocumentHighlight>> highlightSelection(Color color) async {
+    _assertNotDisposed();
+    final delegate = _delegate;
+    if (delegate is! HighlightingViewer) {
+      return const [];
+    }
+    final viewer = delegate as HighlightingViewer;
+    final opened = _opened;
+    final added = _withoutEmpty(await viewer.highlightsOfSelection(color));
+    // The document may have closed or changed while its text was read.
+    if (_disposed || !identical(opened, _opened) || added.isEmpty) {
+      return const [];
+    }
+    setHighlights([
+      for (final old in _highlights)
+        if (!added.any((highlight) => _sameText(highlight, old))) old,
+      ...added,
+    ]);
+    await viewer.clearSelection();
+    return added;
+  }
+
+  /// Gives [highlight] another [color]. Does nothing when it is not one of
+  /// [highlights].
+  void recolorHighlight(DocumentHighlight highlight, Color color) =>
+      setHighlights([
+        for (final old in _highlights)
+          old == highlight ? old.withColor(color) : old,
+      ]);
+
+  /// Removes [highlight]. Does nothing when it is not one of [highlights].
+  void removeHighlight(DocumentHighlight highlight) => setHighlights([
+    for (final old in _highlights)
+      if (old != highlight) old,
+  ]);
+
+  void _showHighlights() {
+    if (_delegate case final HighlightingViewer viewer) {
+      viewer.showHighlights(_highlights);
+    }
+  }
+
+  static List<DocumentHighlight> _withoutEmpty(
+    Iterable<DocumentHighlight> highlights,
+  ) => List.unmodifiable(highlights.where((highlight) => !highlight.isEmpty));
+
+  static bool _sameText(DocumentHighlight a, DocumentHighlight b) =>
+      a.pageIndex == b.pageIndex && a.start == b.start && a.end == b.end;
 
   /// The paper size of the pages of formats the viewer lays out itself, or
   /// `null` for their screen layout. See [DocumentPageSize] and
@@ -625,6 +771,11 @@ class DocumentController extends ChangeNotifier {
       if (_pageSize != null) {
         _applyPageSize();
       }
+      if (opened case final RotatableDocument document) {
+        document.quarterTurns = _rotation;
+      } else {
+        _rotation = 0;
+      }
       final count = opened.info.pageCount;
       if (count != null && _pageIndex >= count) {
         _pageIndex = count - 1;
@@ -689,6 +840,9 @@ class DocumentController extends ChangeNotifier {
       return;
     }
     _delegate = delegate;
+    if (_highlights.isNotEmpty) {
+      _showHighlights();
+    }
     final position = _pendingPosition;
     _pendingPosition = null;
     final pending = _pendingPage;
@@ -745,6 +899,8 @@ class DocumentController extends ChangeNotifier {
     _error = null;
     _zoom = null;
     _pageIndex = 0;
+    _rotation = 0;
+    _highlights = const [];
     _pendingPosition = null;
   }
 
@@ -773,6 +929,7 @@ Future<void> controllerLoad(
   String? password,
   int initialPageIndex = 0,
   DocumentPosition? initialPosition,
+  List<DocumentHighlight> initialHighlights = const [],
   RenderingEngine? engine,
   Object? owner,
   void Function(VoidCallback notify)? deferNotify,
@@ -780,6 +937,8 @@ Future<void> controllerLoad(
   controller
     .._pageIndex = initialPosition?.pageIndex ?? initialPageIndex
     .._pendingPosition = initialPosition
+    .._rotation = initialPosition?.rotation ?? 0
+    .._highlights = DocumentController._withoutEmpty(initialHighlights)
     .._owner = owner;
   return controller._load(
     engine ?? RenderingEngine.instance,
@@ -879,6 +1038,8 @@ ViewerBinding controllerBinding(
   Color? activeSearchHighlightColor,
   DocumentPageOverlayBuilder? pageOverlayBuilder,
   void Function(Uri uri)? onLinkTap,
+  void Function()? onHighlightSelection,
+  void Function(DocumentHighlight highlight)? onHighlightTap,
   double? minZoom,
   double? maxZoom,
   bool enableTextSelection = true,
@@ -900,6 +1061,8 @@ ViewerBinding controllerBinding(
       ViewerBinding.defaultActiveSearchHighlightColor,
   pageOverlayBuilder: pageOverlayBuilder,
   onLinkTap: onLinkTap,
+  onHighlightSelection: onHighlightSelection,
+  onHighlightTap: onHighlightTap,
   minZoom: minZoom,
   maxZoom: maxZoom,
   enableTextSelection: enableTextSelection,

@@ -50,6 +50,7 @@ class RenderingEngine {
     const PdfRendererAdapter(),
     hasDocxSurface ? const DocxRendererAdapter() : const DocxPageAdapter(),
     const PptxRendererAdapter(),
+    const PptRendererAdapter(),
     const XlsxRendererAdapter(),
     const XlsRendererAdapter(),
     const DocRendererAdapter(),

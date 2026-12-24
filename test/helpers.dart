@@ -119,13 +119,16 @@ class FakeAdapter implements RendererAdapter {
 }
 
 /// A document opened by [FakeAdapter].
-class FakeDocument implements OpenedDocument {
+class FakeDocument implements OpenedDocument, RotatableDocument {
   FakeDocument(this.adapter, {this.password});
 
   final FakeAdapter adapter;
   final String? password;
   bool disposed = false;
   FakeViewerState? viewer;
+
+  @override
+  int quarterTurns = 0;
 
   @override
   DocumentInfo get info => DocumentInfo(
@@ -211,7 +214,8 @@ class FakeViewer extends StatefulWidget {
   State<FakeViewer> createState() => FakeViewerState();
 }
 
-class FakeViewerState extends State<FakeViewer> implements ViewerDelegate {
+class FakeViewerState extends State<FakeViewer>
+    implements ViewerDelegate, RotatingViewer, HighlightingViewer {
   final List<String> calls = [];
 
   @override
@@ -281,6 +285,49 @@ class FakeViewerState extends State<FakeViewer> implements ViewerDelegate {
     this.pageOffset = pageOffset;
     widget.binding.onPageChanged(pageIndex);
   }
+
+  @override
+  Future<void> rotate(int quarterTurns) async {
+    calls.add('rotate($quarterTurns)');
+    widget.document.quarterTurns = quarterTurns;
+  }
+
+  /// The highlights last shown.
+  List<DocumentHighlight> highlights = const [];
+
+  /// The ranges (page, start, end) of the simulated selection.
+  List<(int, int, int)> selection = const [];
+
+  @override
+  void showHighlights(List<DocumentHighlight> highlights) =>
+      this.highlights = highlights;
+
+  @override
+  Future<List<DocumentHighlight>> highlightsOfSelection(Color color) async => [
+    for (final (page, start, end) in selection)
+      DocumentHighlight(
+        pageIndex: page,
+        start: start,
+        end: end,
+        color: color,
+        text: 'marked',
+      ),
+  ];
+
+  @override
+  Future<void> clearSelection() async => selection = const [];
+
+  /// Simulates choosing "Highlight" in the text menu.
+  void askToHighlight() => widget.binding.onHighlightSelection!();
+
+  /// Simulates tapping [highlight].
+  void tapHighlight(DocumentHighlight highlight) =>
+      widget.binding.onHighlightTap!(highlight);
+
+  /// Whether the user may make and change highlights.
+  bool get canHighlight =>
+      widget.binding.onHighlightSelection != null &&
+      widget.binding.onHighlightTap != null;
 
   /// Simulates scrolling within the page to [offset].
   void scrollWithin(double offset) {

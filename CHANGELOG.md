@@ -3,6 +3,29 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- PDF pages can be turned: a rotate button on the toolbar
+  (`DocumentToolbarOptions.showRotate`), and `rotateClockwise`,
+  `rotateCounterclockwise`, `setRotation` and `rotation` on
+  `DocumentController`. Search, selection, overlays, highlights and the saved
+  position follow the turn. Only the view turns, never the file.
+- PDF text can be highlighted. Set `DocumentViewer.onHighlightsChanged` to add
+  "Highlight" to the menu of selected text; tapping a highlight changes its
+  color or removes it. A `DocumentHighlight` converts to and from JSON, so an
+  app can store highlights and pass them back as `initialHighlights`. Nothing
+  is written into the PDF.
+- PowerPoint 97-2003 presentations (PPT and PPS) open like PPTX, on every
+  platform: masters, color schemes, formatted text, bullets and numbering,
+  shapes, tables, pictures, WMF and EMF drawings, backgrounds, footers and
+  links, with search, selection, outline, thumbnails, overlays and zoom.
+  Animations, video and sound are not shown. PowerPoint 95 and older are not
+  supported.
+- On Windows, a password-protected PDF could sometimes be reported as
+  damaged. An open that fails without a clear reason is now tried again.
+- Requires pdfrx 3.8.2, printing 6.0.0, archive 4.8.0 and path_provider 2.1.7
+  or newer.
+
 ## 0.12.0
 
 - Word 97-2003 documents (DOC) show their floating pictures, text boxes,
