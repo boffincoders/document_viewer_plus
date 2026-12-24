@@ -169,6 +169,19 @@ void main() {
     expect('<w:drawing>'.allMatches(document), hasLength(9));
   });
 
+  test('hidden drawings are left out, also in a group', () {
+    const hidden = [0xBF, 0x03, 0x02, 0x00, 0x02, 0x00];
+    final copy = Uint8List.fromList(file);
+    copy
+      // The opacity of the ellipse and the turn of the diamond.
+      ..setAll(_find(copy, [0x82, 0x01, 0x00, 0x80, 0x00, 0x00]), hidden)
+      ..setAll(_find(copy, [0x04, 0x00, 0x00, 0x00, 0x5A, 0x00]), hidden);
+    final document = utf8.decode(docParts(copy)['word/document.xml']!);
+    expect(document, isNot(contains('prst="ellipse"')));
+    expect(document, isNot(contains('prst="diamond"')));
+    expect('<w:drawing>'.allMatches(document), hasLength(8));
+  });
+
   test('a drawing in the header has its own text', () async {
     final header = parts.keys.singleWhere(
       (name) => name.startsWith('word/header'),

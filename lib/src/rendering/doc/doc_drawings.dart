@@ -58,7 +58,7 @@ final class DocDrawings {
     }
     try {
       final shape = _shapes[leUint32(anchor, 0)];
-      return shape == null || shape.deleted
+      return shape == null || shape.unseen
           ? null
           : _anchored(anchor, shape, target, header: header);
     } on RangeError {
@@ -197,7 +197,7 @@ final class DocDrawings {
       final children = StringBuffer();
       for (final child in shape.children) {
         final place = child.place;
-        if (place != null && !child.deleted) {
+        if (place != null && !child.unseen) {
           children.write(
             _draw(child, place, target, header: header, inner: true) ?? '',
           );

@@ -539,12 +539,17 @@ def metafile_picture(kind, data, width_twips, height_twips, bounds):
     return bytes(header) + container + entry
 
 
+class Headless(bytes):
+    """A list in options whose stated size leaves out its head, as Office
+    writes some of them."""
+
+
 def options(values, kind=0xF00B):
     """Options of a shape: numbers, or bytes for those that need more room."""
     fixed = extra = b""
     for code, value in sorted(values.items()):
         if isinstance(value, bytes):
-            fixed += struct.pack("<HI", code | 0x8000, len(value))
+            fixed += struct.pack("<HI", code | 0x8000, len(value) - (6 if isinstance(value, Headless) else 0))
             extra += value
         else:
             fixed += struct.pack("<HI", code, value & 0xFFFFFFFF)

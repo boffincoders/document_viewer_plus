@@ -492,7 +492,7 @@ final class _PptPackage {
 
   /// [shape] in [box], in the units of what it is in.
   String _shape(ArtShape shape, ArtBox box, _Surroundings around) {
-    if (shape.deleted || _shapesLeft-- <= 0) {
+    if (shape.unseen || _shapesLeft-- <= 0) {
       return '';
     }
     shape.scheme = around.scheme;

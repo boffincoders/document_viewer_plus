@@ -164,7 +164,7 @@ String artLine(ArtShape shape) {
 
 /// The outline of [shape].
 String artGeometry(ArtShape shape) {
-  final outline = shape.kind == 0 ? _outline(shape) : null;
+  final outline = _drawnByHand.contains(shape.kind) ? _outline(shape) : null;
   if (outline != null) {
     return outline;
   }
@@ -186,7 +186,7 @@ String? _outline(ArtShape shape) {
   }
   // This size stands for two short numbers.
   final short = leUint16(points, 4) == _shortPoints;
-  final size = short ? 4 : 8;
+  final size = short ? _shortPointSize : 8;
   final count = math.min(
     leUint16(points, 0),
     (points.length - _arrayHead) ~/ size,
@@ -512,8 +512,10 @@ final class ArtShape {
   /// The shapes in this group.
   final List<ArtShape> children = [];
 
-  /// Whether the shape was deleted and is only kept in the file.
-  bool get deleted => _flags & _deleted != 0;
+  /// Whether the shape is not drawn: it was deleted and is only kept in the
+  /// file, or it is hidden.
+  bool get unseen =>
+      _flags & _deleted != 0 || _on(this, _groupFlags, _hidden, false);
 
   /// The number of its picture, from one, or 0.
   int get picture => options[_pictureIndex] ?? 0;
@@ -572,15 +574,31 @@ final class ArtShape {
       final value = leUint32(body, i * _optionBytes + 2);
       final id = code & _optionMask;
       if (code & _longOption != 0) {
-        final end = math.min(extra + value, body.length);
+        final end = math.min(
+          extra + value + _missingHead(body, extra, id, value),
+          body.length,
+        );
         if (extra < end) {
           long[id] = Uint8List.sublistView(body, extra, end);
         }
         extra = end;
       } else {
-        options[id] = value;
+        // A shape can state its flags in several records, some in each.
+        final flags = _flagOptions.contains(id) ? options[id] ?? 0 : 0;
+        options[id] = flags | value;
       }
     }
+  }
+
+  /// The size of the head of list [id] at [at] in [body] when [size], its
+  /// stated size, counts only the items; otherwise nothing.
+  static int _missingHead(Uint8List body, int at, int id, int size) {
+    if (!_lists.contains(id) || size == 0 || at + _arrayHead > body.length) {
+      return 0;
+    }
+    final stated = leUint16(body, at + 4);
+    final item = stated == _shortPoints ? _shortPointSize : stated;
+    return leUint16(body, at) * item == size ? _arrayHead : 0;
   }
 
   /// Takes what this shape leaves out from [other].
@@ -749,6 +767,8 @@ const int _lineStart = 0x01D0;
 const int _lineEnd = 0x01D1;
 const int _lineFlags = 0x01FF;
 const int _lined = 0x08;
+const int _groupFlags = 0x03BF;
+const int _hidden = 0x02;
 
 /// Fills from this kind on go from one color to another.
 const int _firstShade = 4;
@@ -762,7 +782,17 @@ const int _sideInset = 91440;
 const int _topInset = 45720;
 const int _shapeSpace = 21600;
 const int _arrayHead = 6;
+
+/// The settings that are lists.
+const Set<int> _lists = {
+  _vertices, _segments, 0x0151, 0x0152, 0x0155, 0x0156, 0x0157, //
+  0x0197, 0x01CF, 0x0383,
+};
+
+/// The kinds of shapes that have an outline of their own.
+const Set<int> _drawnByHand = {0, 100};
 const int _shortPoints = 0xFFF0;
+const int _shortPointSize = 4;
 
 const Map<int, String> _arrows = {
   1: 'triangle',
@@ -812,8 +842,12 @@ const Map<int, String> _kinds = {
   32: 'straightConnector1',
   33: 'bentConnector2',
   34: 'bentConnector3',
+  35: 'bentConnector4',
+  36: 'bentConnector5',
   37: 'curvedConnector2',
   38: 'curvedConnector3',
+  39: 'curvedConnector4',
+  40: 'curvedConnector5',
   55: 'chevron',
   56: 'pentagon',
   58: 'star8',
@@ -847,12 +881,28 @@ const Map<int, String> _kinds = {
   118: 'flowChartManualInput',
   119: 'flowChartManualOperation',
   120: 'flowChartConnector',
+  121: 'flowChartPunchedCard',
   127: 'flowChartExtract',
   128: 'flowChartMerge',
+  132: 'flowChartMagneticDisk',
+  135: 'flowChartDelay',
   176: 'flowChartAlternateProcess',
+  177: 'flowChartOffpageConnector',
   183: 'sun',
   184: 'moon',
   187: 'star4',
+  189: 'actionButtonBlank',
+  190: 'actionButtonHome',
+  191: 'actionButtonHelp',
+  192: 'actionButtonInformation',
+  193: 'actionButtonForwardNext',
+  194: 'actionButtonBackPrevious',
+  195: 'actionButtonEnd',
+  196: 'actionButtonBeginning',
+  197: 'actionButtonReturn',
+  198: 'actionButtonDocument',
+  199: 'actionButtonSound',
+  200: 'actionButtonMovie',
 };
 
 /// The kind of fill that is one picture.
@@ -862,7 +912,7 @@ const int _pictureFill = 3;
 const int _backgroundFill = 9;
 
 /// Settings that are flags, with the stated ones marked in the upper half.
-const Set<int> _flagOptions = {0x00BF, _fillFlags, _lineFlags};
+const Set<int> _flagOptions = {0x00BF, _fillFlags, _lineFlags, _groupFlags};
 
 // Colors that are not stated as such.
 const int _schemeColor = 0x08;
