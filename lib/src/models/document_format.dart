@@ -34,6 +34,12 @@ enum DocumentFormat {
   /// Shown like [xlsx]. Charts, shapes and conditional formats are left out.
   xls,
 
+  /// PowerPoint 97-2003 presentation (`.ppt`, `.pps`).
+  ///
+  /// Shown like [pptx], also without animations, video and sound. Dates that
+  /// update themselves are left out.
+  ppt,
+
   /// Word 97-2003 document (`.doc`).
   ///
   /// Pages are reading pages of the extracted text, not the layout Word
@@ -70,9 +76,10 @@ enum DocumentFormat {
   /// when this header contains that package's main part, and otherwise when
   /// the extension is `.docx`, `.pptx` or `.xlsx`. An OLE compound file is a
   /// Word 97-2003 document when the header contains `WordDocument` or the
-  /// extension is `.doc`, and an Excel 97-2003 workbook when the extension is
-  /// `.xls`. Text formats have no signature, so the extension
-  /// decides between CSV, text and Markdown. When the whole file is available, the loader
+  /// extension is `.doc`. It is an Excel 97-2003 workbook when the extension
+  /// is `.xls`, and a PowerPoint 97-2003 presentation when it is `.ppt` or
+  /// `.pps`. Text formats have no signature, so the extension decides between
+  /// CSV, text and Markdown. When the whole file is available, the loader
   /// prefers the ZIP central directory or the compound-file streams over
   /// the extension.
   ///
@@ -152,6 +159,7 @@ DocumentFormat _fromExtension(String? extension) => switch (extension) {
   'pptx' => DocumentFormat.pptx,
   'xlsx' => DocumentFormat.xlsx,
   'xls' => DocumentFormat.xls,
+  'ppt' || 'pps' => DocumentFormat.ppt,
   'doc' => DocumentFormat.doc,
   _ => _fromTextExtension(extension) ?? DocumentFormat.unknown,
 };
@@ -183,6 +191,7 @@ DocumentFormat? _fromOfficeExtension(String? extension) => switch (extension) {
 DocumentFormat? _fromOleExtension(String? extension) => switch (extension) {
   'doc' => DocumentFormat.doc,
   'xls' => DocumentFormat.xls,
+  'ppt' || 'pps' => DocumentFormat.ppt,
   'docx' => DocumentFormat.docx,
   'pptx' => DocumentFormat.pptx,
   'xlsx' => DocumentFormat.xlsx,

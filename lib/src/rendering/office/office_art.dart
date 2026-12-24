@@ -112,7 +112,8 @@ String _color(ArtShape shape, int? value, String fallback, {int? opacity}) {
 
 /// The fill of [shape].
 String artFill(ArtShape shape) {
-  if (!_on(shape, _fillFlags, _filled, true)) {
+  // A shape can also be filled with what is behind it.
+  if (!shape.filled || shape.options[_fillKind] == _backgroundFill) {
     return '<a:noFill/>';
   }
   final front = _color(
@@ -517,6 +518,9 @@ final class ArtShape {
   /// The number of its picture, from one, or 0.
   int get picture => options[_pictureIndex] ?? 0;
 
+  /// Whether the shape is filled.
+  bool get filled => _on(this, _fillFlags, _filled, true);
+
   /// The number of the picture it is filled with, from one, or 0.
   int get fillPicture =>
       options[_fillKind] == _pictureFill ? options[_fillBlip] ?? 0 : 0;
@@ -853,6 +857,9 @@ const Map<int, String> _kinds = {
 
 /// The kind of fill that is one picture.
 const int _pictureFill = 3;
+
+/// The kind of fill that shows the background of the slide.
+const int _backgroundFill = 9;
 
 /// Settings that are flags, with the stated ones marked in the upper half.
 const Set<int> _flagOptions = {0x00BF, _fillFlags, _lineFlags};

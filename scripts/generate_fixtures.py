@@ -16,6 +16,8 @@ Writes to test/fixtures/ and example/assets/documents/:
                  see xls_fixture.py
   encrypted.xls  (not in the example gallery) an Excel 97-2003 workbook with
                  a password
+  sample.ppt     PowerPoint 97-2003 presentation with one of everything that
+                 is read: see ppt_fixture.py
   sample.doc     Word 97-2003 text with a page break (reading pages)
   formatted.doc  Word 97-2003 with styles, lists, a table, a picture, a link,
                  a footnote, a header, a footer and two sections
@@ -57,6 +59,7 @@ import sys
 
 import doc_fixture
 import metafile_fixture
+import ppt_fixture
 import xls_fixture
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -65,6 +68,7 @@ OUTPUTS = [ROOT / "test" / "fixtures", ROOT / "example" / "assets" / "documents"
 LETTER = (612, 792)
 
 # The class of a Word document, which the root of its file names.
+SLIDES_CLASS = bytes.fromhex("108d81649b4fcf1186ea00aa00b929e8")
 WORD_CLASS = bytes.fromhex("0609020000000000c000000000000046")
 A5 = (420, 595)
 LANDSCAPE = (792, 612)
@@ -2257,6 +2261,8 @@ def main():
     encrypted_xls = compound_file([("Workbook", (
         xls_fixture.begin(xls_fixture.WORKBOOK)
         + xls_fixture.record(0x2F, bytes(6))).ljust(4096, b"\0"))], linked=True)
+    ppt = compound_file([(name, data if name == "Current User" else data.ljust(4096, b"\0"))
+                         for name, data in ppt_fixture.write()], linked=True, root_class=SLIDES_CLASS)
     formats_xlsx = build_formats_xlsx()
     encrypted_xlsx = compound_file([("EncryptedPackage", b"\x00")])
     outline_pdf = build_pdf(
@@ -2283,6 +2289,7 @@ def main():
         (directory / "sample.xlsx").write_bytes(xlsx)
         (directory / "sample.xls").write_bytes(xls)
         (directory / "encrypted.xls").write_bytes(encrypted_xls)
+        (directory / "sample.ppt").write_bytes(ppt)
         (directory / "sample.doc").write_bytes(doc)
         (directory / "formatted.doc").write_bytes(formatted_doc)
         (directory / "drawings.doc").write_bytes(drawings_doc)

@@ -48,12 +48,34 @@ class PptxRendererAdapter implements RendererAdapter {
       PptxOpenedDocument(await parseInBackground(document, PptxDeck.parse));
 }
 
+/// Renders PPT presentations, the format of PowerPoint 97-2003, like PPTX
+/// presentations.
+class PptRendererAdapter implements RendererAdapter {
+  /// Creates the adapter.
+  const PptRendererAdapter();
+
+  @override
+  DocumentFormat get format => DocumentFormat.ppt;
+
+  @override
+  DocumentCapabilities get capabilities => pptxCapabilities;
+
+  @override
+  Future<OpenedDocument> open(
+    LoadedDocument document, {
+    String? password,
+  }) async => PptxOpenedDocument(
+    await parseInBackground(document, PptxDeck.parsePpt),
+    format: DocumentFormat.ppt,
+  );
+}
+
 /// An open presentation.
 class PptxOpenedDocument implements OpenedDocument {
   /// Creates an open presentation.
-  PptxOpenedDocument(this.deck)
+  PptxOpenedDocument(this.deck, {DocumentFormat format = DocumentFormat.pptx})
     : info = DocumentInfo(
-        format: DocumentFormat.pptx,
+        format: format,
         pageCount: deck.slides.length,
         capabilities: pptxCapabilities,
       );

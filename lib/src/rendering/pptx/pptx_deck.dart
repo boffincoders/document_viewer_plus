@@ -12,6 +12,7 @@ import '../office/office_format.dart';
 import '../ooxml/xml_events.dart';
 import '../ooxml/xml_tree.dart';
 import '../ooxml/zip_package.dart';
+import '../ppt/ppt_package.dart';
 import 'pptx_model.dart';
 import 'pptx_style.dart';
 
@@ -54,7 +55,17 @@ class PptxDeck {
     if (listing.tooLarge) {
       throw _tooLarge;
     }
-    final package = _Package(readZipParts(bytes, 'PowerPoint presentation'));
+    return _read(readZipParts(bytes, 'PowerPoint presentation'));
+  }
+
+  /// Parses [bytes], a presentation of PowerPoint 97-2003. It is read into
+  /// the parts of a PPTX package, which are then read like those of
+  /// [parse].
+  static PptxDeck parsePpt(Uint8List bytes) =>
+      _read(pptParts(bytes, maxSlides: pptxMaxSlides));
+
+  static PptxDeck _read(Map<String, Uint8List> parts) {
+    final package = _Package(parts);
     final part = package.part('ppt/presentation.xml');
     if (part == null) {
       throw _invalid;
