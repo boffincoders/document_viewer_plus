@@ -111,6 +111,7 @@ Widget _viewer(
   Key? key,
   DocumentPosition? initialPosition,
   DocumentPositionCallback? onPositionChanged,
+  DocumentPageOverlayBuilder? pageOverlayBuilder,
 }) => MaterialApp(
   home: Scaffold(
     body: SafeArea(
@@ -120,10 +121,29 @@ Widget _viewer(
         controller: controller,
         initialPosition: initialPosition,
         onPositionChanged: onPositionChanged,
+        pageOverlayBuilder: pageOverlayBuilder,
       ),
     ),
   ),
 );
+
+/// Marks a page for [pageRect].
+Widget _pageMark(BuildContext context, DocumentPageOverlay page) =>
+    SizedBox.expand(key: ValueKey('page-${page.pageIndex}'));
+
+/// Where the first page of a viewer with [_pageMark] is on screen.
+Rect pageRect(WidgetTester tester) => tester.getRect(
+  find
+      .ancestor(
+        of: find.byKey(const ValueKey('page-0')),
+        matching: find.byType(RotatedBox),
+      )
+      .first,
+);
+
+/// The word "harvesting" on the first page of article.pdf, as a share of the
+/// page.
+const Offset harvesting = Offset(0.245, 0.128);
 
 String indicator(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const ValueKey('page-indicator'))).data!;
@@ -345,8 +365,7 @@ void main() {
               ),
               controller: controller,
               onHighlightsChanged: (highlights) => saved = highlights,
-              pageOverlayBuilder: (context, page) =>
-                  SizedBox.expand(key: ValueKey('page-${page.pageIndex}')),
+              pageOverlayBuilder: _pageMark,
             ),
           ),
         ),
@@ -354,28 +373,16 @@ void main() {
     );
     await pumpUntilTrue(tester, () => controller.zoom != null);
     await tester.pump(const Duration(seconds: 1));
-    Rect pageRect() => tester.getRect(
-      find
-          .ancestor(
-            of: find.byKey(const ValueKey('page-0')),
-            matching: find.byType(RotatedBox),
-          )
-          .first,
-    );
 
-    // Long-press down the page until a word is selected.
-    final view = tester.getRect(find.byType(DocumentViewer));
-    var at = Offset(view.left + view.width * 0.3, view.top + 40);
-    while (at.dy < view.bottom - 40) {
-      await tester.longPressAt(at);
-      await tester.pump(const Duration(milliseconds: 400));
-      if (controller.selectedText.trim().isNotEmpty) {
-        break;
-      }
-      at += const Offset(0, 12);
-    }
+    // Exactly on a word: a press beside the text opens a menu, and the next
+    // press could choose "Select all" in it.
+    var page = pageRect(tester);
+    await tester.longPressAt(
+      page.topLeft + harvesting.scale(page.width, page.height),
+    );
+    await pumpUntilTrue(tester, () => controller.selectedText.isNotEmpty);
     final word = controller.selectedText;
-    expect(word.trim(), isNotEmpty);
+    expect(word.trim(), 'harvesting');
     await pumpUntil(tester, find.text('Highlight'));
     await tester.tap(find.text('Highlight'));
     final green = find.byKey(
@@ -390,15 +397,11 @@ void main() {
     await pumpUntilTrue(tester, () => controller.selectedText.isEmpty);
 
     // Tapping it changes the color, also after a turn to the right.
-    var page = pageRect();
-    final spot = Offset(
-      (at.dx - page.left) / page.width,
-      (at.dy - page.top) / page.height,
-    );
+    const spot = harvesting;
     unawaited(controller.rotateClockwise());
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(seconds: 1));
-    page = pageRect();
+    page = pageRect(tester);
     await tester.tapAt(
       page.topLeft + Offset((1 - spot.dy) * page.width, spot.dx * page.height),
     );
@@ -419,7 +422,7 @@ void main() {
     unawaited(controller.setRotation(0));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(seconds: 1));
-    page = pageRect();
+    page = pageRect(tester);
     await tester.tapAt(
       page.topLeft + Offset(spot.dx * page.width, spot.dy * page.height),
     );
@@ -1090,20 +1093,17 @@ void main() {
         .source;
     final controller = DocumentController();
     addTearDown(controller.dispose);
-    await tester.pumpWidget(_viewer(source, controller));
+    await tester.pumpWidget(
+      _viewer(source, controller, pageOverlayBuilder: _pageMark),
+    );
     await pumpUntilTrue(tester, () => controller.position != null);
     await tester.pump(const Duration(seconds: 1));
-    final view = tester.getRect(find.byType(DocumentViewer));
-    // The exact place of the lines depends on the screen: try down the page.
-    for (
-      var y = view.top + 40;
-      y < view.bottom - 40 && controller.selectedText.trim().isEmpty;
-      y += 12
-    ) {
-      await tester.longPressAt(Offset(view.left + view.width * 0.3, y));
-      await tester.pump(const Duration(milliseconds: 300));
-    }
-    expect(controller.selectedText.trim(), isNotEmpty);
+    final page = pageRect(tester);
+    await tester.longPressAt(
+      page.topLeft + harvesting.scale(page.width, page.height),
+    );
+    await pumpUntilTrue(tester, () => controller.selectedText.isNotEmpty);
+    expect(controller.selectedText.trim(), 'harvesting');
     expect(await controller.copySelection(), isTrue);
   });
 }
