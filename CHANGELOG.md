@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.13.0
 
 - PDF pages can be turned: a rotate button on the toolbar
   (`DocumentToolbarOptions.showRotate`), and `rotateClockwise`,
