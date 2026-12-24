@@ -22,6 +22,7 @@ const List<String> _parsers = [
   'rendering/office/office_art.dart',
   'rendering/office/office_bytes.dart',
   'rendering/office/office_format.dart',
+  'rendering/office/symbol_font.dart',
   'rendering/ooxml/xml_events.dart',
   'rendering/ooxml/xml_tree.dart',
   'rendering/ooxml/zip_package.dart',
