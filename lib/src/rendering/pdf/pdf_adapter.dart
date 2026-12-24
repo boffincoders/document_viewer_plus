@@ -532,6 +532,17 @@ Offset pdfViewCenter(Rect page, Offset spot, Size view, Axis axis) {
         );
 }
 
+/// What the view showed before the pages turned.
+typedef _HeldPlace = ({
+  int page,
+  Offset spot,
+  double share,
+  int turns,
+  Size size,
+  Offset center,
+  double zoom,
+});
+
 /// The text menu's entry that highlights the selection.
 const String _highlightLabel = 'Highlight';
 
@@ -729,8 +740,9 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
 
   /// The place to keep while the pages turn: the page, the point of the
   /// unturned page in the middle of the view, and the zoom as a share of the
-  /// one that fits the page.
-  ({int page, Offset spot, double share})? _held;
+  /// one that fits the page. Pages turned back in a view of the
+  /// same size show the same center at the same zoom, exactly as before.
+  _HeldPlace? _held;
   int _turns = 0;
 
   /// What the view showed after the last turn. While it still shows that, a
@@ -738,7 +750,7 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   /// Null while the pages turn.
   Rect? _turnedView;
 
-  ({int page, Offset spot, double share}) _place() {
+  _HeldPlace _place() {
     final page = (_controller.pageNumber ?? 1) - 1;
     final area = _controller.layout.pageLayouts[page];
     final center = _controller.visibleRect.center;
@@ -753,6 +765,10 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
         -widget.opened.quarterTurns,
       ),
       share: _controller.currentZoom / fit,
+      turns: widget.opened.quarterTurns & 3,
+      size: _controller.viewSize,
+      center: center,
+      zoom: _controller.currentZoom,
     );
   }
 
@@ -781,21 +797,26 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
     }
     final area = _controller.layout.pageLayouts[held.page];
     final size = _controller.viewSize;
-    final zoom = math.max(
-      _controller.minScale,
-      math.min(
-        _controller.maxScale,
-        held.share * pdfFitZoom(area.size, size, _axis),
-      ),
-    );
+    final back = quarterTurns & 3 == held.turns && size == held.size;
+    final zoom = back
+        ? held.zoom
+        : math.max(
+            _controller.minScale,
+            math.min(
+              _controller.maxScale,
+              held.share * pdfFitZoom(area.size, size, _axis),
+            ),
+          );
     await _controller.goTo(
       _controller.calcMatrixFor(
-        pdfViewCenter(
-          area,
-          turnPoint(held.spot, quarterTurns),
-          size / zoom,
-          _axis,
-        ),
+        back
+            ? held.center
+            : pdfViewCenter(
+                area,
+                turnPoint(held.spot, quarterTurns),
+                size / zoom,
+                _axis,
+              ),
         zoom: zoom,
       ),
       duration: Duration.zero,
