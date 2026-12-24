@@ -407,6 +407,40 @@ void main() {
       expect(await article.search('tank', maxMatches: 2), hasLength(2));
     });
 
+    test('finds the lines a highlight marks', () async {
+      final text = (await article.extractText()).first;
+      final start = text.indexOf('Rainwater Harvesting in');
+      final one = await article.highlightLines(
+        DocumentHighlight(pageIndex: 0, start: start, end: start + 9),
+      );
+      expect(one, isNotEmpty);
+      final match = (await article.search('Rainwater')).first;
+      final word = article.matchBounds[match]!;
+      expect(one.first.left, closeTo(word.left, 0.5));
+      expect(one.last.right, closeTo(word.right, 0.5));
+
+      // Text over several lines has an area for each, not one large box.
+      final many = await article.highlightLines(
+        DocumentHighlight(pageIndex: 0, start: start, end: start + 300),
+      );
+      final heights = [for (final line in many) line.height];
+      expect(
+        {for (final line in many) line.bottom.round()}.length,
+        greaterThan(2),
+      );
+      expect(heights.every((height) => height < 40), isTrue);
+
+      // Places that are not in the document mark nothing.
+      for (final (page, from, to) in [(9, 0, 4), (0, 1 << 20, 1 << 21)]) {
+        expect(
+          await article.highlightLines(
+            DocumentHighlight(pageIndex: page, start: from, end: to),
+          ),
+          isEmpty,
+        );
+      }
+    });
+
     test('stops when cancelled', () async {
       final token = CancellationToken()..cancel();
       await expectLater(

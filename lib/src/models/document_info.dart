@@ -20,6 +20,7 @@ class DocumentCapabilities {
     this.scrollDirection = Axis.vertical,
     this.pageSize = false,
     this.rotation = false,
+    this.highlights = false,
   });
 
   /// No capabilities, used for unsupported formats.
@@ -40,6 +41,9 @@ class DocumentCapabilities {
   /// Whether the viewer can turn the pages with
   /// `DocumentController.setRotation`.
   final bool rotation;
+
+  /// Whether the viewer can show and make `DocumentHighlight`s.
+  final bool highlights;
 
   /// Whether text can be extracted, searched and summarised.
   final bool text;
@@ -67,7 +71,8 @@ class DocumentCapabilities {
       other.text == text &&
       other.scrollDirection == scrollDirection &&
       other.pageSize == pageSize &&
-      other.rotation == rotation;
+      other.rotation == rotation &&
+      other.highlights == highlights;
 
   @override
   int get hashCode => Object.hash(
@@ -79,6 +84,7 @@ class DocumentCapabilities {
     scrollDirection,
     pageSize,
     rotation,
+    highlights,
   );
 
   @override
@@ -86,7 +92,8 @@ class DocumentCapabilities {
       'DocumentCapabilities(pagination: $pagination, zoom: $zoom, '
       'thumbnails: $thumbnails, anyPageThumbnail: $anyPageThumbnail, '
       'text: $text, scrollDirection: ${scrollDirection.name}, '
-      'pageSize: $pageSize, rotation: $rotation)';
+      'pageSize: $pageSize, rotation: $rotation, '
+      'highlights: $highlights)';
 }
 
 /// Facts about an opened document.

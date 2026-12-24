@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
-import 'package:flutter/widgets.dart' show Axis;
+import 'package:flutter/widgets.dart' show Axis, Color;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -239,6 +239,36 @@ void main() {
       expect(sideways.toString(), contains('pageSize: true'));
       expect(caps.rotation, isFalse);
       expect(sideways.toString(), contains('rotation: true'));
+    });
+
+    test('DocumentHighlight reads and writes JSON', () {
+      const highlight = DocumentHighlight(
+        pageIndex: 2,
+        start: 5,
+        end: 9,
+        color: Color(0x6642A5F5),
+        text: 'rain',
+      );
+      final copy = DocumentHighlight.fromJson(highlight.toJson());
+      expect(copy, highlight);
+      expect(copy.hashCode, highlight.hashCode);
+      expect(copy.isEmpty, isFalse);
+      expect('$copy', isNot(contains('rain')));
+      final green = highlight.withColor(DocumentHighlight.defaultColors[1]);
+      expect(green, isNot(highlight));
+      expect(green.text, 'rain');
+
+      for (final damaged in <Map<String, Object?>>[
+        {},
+        {'page': -1, 'start': 0, 'end': 4},
+        {'page': 0, 'start': 4, 'end': 4},
+        {'page': 0, 'start': -4, 'end': 4},
+        {'page': 'x', 'start': 0, 'end': 4, 'color': 'red', 'text': 7},
+      ]) {
+        final read = DocumentHighlight.fromJson(damaged);
+        expect(read.isEmpty, isTrue, reason: '$damaged');
+        expect(read.color, DocumentHighlight.yellow);
+      }
     });
 
     test('DocumentPageSize sizes, landscape and equality', () {

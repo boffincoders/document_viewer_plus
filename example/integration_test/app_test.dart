@@ -272,6 +272,7 @@ void main() {
     await pumpUntilTrue(tester, () => controller.pageIndex == 1);
     await tester.pump(const Duration(milliseconds: 500));
     final zoom = controller.zoom!;
+    final offset = controller.position!.pageOffset;
     final corner = find.byKey(const ValueKey('corner-1'));
     final page = overlays[1]!;
     for (var turn = 1; turn <= 4; turn++) {
@@ -302,6 +303,7 @@ void main() {
       );
     }
     expect(controller.zoom, closeTo(zoom, 0.01));
+    expect(controller.position!.pageOffset, closeTo(offset, 0.02));
 
     // Two quick turns count as two.
     unawaited(controller.rotateClockwise());
@@ -318,6 +320,108 @@ void main() {
     unawaited(controller.goToMatch(3));
     await pumpUntilTrue(tester, () => controller.pageIndex == 2);
     expect(controller.rotation, 1);
+  });
+
+  testWidgets('PDF text can be highlighted, also on turned pages', (
+    tester,
+  ) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    var saved = const <DocumentHighlight>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SafeArea(
+            child: DocumentViewer(
+              source: DocumentSource.bytes(
+                (await rootBundle.load('assets/documents/article.pdf')).buffer
+                    .asUint8List(),
+              ),
+              controller: controller,
+              onHighlightsChanged: (highlights) => saved = highlights,
+              pageOverlayBuilder: (context, page) =>
+                  SizedBox.expand(key: ValueKey('page-${page.pageIndex}')),
+            ),
+          ),
+        ),
+      ),
+    );
+    await pumpUntilTrue(tester, () => controller.zoom != null);
+    await tester.pump(const Duration(seconds: 1));
+    Rect pageRect() => tester.getRect(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('page-0')),
+            matching: find.byType(RotatedBox),
+          )
+          .first,
+    );
+
+    // Long-press down the page until a word is selected.
+    final view = tester.getRect(find.byType(DocumentViewer));
+    var at = Offset(view.left + view.width * 0.3, view.top + 40);
+    while (at.dy < view.bottom - 40) {
+      await tester.longPressAt(at);
+      await tester.pump(const Duration(milliseconds: 400));
+      if (controller.selectedText.trim().isNotEmpty) {
+        break;
+      }
+      at += const Offset(0, 12);
+    }
+    final word = controller.selectedText;
+    expect(word.trim(), isNotEmpty);
+    await pumpUntil(tester, find.text('Highlight'));
+    await tester.tap(find.text('Highlight'));
+    final green = find.byKey(
+      const ValueKey('document_viewer_plus.highlight.1'),
+    );
+    await pumpUntil(tester, green);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(green);
+    await pumpUntilTrue(tester, () => saved.isNotEmpty);
+    expect(saved.single.text, word);
+    expect(saved.single.color, DocumentHighlight.defaultColors[1]);
+    await pumpUntilTrue(tester, () => controller.selectedText.isEmpty);
+
+    // Tapping it changes the color, also after a turn to the right.
+    var page = pageRect();
+    final spot = Offset(
+      (at.dx - page.left) / page.width,
+      (at.dy - page.top) / page.height,
+    );
+    unawaited(controller.rotateClockwise());
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 1));
+    page = pageRect();
+    await tester.tapAt(
+      page.topLeft + Offset((1 - spot.dy) * page.width, spot.dx * page.height),
+    );
+    final remove = find.byKey(
+      const ValueKey('document_viewer_plus.highlight.remove'),
+    );
+    await pumpUntil(tester, remove);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(
+      find.byKey(const ValueKey('document_viewer_plus.highlight.2')),
+    );
+    await pumpUntilTrue(
+      tester,
+      () => saved.single.color == DocumentHighlight.defaultColors[2],
+    );
+
+    // And removes it.
+    unawaited(controller.setRotation(0));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 1));
+    page = pageRect();
+    await tester.tapAt(
+      page.topLeft + Offset(spot.dx * page.width, spot.dy * page.height),
+    );
+    await pumpUntil(tester, remove);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(remove);
+    await pumpUntilTrue(tester, () => saved.isEmpty);
+    expect(controller.highlights, isEmpty);
   });
 
   testWidgets('a missing password is always reported as one', (tester) async {

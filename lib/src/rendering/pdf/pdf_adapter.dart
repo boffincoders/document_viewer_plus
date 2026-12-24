@@ -10,6 +10,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../../models/document_exception.dart';
 import '../../models/document_format.dart';
+import '../../models/document_highlight.dart';
 import '../../models/document_info.dart';
 import '../../models/document_ocr.dart';
 import '../../models/document_outline.dart';
@@ -29,6 +30,7 @@ const DocumentCapabilities pdfCapabilities = DocumentCapabilities(
   anyPageThumbnail: true,
   text: true,
   rotation: true,
+  highlights: true,
 );
 
 /// Opaque white, the background thumbnails are rendered on.
@@ -275,6 +277,19 @@ class PdfOpenedDocument
   /// Where each match from [search] is on its page, for highlighting.
   final Map<DocumentSearchMatch, PdfRect> matchBounds = {};
 
+  /// The lines of text [highlight] marks, or an empty list when the page or
+  /// the text is not there.
+  Future<List<PdfRect>> highlightLines(DocumentHighlight highlight) async {
+    if (_disposed || highlight.pageIndex >= _pages.length) {
+      return const [];
+    }
+    final page = await _pageText(highlight.pageIndex);
+    final end = math.min(highlight.end, page.text.length);
+    return highlight.start < end
+        ? page.linesOf(highlight.start, end)
+        : const [];
+  }
+
   Future<_PageText> _pageText(int pageIndex) =>
       _pageTexts[pageIndex] ??= _readPageText(pageIndex);
 
@@ -286,6 +301,14 @@ class PdfOpenedDocument
       return _PageText(
         text.fullText,
         (start, end) => text.charRects.boundingRect(start: start, end: end),
+        (start, end) => [
+          for (final part in PdfPageTextRange(
+            pageText: text,
+            start: start,
+            end: end,
+          ).enumerateFragmentBoundingRects())
+            if (part.bounds.isNotEmpty) part.bounds,
+        ],
       );
     }
     final size = fitInside(
@@ -305,10 +328,12 @@ class PdfOpenedDocument
         height: size.height.toInt(),
       ),
     );
-    return _PageText(result.text, (start, end) {
-      final bounds = ocrBounds(result, start, end);
-      return bounds?.toPdfRect(page: page, scaledPageSize: size);
-    });
+    PdfRect? area(int start, int end) => ocrBounds(
+      result,
+      start,
+      end,
+    )?.toPdfRect(page: page, scaledPageSize: size);
+    return _PageText(result.text, area, (start, end) => [?area(start, end)]);
   }
 
   Future<List<_PageText>> _allPageTexts(CancellationToken? cancellation) async {
@@ -383,10 +408,13 @@ const int _ocrPixels = 2200;
 
 /// The text of a page and where each stretch of it is.
 class _PageText {
-  const _PageText(this.text, this.boundsOf);
+  const _PageText(this.text, this.boundsOf, this.linesOf);
 
   final String text;
   final PdfRect? Function(int start, int end) boundsOf;
+
+  /// The areas of a stretch line by line, or word by word.
+  final List<PdfRect> Function(int start, int end) linesOf;
 }
 
 /// The area of the words of [result] that [start, end) of its text covers,
@@ -504,6 +532,12 @@ Offset pdfViewCenter(Rect page, Offset spot, Size view, Axis axis) {
         );
 }
 
+/// The text menu's entry that highlights the selection.
+const String _highlightLabel = 'Highlight';
+
+/// How far beside a highlight a tap still counts, in logical pixels.
+const double _touchRoom = 8;
+
 /// How many frames pdfrx gets to lay turned pages out: it takes one, or two
 /// when it is busy.
 const int _layoutFrames = 5;
@@ -527,17 +561,21 @@ class _PdfDocumentView extends StatefulWidget {
 }
 
 class _PdfDocumentViewState extends State<_PdfDocumentView>
-    implements ViewerDelegate, RotatingViewer {
+    implements ViewerDelegate, RotatingViewer, HighlightingViewer {
   final PdfViewerController _controller = PdfViewerController();
   late PdfDocumentRef _ref = _refFor(widget.document);
   bool _attached = false;
   double? _lastZoom;
 
-  /// Highlight rectangles per zero-based page; `true` marks the current match.
-  Map<int, List<(PdfRect, bool)>> _highlights = const {};
+  /// Search match rectangles per zero-based page; `true` marks the current match.
+  Map<int, List<(PdfRect, bool)>> _matches = const {};
 
   // Kept stable so PdfViewer does not see new params on every build.
-  late final List<PdfViewerPagePaintCallback> _paintCallbacks = [_paintMatches];
+  // Search matches go over the highlights.
+  late final List<PdfViewerPagePaintCallback> _paintCallbacks = [
+    _paintHighlights,
+    _paintMatches,
+  ];
 
   // pdfrx prints the key's source name when it loads a document, and the
   // default source name is the file path. Use a neutral name; the document
@@ -695,6 +733,11 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   ({int page, Offset spot, double share})? _held;
   int _turns = 0;
 
+  /// What the view showed after the last turn. While it still shows that, a
+  /// further turn keeps the same place, so four turns end where they began.
+  /// Null while the pages turn.
+  Rect? _turnedView;
+
   ({int page, Offset spot, double share}) _place() {
     final page = (_controller.pageNumber ?? 1) - 1;
     final area = _controller.layout.pageLayouts[page];
@@ -716,7 +759,11 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   @override
   Future<void> rotate(int quarterTurns) async {
     // A second turn before the first is laid out keeps the same place.
-    final held = _held ??= _place();
+    final before = _held;
+    final still = _turnedView == null || _turnedView == _controller.visibleRect;
+    final held = before != null && still ? before : _place();
+    _held = held;
+    _turnedView = null;
     final turn = ++_turns;
     widget.opened.quarterTurns = quarterTurns;
     for (var i = 0; i < _layoutFrames; i++) {
@@ -728,8 +775,8 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
         break;
       }
     }
-    _held = null;
     if (!_controller.isReady) {
+      _held = null;
       return;
     }
     final area = _controller.layout.pageLayouts[held.page];
@@ -753,6 +800,9 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
       ),
       duration: Duration.zero,
     );
+    if (mounted && turn == _turns && _controller.isReady) {
+      _turnedView = _controller.visibleRect;
+    }
   }
 
   /// Whether the layout already has the shape of the turned [page].
@@ -785,9 +835,154 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
         ));
       }
     }
-    _highlights = highlights;
+    _matches = highlights;
     if (_controller.isReady) {
       _controller.invalidate();
+    }
+  }
+
+  List<DocumentHighlight> _marks = const [];
+
+  /// Where each of [_marks] is on its page. A mark is here from when its
+  /// page is first drawn; its list is empty until the text is read.
+  final Map<DocumentHighlight, List<PdfRect>> _markLines = {};
+
+  @override
+  void showHighlights(List<DocumentHighlight> highlights) {
+    _marks = highlights;
+    _markLines.removeWhere((mark, _) => !highlights.contains(mark));
+    if (_controller.isReady) {
+      _controller.invalidate();
+    }
+  }
+
+  @override
+  Future<List<DocumentHighlight>> highlightsOfSelection(Color color) async {
+    final selection = _controller.isReady
+        ? _controller.textSelectionDelegate
+        : null;
+    if (selection == null || !selection.hasSelectedText) {
+      return const [];
+    }
+    final copy = selection.isCopyAllowed;
+    return [
+      for (final range in await selection.getSelectedTextRanges())
+        if (range.end > range.start)
+          DocumentHighlight(
+            pageIndex: range.pageNumber - 1,
+            start: range.start,
+            end: range.end,
+            color: color,
+            text: copy ? range.text : '',
+          ),
+    ];
+  }
+
+  @override
+  Future<void> clearSelection() async {
+    if (_controller.isReady) {
+      await _controller.textSelectionDelegate.clearTextSelection();
+    }
+  }
+
+  Future<void> _findLines(DocumentHighlight mark) async {
+    _markLines[mark] = const [];
+    final List<PdfRect> lines;
+    try {
+      lines = await widget.opened.highlightLines(mark);
+    } on Object {
+      // A page whose text cannot be read shows no highlights.
+      return;
+    }
+    if (mounted && lines.isNotEmpty && _markLines.containsKey(mark)) {
+      _markLines[mark] = lines;
+      if (_controller.isReady) {
+        _controller.invalidate();
+      }
+    }
+  }
+
+  void _paintHighlights(ui.Canvas canvas, Rect pageRect, PdfPage page) {
+    for (final mark in _marks) {
+      if (mark.pageIndex != page.pageNumber - 1) {
+        continue;
+      }
+      final lines = _markLines[mark];
+      if (lines == null) {
+        unawaited(_findLines(mark));
+        continue;
+      }
+      // One path, so that parts that touch are not painted twice.
+      final path = Path();
+      for (final line in lines) {
+        path.addRect(line.toRectInDocument(page: page, pageRect: pageRect));
+      }
+      canvas.drawPath(path, Paint()..color = mark.color);
+    }
+  }
+
+  /// The highlight at [position] of the laid out document; the newest one
+  /// when they overlap.
+  DocumentHighlight? _markAt(Offset position) {
+    final hit = _controller.getPdfPageHitTestResult(
+      position,
+      useDocumentLayoutCoordinates: true,
+    );
+    if (hit == null) {
+      return null;
+    }
+    final page = hit.page;
+    final pageRect = _controller.layout.pageLayouts[page.pageNumber - 1];
+    // Fingers are not exact: then look for one close by.
+    for (final room in [0.0, _touchRoom / _controller.currentZoom]) {
+      for (final mark in _marks.reversed) {
+        if (mark.pageIndex == page.pageNumber - 1 &&
+            (_markLines[mark] ?? const []).any(
+              (line) => line
+                  .toRectInDocument(page: page, pageRect: pageRect)
+                  .inflate(room)
+                  .contains(position),
+            )) {
+          return mark;
+        }
+      }
+    }
+    return null;
+  }
+
+  // Methods, not closures, so the params stay equal between builds.
+  bool _onTap(
+    BuildContext context,
+    PdfViewerController controller,
+    PdfViewerGeneralTapHandlerDetails details,
+  ) {
+    final onHighlightTap = widget.binding.onHighlightTap;
+    if (onHighlightTap == null || details.type != PdfViewerGeneralTapType.tap) {
+      return false;
+    }
+    final mark = _markAt(details.documentPosition);
+    if (mark == null) {
+      return false;
+    }
+    onHighlightTap(mark);
+    return true;
+  }
+
+  void _addMenuItems(
+    PdfViewerContextMenuBuilderParams params,
+    List<ContextMenuButtonItem> items,
+  ) {
+    final onHighlight = widget.binding.onHighlightSelection;
+    if (onHighlight != null && params.textSelectionDelegate.hasSelectedText) {
+      items.add(
+        ContextMenuButtonItem(
+          label: _highlightLabel,
+          onPressed: () {
+            params.dismissContextMenu();
+            onHighlight();
+          },
+        ),
+      );
     }
   }
 
@@ -852,7 +1047,7 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   }
 
   void _paintMatches(ui.Canvas canvas, Rect pageRect, PdfPage page) {
-    final rects = _highlights[page.pageNumber - 1];
+    final rects = _matches[page.pageNumber - 1];
     if (rects == null) {
       return;
     }
@@ -901,6 +1096,8 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
         pagePaintCallbacks: _paintCallbacks,
         pageOverlaysBuilder: overlays,
         linkHandlerParams: _linkHandler,
+        onGeneralTap: _onTap,
+        customizeContextMenuItems: _addMenuItems,
         textSelectionParams: PdfTextSelectionParams(
           enabled: widget.binding.enableTextSelection,
           onTextSelectionChange: _onTextSelectionChange,

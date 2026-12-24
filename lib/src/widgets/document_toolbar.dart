@@ -14,6 +14,7 @@ import '../platform/platform.dart';
 import '../rendering/pdf/pdf_adapter.dart' show whilePdfiumIsIdle;
 import '../summary/document_summarizer.dart';
 import 'default_states.dart';
+import 'material_scope.dart';
 
 /// A button the app adds to the built-in toolbar.
 ///
@@ -414,24 +415,6 @@ const double _hintOpacity = 0.6;
 /// The scrim behind the summary sheet.
 const Color _barrierColor = Color(0x8A000000);
 
-/// Provides default Material localizations when the app has none of the
-/// kind this package's widgets use, for example in apps built with
-/// package:flutter/material.dart.
-Widget _materialScope(BuildContext context, Widget child) {
-  if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) !=
-      null) {
-    return child;
-  }
-  return Localizations(
-    locale: Localizations.maybeLocaleOf(context) ?? const Locale('en'),
-    delegates: const [
-      DefaultMaterialLocalizations.delegate,
-      DefaultWidgetsLocalizations.delegate,
-    ],
-    child: child,
-  );
-}
-
 /// Shown when sharing fails. The failure itself is not logged.
 const String _shareFailed = 'The document could not be shared.';
 
@@ -521,7 +504,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       barrierLabel: 'Close summary',
       barrierColor: _barrierColor,
       transitionDuration: _sheetTransition,
-      pageBuilder: (dialogContext, _, _) => _materialScope(
+      pageBuilder: (dialogContext, _, _) => materialScope(
         dialogContext,
         Align(
           alignment: Alignment.bottomCenter,
@@ -552,7 +535,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       barrierLabel: 'Close outline',
       barrierColor: _barrierColor,
       transitionDuration: _sheetTransition,
-      pageBuilder: (dialogContext, _, _) => _materialScope(
+      pageBuilder: (dialogContext, _, _) => materialScope(
         dialogContext,
         Align(
           alignment: Alignment.bottomCenter,
@@ -633,7 +616,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
     final options = widget.options;
     final theme = Theme.of(context);
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
-    return _materialScope(context, _buildBar(context, options, theme, canPop));
+    return materialScope(context, _buildBar(context, options, theme, canPop));
   }
 
   /// The controls in display order, each with the entries it shows in the
