@@ -23,6 +23,8 @@ All notable changes to this package are documented here. This project follows
   supported.
 - On Windows, a password-protected PDF could sometimes be reported as
   damaged. An open that fails without a clear reason is now tried again.
+- Requires pdfrx 3.8.2, printing 6.0.0, archive 4.8.0 and path_provider 2.1.7
+  or newer.
 
 ## 0.12.0
 
