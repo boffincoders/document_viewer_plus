@@ -650,7 +650,9 @@ void main() {
     );
   });
 
-  testWidgets('PPTX, XLSX, XLS and DOC render pages and text', (tester) async {
+  testWidgets('PPTX, PPT, XLSX, XLS and DOC render pages and text', (
+    tester,
+  ) async {
     final items = await loadGallery();
     const expected = {
       'sample.pptx': DocumentFormat.pptx,
@@ -683,6 +685,20 @@ void main() {
     );
     expect(old.pages.first, contains(r'$240.00'));
     expect(old.pages.last, contains('filtration'));
+    final oldDeck = items
+        .firstWhere((item) => item.title == 'sample.ppt')
+        .source;
+    final slides = await DocumentRenderer.inspect(oldDeck);
+    expect(slides.format, DocumentFormat.ppt);
+    expect(slides.pageCount, 4);
+    final slideText = await DocumentRenderer.extractText(oldDeck);
+    expect(slideText.pages.first, contains('Rain & wind'));
+    expect(slideText.pages[2], contains('Litres'));
+    final slide = await DocumentRenderer.thumbnail(
+      source: oldDeck,
+      pageIndex: 2,
+    );
+    expect(slide.sublist(0, 4), [137, 80, 78, 71]);
     final doc = await DocumentRenderer.extractText(
       items.firstWhere((item) => item.title == 'sample.doc').source,
     );
