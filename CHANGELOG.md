@@ -21,6 +21,8 @@ All notable changes to this package are documented here. This project follows
   links, with search, selection, outline, thumbnails, overlays and zoom.
   Animations, video and sound are not shown. PowerPoint 95 and older are not
   supported.
+- On Windows, a password-protected PDF could sometimes be reported as
+  damaged. An open that fails without a clear reason is now tried again.
 
 ## 0.12.0
 

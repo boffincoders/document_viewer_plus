@@ -356,6 +356,33 @@ void main() {
     await opened.dispose();
   });
 
+  test('an unclear open error is tried again, a clear one is not', () async {
+    Future<int> attempts(List<PdfException> errors) async {
+      var opens = 0;
+      try {
+        await withClearPdfError(() async {
+          if (opens < errors.length) {
+            throw errors[opens++];
+          }
+          opens++;
+        });
+      } on PdfException catch (error) {
+        expect(error, same(errors[opens - 1]));
+      }
+      return opens;
+    }
+
+    const overwritten = PdfException('unclear', 126);
+    const damaged = PdfException('damaged', 3);
+    const locked = PdfPasswordException('locked');
+    expect(await attempts([overwritten, locked]), 2);
+    expect(await attempts([overwritten]), 2);
+    expect(await attempts([damaged, overwritten]), 1);
+    expect(await attempts([locked, overwritten]), 1);
+    expect(await attempts([const PdfException('no code'), locked]), 1);
+    expect(await attempts(List.filled(9, overwritten)), 5);
+  });
+
   test('maps open errors to typed exceptions', () {
     const existing = DocumentException(DocumentErrorCode.tooLarge, 'x');
     expect(mapPdfOpenError(existing, passwordGiven: false), same(existing));

@@ -73,25 +73,27 @@ class PdfRendererAdapter implements RendererAdapter {
     String? password,
   }) async {
     await (initialize ?? pdfrxFlutterInitialize)();
-    // pdfrx calls the provider until it returns null, so hand the password
-    // out once; a wrong password then fails instead of looping.
-    final provider = password == null
-        ? null
-        : createSimplePasswordProvider(password);
     final PdfDocument pdf;
     try {
-      pdf = await switch (document) {
-        LoadedFile(:final path) => PdfDocument.openFile(
-          path,
-          passwordProvider: provider,
-        ),
-        LoadedBytes(:final bytes) => PdfDocument.openData(
-          bytes,
-          passwordProvider: provider,
-          // Unique per content, without the path or URL.
-          sourceName: 'document_viewer_plus:${document.cacheKey.hashCode}',
-        ),
-      };
+      pdf = await withClearPdfError(() {
+        // pdfrx calls the provider until it returns null, so hand the password
+        // out once; a wrong password then fails instead of looping.
+        final provider = password == null
+            ? null
+            : createSimplePasswordProvider(password);
+        return switch (document) {
+          LoadedFile(:final path) => PdfDocument.openFile(
+            path,
+            passwordProvider: provider,
+          ),
+          LoadedBytes(:final bytes) => PdfDocument.openData(
+            bytes,
+            passwordProvider: provider,
+            // Unique per content, without the path or URL.
+            sourceName: 'document_viewer_plus:${document.cacheKey.hashCode}',
+          ),
+        };
+      });
     } on Object catch (error) {
       throw mapPdfOpenError(error, passwordGiven: password != null);
     }
@@ -103,6 +105,33 @@ class PdfRendererAdapter implements RendererAdapter {
       );
     }
     return PdfOpenedDocument(pdf);
+  }
+}
+
+/// PDFium's code for a file that is not a PDF or is damaged.
+const int _pdfFormatError = 3;
+
+/// How often a PDF is opened before an unclear error is believed.
+const int _openAttempts = 5;
+
+/// Runs [open], again when it fails without a clear reason.
+///
+/// Windows keeps PDFium's error where other code can overwrite it before it
+/// is read. A missing password then looks like some other error. Only a
+/// damaged file and a missing password are clear answers.
+Future<T> withClearPdfError<T>(Future<T> Function() open) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      return await open();
+    } on PdfException catch (error) {
+      final code = error.errorCode;
+      if (error is PdfPasswordException ||
+          code == null ||
+          code == _pdfFormatError ||
+          attempt == _openAttempts) {
+        rethrow;
+      }
+    }
   }
 }
 
