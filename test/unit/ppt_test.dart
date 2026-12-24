@@ -162,6 +162,31 @@ void main() {
     expect(words.fontSize, 48);
   });
 
+  test('faces, buttons and round ends are not drawn as rectangles', () {
+    expect(
+      shapes.shapes.map((shape) => shape.geometry),
+      containsAll(['smileyFace', 'flowChartDelay', 'actionButtonForwardNext']),
+    );
+  });
+
+  test('outlines are read when their size leaves out the head', () {
+    final sign = shapes.shapes.lastWhere((shape) => shape.outline != null);
+    expect(sign.rect.left, 304);
+    final path = sign.outline!(const Size(100, 100))!;
+    expect(path.getBounds(), const Rect.fromLTWH(0, 0, 100, 100));
+    expect(path.contains(const Offset(50, 50)), isTrue);
+    expect(path.contains(const Offset(10, 10)), isFalse);
+  });
+
+  test('hidden shapes stay hidden', () {
+    expect(shapes.text, isNot(contains('Hidden')));
+    expect(shapes.shapes.where((shape) => shape.text == 'Hidden'), isEmpty);
+  });
+
+  test('characters of symbol fonts become ordinary ones', () {
+    expect(shape(lists, 'Bold').text, endsWith('Right →'));
+  });
+
   test('tables are groups of cells', () {
     final month = shape(shapes, 'Month');
     final july = shape(shapes, '515');

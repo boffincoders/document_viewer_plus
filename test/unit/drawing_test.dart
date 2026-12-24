@@ -110,6 +110,7 @@ void main() {
       'mathEqual', 'heart', 'cloud', 'donut', 'frame', 'halfFrame', 'corner',
       'pie', 'chord', 'blockArc', 'teardrop', 'can', 'cube', 'plaque', 'moon',
       'lightningBolt', 'flowChartDocument', 'flowChartDelay', 'rect',
+      'smileyFace',
     ];
     const size = Size(120, 80);
 
@@ -162,6 +163,15 @@ void main() {
       ).contains(const Offset(3, 3));
       expect(corner(0), isTrue);
       expect(corner(50000), isFalse);
+    });
+
+    test('a smiley is round, with two eyes and a mouth', () {
+      final path = presetShapePath('smileyFace', size);
+      expect(path.contains(const Offset(3, 3)), isFalse);
+      expect(path.contains(size.center(Offset.zero)), isTrue);
+      expect(path.computeMetrics(), hasLength(4));
+      // The mouth is a line, not a hole.
+      expect(path.contains(Offset(size.width / 2, size.height * 0.78)), isTrue);
     });
 
     test('action buttons have an icon', () {

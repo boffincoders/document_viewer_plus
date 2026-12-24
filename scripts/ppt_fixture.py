@@ -12,7 +12,7 @@ Layouts follow [MS-PPT] and [MS-ODRAW]. Places are in 1/576 inch.
 import struct
 
 import metafile_fixture
-from doc_fixture import (FILLED, UNFILLED, UNLINED, metafile_blip, options, png, points,
+from doc_fixture import (FILLED, Headless, UNFILLED, UNLINED, metafile_blip, options, png, points,
                          record, store_entry)
 
 WIDTH, HEIGHT = 5760, 4320
@@ -137,9 +137,11 @@ def master_style(kind, levels):
 
 # Shapes -------------------------------------------------------------------
 
-def shape(number, kind, values, place=None, child=None, content=None, data=b"", flags=0xA00):
-    """place: left, top, width and height."""
+def shape(number, kind, values, place=None, child=None, content=None, data=b"", flags=0xA00, more=None):
+    """place: left, top, width and height; more: settings in a record of their own."""
     body = record(2, kind, 0xF00A, struct.pack("<II", number, flags)) + options(values)
+    if more:
+        body += options(more, 0xF122)
     if child:
         body += record(0, 0, 0xF00F, struct.pack("<4i", child[0], child[1], child[0] + child[2], child[1] + child[3]))
     if place:
@@ -247,7 +249,8 @@ def title_slide(title):
 
 
 LISTS = "Collect the rain\rClean the gutters\rTwice a year\rFirst flush\rFilter\rStore \u2013 1,000 litres"
-FORMATTED = "Bold, italic, red and H2O. Read more or go to the end.\rRight"
+# The arrow is a character of Wingdings, in the area programs keep for such.
+FORMATTED = "Bold, italic, red and H2O. Read more or go to the end.\rRight \uf0e0"
 
 
 def numbering():
@@ -261,7 +264,7 @@ def list_slide():
     runs = [(5, characters(bold=True)), (1, characters()), (7, characters(italic=True)), (1, characters()),
             (3, characters(underline=True, color=own("dc2626"))), (6, characters()), (1, characters(position=-25)),
             (None, characters())]
-    formatted = text(OTHER, FORMATTED, [(len(FORMATTED) - 5, 0, paragraph(line=-240, after=50)),
+    formatted = text(OTHER, FORMATTED, [(FORMATTED.index("Right"), 0, paragraph(line=-240, after=50)),
                                         (None, 0, paragraph(align=2))], runs,
                      extra=link(1, FORMATTED.index("Read"), FORMATTED.index(" or go"))
                      + link(2, FORMATTED.index("the end"), FORMATTED.index(".\r")))
@@ -294,6 +297,8 @@ def shapes_slide():
     line = {0x1C0: TEXT, 0x1CB: 19050, 0x1FF: 0x00080008}
     curve = points([(0, 0), (100, 0), (100, 100), (100, 160), (0, 160), (0, 100)])
     steps = struct.pack("<HHH", 5, 5, 2) + struct.pack("<5H", 0x4000, 2, 0x2001, 0x6001, 0x8000)
+    sign = points([(50, 0), (100, 50), (50, 100), (0, 50)])
+    turns = struct.pack("<HHH", 4, 4, 2) + struct.pack("<4H", 0x4000, 3, 0x6001, 0x8000)
     cells = []
     for row, names in enumerate((("Month", "Litres"), ("June", "420"), ("July", "515"))):
         for column, name in enumerate(names):
@@ -319,6 +324,16 @@ def shapes_slide():
         shape(0x140A, 75, {0x4104: 2, 0x1FF: UNLINED}, (4100, 1800, 1300, 520)),
         shape(0x140B, 75, {0x4104: 9}, (4100, 2600, 100, 100)),
         shape(0x140C, 1, {0x180: 3, 0x4186: 1, 0x1BF: FILLED, **line}, (3000, 2700, 900, 600)),
+        shape(0x140D, 96, {0x181: ACCENT, 0x1BF: FILLED, **line}, (288, 3100, 400, 400)),
+        shape(0x140E, 135, {0x181: FILL, 0x1BF: FILLED, 0x1FF: UNLINED}, (800, 3100, 400, 400)),
+        shape(0x140F, 193, {0x181: 0x004B8B3C, 0x1BF: FILLED, **line}, (1312, 3100, 400, 400), data=click(action=3, jump=1)),
+        # Drawn by hand, but not of the kind for that, with a list of points
+        # whose size leaves out its head.
+        shape(0x1410, 100, {0x142: 100, 0x143: 100, 0x145: Headless(sign), 0x146: turns, 0x181: 0x000000FF,
+                            0x1BF: FILLED, 0x1FF: UNLINED}, (1824, 3100, 400, 400)),
+        # Hidden, which the second record of its settings does not repeat.
+        shape(0x1411, 1, {0x181: FILL, 0x1BF: FILLED, 0x3BF: 0x00020002}, (2336, 3100, 400, 400),
+              content=text(OTHER, "Hidden"), more={0x3BF: 0x04000400}),
     ], more=box(0x0FD9, atom(0x0FDA, struct.pack("<HH", 0, 0x08))))
 
 

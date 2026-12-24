@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import '../drawing/drawing_color.dart';
+import '../office/symbol_font.dart';
 import '../ooxml/xml_tree.dart';
 import 'pptx_model.dart';
 
@@ -387,10 +388,16 @@ final class PptxTextReader {
         .map((source) => source.$1.child('latin')?['typeface'])
         .nonNulls
         .firstOrNull;
+    // Text after a symbol often still names the font of the symbol, so only
+    // a character on its own is taken for one.
+    final symbolic =
+        isSymbolFont(face) ||
+        (text.trim().length == 1 &&
+            isSymbolFont(own?.child('sym')?['typeface']));
     final underline = read('u');
     final strike = read('strike');
     return PptxRun(
-      text: text,
+      text: plainSymbols(text, symbolFont: symbolic),
       fontSize:
           (size == null || size <= 0
               ? pptxDefaultFontSize
@@ -440,9 +447,7 @@ final class PptxTextReader {
       _counters.remove(level);
       final symbol = kind['char'] ?? '•';
       final font = child('buFont')?['typeface'] ?? '';
-      text = font.startsWith('Wingdings') || font == 'Symbol'
-          ? _symbols[symbol] ?? '•'
-          : symbol;
+      text = isSymbolFont(font) ? _symbols[symbol] ?? '•' : symbol;
     }
     final size = double.tryParse(child('buSzPct')?['val'] ?? '');
     return PptxRun(

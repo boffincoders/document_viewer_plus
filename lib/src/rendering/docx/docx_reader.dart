@@ -7,6 +7,7 @@ import '../../models/document_exception.dart';
 import '../../models/link_policy.dart';
 import '../drawing/drawing_color.dart';
 import '../office/office_format.dart';
+import '../office/symbol_font.dart';
 import '../ooxml/xml_tree.dart';
 import '../ooxml/zip_package.dart';
 import '../pptx/pptx_deck.dart';
@@ -508,8 +509,8 @@ final class _StoryReader {
           _styles.run([?list.child('rPr'), ?mark, ...runs]),
           fill,
         );
-        final symbols = docxIsSymbolFont(run.font);
-        final shown = docxSymbols(text, symbolFont: symbols);
+        final symbols = isSymbolFont(run.font);
+        final shown = plainSymbols(text, symbolFont: symbols);
         return (
           run: _plain(run, symbols || shown != text).withText(shown),
           align: switch (list.value('lvlJc')) {
@@ -687,12 +688,12 @@ final class _StoryReader {
     ]);
     final vanished = properties.flag('vanish');
     var run = _format(own, context);
-    final symbols = docxIsSymbolFont(run.font);
+    final symbols = isSymbolFont(run.font);
     void add(String text) {
       if (text.isEmpty || _hidden || vanished) {
         return;
       }
-      final shown = docxSymbols(text, symbolFont: symbols);
+      final shown = plainSymbols(text, symbolFont: symbols);
       final plain = shown == text && !symbols ? run : _withoutFont(run);
       found.add(DocxText(plain.withText(shown)));
     }
@@ -731,8 +732,8 @@ final class _StoryReader {
         case 'sym':
           final code = int.tryParse(child['char'] ?? '', radix: 16);
           if (code != null) {
-            final symbol = docxIsSymbolFont(child['font']);
-            add(docxSymbols(String.fromCharCode(code), symbolFont: symbol));
+            final symbol = isSymbolFont(child['font']);
+            add(plainSymbols(String.fromCharCode(code), symbolFont: symbol));
           }
         case 'lastRenderedPageBreak':
           document.savedBreaks = true;

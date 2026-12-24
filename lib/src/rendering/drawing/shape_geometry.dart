@@ -274,6 +274,25 @@ Path presetShapePath(
         )
         ..arcToPoint(Offset(w, 0), radius: Radius.elliptical(w * 0.65, h / 1.6))
         ..close();
+    case 'smileyFace':
+      final bend = adj('adj1', 4653).clamp(-0.05, 0.05);
+      Rect eye(double x) => Rect.fromCenter(
+        center: Offset(x * w, 0.35 * h),
+        width: 0.104 * w,
+        height: 0.104 * h,
+      );
+      return Path()
+        ..addOval(rect)
+        ..addOval(eye(0.34))
+        ..addOval(eye(0.66))
+        // The mouth, the same way round as the face, so that it is no hole.
+        ..moveTo(0.77 * w, (0.765 - bend) * h)
+        ..quadraticBezierTo(
+          w / 2,
+          (0.765 + 4 * bend) * h,
+          0.23 * w,
+          (0.765 - bend) * h,
+        );
     case 'lightningBolt':
       return polygon([
         (0.39, 0), (0.59, 0.28), (0.51, 0.31), (0.76, 0.56), (0.69, 0.59), //

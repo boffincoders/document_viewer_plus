@@ -21,6 +21,9 @@ All notable changes to this package are documented here. This project follows
   links, with search, selection, outline, thumbnails, overlays and zoom.
   Animations, video and sound are not shown. PowerPoint 95 and older are not
   supported.
+- Arrows, check marks and smileys typed as characters of a symbol font are
+  readable in PPTX, and the smiley shape is drawn.
+- Hidden drawings in DOC files stay hidden.
 - On Windows, a password-protected PDF could sometimes be reported as
   damaged. An open that fails without a clear reason is now tried again.
 - Requires pdfrx 3.8.2, printing 6.0.0, archive 4.8.0 and path_provider 2.1.7
