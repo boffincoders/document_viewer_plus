@@ -8,13 +8,9 @@ import 'package:document_viewer_plus/src/rendering/cancellation.dart';
 import 'package:document_viewer_plus/src/rendering/pdf/pdf_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/renderer_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
-import 'package:flutter/widgets.dart' show Axis, Rect, Size;
+import 'package:flutter/widgets.dart' show Axis, Offset, Rect, Size;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pdfrx/pdfrx.dart'
-    show
-        PdfException,
-        PdfPasswordException,
-        PdfViewerSizeDelegateProviderLegacy;
+import 'package:pdfrx/pdfrx.dart';
 
 import '../helpers.dart';
 
@@ -153,6 +149,93 @@ void main() {
         ),
         2,
       );
+    });
+  });
+
+  group('turned pages', () {
+    test('a point turns with the page', () {
+      const point = Offset(0.2, 0.1);
+      expect(turnPoint(point, 0), point);
+      expect(turnPoint(point, 1), const Offset(0.9, 0.2));
+      expect(turnPoint(point, 2), const Offset(0.8, 0.9));
+      expect(turnPoint(point, 3), const Offset(0.1, 0.8));
+      for (var turns = 0; turns < 4; turns++) {
+        final back = turnPoint(turnPoint(point, turns), -turns);
+        expect(back.dx, closeTo(point.dx, 1e-9));
+        expect(back.dy, closeTo(point.dy, 1e-9));
+      }
+    });
+
+    test('fit the width, or the whole page when scrolling sideways', () {
+      const view = Size(400, 800);
+      expect(pdfFitZoom(const Size(800, 400), view, Axis.vertical), 0.5);
+      expect(pdfFitZoom(const Size(400, 1600), view, Axis.vertical), 1);
+      expect(pdfFitZoom(const Size(400, 1600), view, Axis.horizontal), 0.5);
+    });
+
+    test('a short page starts at its start, a long one fills the view', () {
+      const page = Rect.fromLTWH(10, 1000, 400, 600);
+      const middle = Offset(0.5, 0.5);
+      expect(
+        pdfViewCenter(page, middle, const Size(400, 800), Axis.vertical),
+        const Offset(210, 1400),
+      );
+      expect(
+        pdfViewCenter(page, middle, const Size(400, 200), Axis.vertical),
+        const Offset(210, 1300),
+      );
+      expect(
+        pdfViewCenter(
+          page,
+          const Offset(0.5, 1),
+          const Size(400, 200),
+          Axis.vertical,
+        ),
+        const Offset(210, 1500),
+      );
+      expect(
+        pdfViewCenter(page, Offset.zero, const Size(100, 600), Axis.horizontal),
+        const Offset(60, 1000),
+      );
+    });
+
+    test('text, search and thumbnails do not depend on the turn', () async {
+      final opened = await testPdfAdapter.open(
+        await load(DocumentSource.file(fixturePath('article.pdf'))),
+      ) as PdfOpenedDocument;
+      addTearDown(opened.dispose);
+      final upright = await opened.document.pages.first.loadStructuredText();
+      final size = opened.document.pages.first.size;
+      opened.quarterTurns = 1;
+      expect(opened.document.pages.first.size, size.flipped);
+      expect(opened.document.pages, hasLength(3));
+      final turned = await opened.document.pages.first.loadStructuredText();
+      expect(turned.fullText, upright.fullText);
+      expect(turned.charRects, upright.charRects);
+      expect(await opened.search('rainwater harvesting'), hasLength(4));
+      final thumbnail = await _pngSize(
+        await opened.renderThumbnail(
+          pageIndex: 0,
+          maxWidth: 200,
+          maxHeight: 200,
+        ),
+      );
+      expect(thumbnail.height, 200);
+
+      opened.quarterTurns = 0;
+      expect(opened.document.pages.first.size, size);
+    });
+
+    test('turn on from the rotation the file gives them', () async {
+      final opened = await testPdfAdapter.open(
+        await load(DocumentSource.file(fixturePath('rotated.pdf'))),
+      ) as PdfOpenedDocument;
+      addTearDown(opened.dispose);
+      final before = opened.document.pages.first;
+      opened.quarterTurns = 3;
+      final after = opened.document.pages.first;
+      expect(after.rotation.index, (before.rotation.index + 3) % 4);
+      expect(after.size, before.size.flipped);
     });
   });
 

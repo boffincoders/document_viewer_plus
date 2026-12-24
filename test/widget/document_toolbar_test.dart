@@ -159,6 +159,19 @@ void main() {
     );
   });
 
+  testWidgets('the rotate button turns documents that can turn', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(2400, 1800);
+    addTearDown(tester.view.reset);
+    final controller = await pump(tester, const DocumentToolbarOptions());
+    await tester.tap(find.byKey(DocumentToolbar.rotateButtonKey));
+    await tester.pump();
+    expect(controller.rotation, 1);
+    await pump(tester, const DocumentToolbarOptions(showRotate: false));
+    expect(find.byKey(DocumentToolbar.rotateButtonKey), findsNothing);
+  });
+
   testWidgets('foreground color also colors the icons', (tester) async {
     await pump(
       tester,

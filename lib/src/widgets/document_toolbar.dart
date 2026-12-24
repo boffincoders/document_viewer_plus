@@ -173,6 +173,7 @@ class DocumentToolbarOptions {
     this.showOutline = true,
     this.showShare = true,
     this.showPrint = true,
+    this.showRotate = true,
   }) : assert(summarySentences > 0, 'summarySentences must be positive');
 
   /// The name shown at the start of the toolbar, such as the file name.
@@ -228,6 +229,10 @@ class DocumentToolbarOptions {
   /// button is disabled for other formats. Sharing still works for them.
   final bool showPrint;
 
+  /// Whether to show the rotate button, which turns every page a quarter
+  /// turn to the right. It appears only for documents that can turn: PDF.
+  final bool showRotate;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentToolbarOptions &&
@@ -244,6 +249,7 @@ class DocumentToolbarOptions {
       other.showOutline == showOutline &&
       other.showShare == showShare &&
       other.showPrint == showPrint &&
+      other.showRotate == showRotate &&
       listEquals(other.pageSizes, pageSizes) &&
       _sameActions(other.actions);
 
@@ -275,6 +281,7 @@ class DocumentToolbarOptions {
     showOutline,
     showShare,
     showPrint,
+    showRotate,
     Object.hashAll(pageSizes),
   );
 }
@@ -352,6 +359,9 @@ class DocumentToolbar extends StatefulWidget {
 
   /// The key of the print button.
   static const Key printButtonKey = ValueKey('document_viewer_plus.print');
+
+  /// The key of the rotate button.
+  static const Key rotateButtonKey = ValueKey('document_viewer_plus.rotate');
 
   /// The key of the outline entry at [path], such as `0` or `1.0` for a
   /// nested entry.
@@ -457,6 +467,9 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       _controller.isReady && (_controller.info?.capabilities.text ?? false);
 
   bool get _hasOutline => _controller.isReady && _controller.outline.isNotEmpty;
+
+  bool get _canRotate =>
+      _controller.isReady && (_controller.info?.capabilities.rotation ?? false);
 
   bool get _canPrint => _canShare && documentCanPrint(_controller.info?.format);
 
@@ -762,6 +775,23 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
             Icons.print_outlined,
             'Print',
             _canPrint ? () => unawaited(_printDocument()) : null,
+          ),
+        ],
+      ),
+    if (options.showRotate && _canRotate)
+      _Control(
+        rank: 10,
+        button: IconButton(
+          key: DocumentToolbar.rotateButtonKey,
+          tooltip: 'Rotate',
+          icon: const Icon(Icons.rotate_90_degrees_cw_outlined),
+          onPressed: () => unawaited(_controller.rotateClockwise()),
+        ),
+        entries: [
+          _moreItem(
+            Icons.rotate_90_degrees_cw_outlined,
+            'Rotate',
+            () => unawaited(_controller.rotateClockwise()),
           ),
         ],
       ),

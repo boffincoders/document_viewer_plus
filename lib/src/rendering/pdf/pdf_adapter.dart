@@ -28,6 +28,7 @@ const DocumentCapabilities pdfCapabilities = DocumentCapabilities(
   thumbnails: true,
   anyPageThumbnail: true,
   text: true,
+  rotation: true,
 );
 
 /// Opaque white, the background thumbnails are rendered on.
@@ -155,10 +156,12 @@ int? _outlinePageIndex(int? pageNumber, int pageCount) {
 }
 
 /// An open pdfrx document.
-class PdfOpenedDocument implements OpenedDocument, OcrDocument {
+class PdfOpenedDocument
+    implements OpenedDocument, OcrDocument, RotatableDocument {
   /// Wraps [document].
   PdfOpenedDocument(this.document)
-    : info = DocumentInfo(
+    : _pages = document.pages,
+      info = DocumentInfo(
         format: DocumentFormat.pdf,
         pageCount: document.pages.length,
         isEncrypted: document.isEncrypted,
@@ -170,6 +173,25 @@ class PdfOpenedDocument implements OpenedDocument, OcrDocument {
 
   @override
   final DocumentInfo info;
+
+  /// The pages as the file has them. [document] shows them turned; text and
+  /// thumbnails come from these, so they never depend on the turn.
+  final List<PdfPage> _pages;
+
+  int _quarterTurns = 0;
+
+  @override
+  int get quarterTurns => _quarterTurns;
+
+  @override
+  set quarterTurns(int turns) {
+    if (_disposed || turns == _quarterTurns) {
+      return;
+    }
+    _quarterTurns = turns;
+    final turn = PdfPageRotation.values[turns];
+    document.pages = [for (final page in _pages) page.rotatedBy(turn)];
+  }
 
   bool _disposed = false;
 
@@ -189,7 +211,7 @@ class PdfOpenedDocument implements OpenedDocument, OcrDocument {
     required int maxHeight,
     CancellationToken? cancellation,
   }) async {
-    final pages = document.pages;
+    final pages = _pages;
     if (pageIndex < 0 || pageIndex >= pages.length) {
       throw DocumentException(
         DocumentErrorCode.pageOutOfRange,
@@ -257,7 +279,7 @@ class PdfOpenedDocument implements OpenedDocument, OcrDocument {
       _pageTexts[pageIndex] ??= _readPageText(pageIndex);
 
   Future<_PageText> _readPageText(int pageIndex) async {
-    final page = document.pages[pageIndex];
+    final page = _pages[pageIndex];
     final text = await page.loadStructuredText();
     final read = ocr;
     if (read == null || text.fullText.trim().isNotEmpty) {
@@ -291,7 +313,7 @@ class PdfOpenedDocument implements OpenedDocument, OcrDocument {
 
   Future<List<_PageText>> _allPageTexts(CancellationToken? cancellation) async {
     final texts = <_PageText>[];
-    for (var i = 0; i < document.pages.length; i++) {
+    for (var i = 0; i < _pages.length; i++) {
       cancellation?.throwIfCancelled();
       try {
         texts.add(await _pageText(i));
@@ -438,6 +460,57 @@ int? pdfCurrentPage(Rect visible, List<Rect> pages, Size document, Axis axis) {
   return current + 1;
 }
 
+/// The point [point] of a page after [quarterTurns] clockwise turns. Points
+/// are shares of the page's width and height.
+Offset turnPoint(Offset point, int quarterTurns) => switch (quarterTurns & 3) {
+  1 => Offset(1 - point.dy, point.dx),
+  2 => Offset(1 - point.dx, 1 - point.dy),
+  3 => Offset(point.dy, 1 - point.dx),
+  _ => point,
+};
+
+/// The zoom at which a page of [page] size fits a view of [view] size that
+/// scrolls along [axis]: its width when scrolling down, all of it when
+/// scrolling sideways.
+double pdfFitZoom(Size page, Size view, Axis axis) => axis == Axis.vertical
+    ? view.width / page.width
+    : math.min(view.width / page.width, view.height / page.height);
+
+/// The center of a view of [view] size, in document pixels, that shows
+/// [spot] (a share of the page) of the page at [page] and scrolls along
+/// [axis].
+///
+/// The page stays the current one: a page shorter than the view starts at
+/// its start, and a longer one fills it.
+Offset pdfViewCenter(Rect page, Offset spot, Size view, Axis axis) {
+  double along(double pageStart, double pageLength, double share, double view) {
+    final start = pageLength <= view
+        ? pageStart
+        : (pageStart + share * pageLength - view / 2).clamp(
+            pageStart,
+            pageStart + pageLength - view,
+          );
+    return start + view / 2;
+  }
+
+  return axis == Axis.vertical
+      ? Offset(
+          page.left + spot.dx * page.width,
+          along(page.top, page.height, spot.dy, view.height),
+        )
+      : Offset(
+          along(page.left, page.width, spot.dx, view.width),
+          page.top + spot.dy * page.height,
+        );
+}
+
+/// How many frames pdfrx gets to lay turned pages out: it takes one, or two
+/// when it is busy.
+const int _layoutFrames = 5;
+
+/// How far, as a share, a laid out page may differ from its own shape.
+const double _shapeSlack = 0.01;
+
 /// Space kept around a search match scrolled into view, in document points.
 const double _matchMargin = 48;
 
@@ -454,7 +527,7 @@ class _PdfDocumentView extends StatefulWidget {
 }
 
 class _PdfDocumentViewState extends State<_PdfDocumentView>
-    implements ViewerDelegate {
+    implements ViewerDelegate, RotatingViewer {
   final PdfViewerController _controller = PdfViewerController();
   late PdfDocumentRef _ref = _refFor(widget.document);
   bool _attached = false;
@@ -577,7 +650,9 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   Future<void> goToPage(int pageIndex) =>
       _controller.goToPage(pageNumber: pageIndex + 1);
 
-  bool get _horizontal => widget.binding.scrollDirection == Axis.horizontal;
+  Axis get _axis => widget.binding.scrollDirection;
+
+  bool get _horizontal => _axis == Axis.horizontal;
 
   @override
   double get pageOffset {
@@ -612,6 +687,80 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
       ),
       duration: Duration.zero,
     );
+  }
+
+  /// The place to keep while the pages turn: the page, the point of the
+  /// unturned page in the middle of the view, and the zoom as a share of the
+  /// one that fits the page.
+  ({int page, Offset spot, double share})? _held;
+  int _turns = 0;
+
+  ({int page, Offset spot, double share}) _place() {
+    final page = (_controller.pageNumber ?? 1) - 1;
+    final area = _controller.layout.pageLayouts[page];
+    final center = _controller.visibleRect.center;
+    final fit = pdfFitZoom(area.size, _controller.viewSize, _axis);
+    return (
+      page: page,
+      spot: turnPoint(
+        Offset(
+          ((center.dx - area.left) / area.width).clamp(0, 1),
+          ((center.dy - area.top) / area.height).clamp(0, 1),
+        ),
+        -widget.opened.quarterTurns,
+      ),
+      share: _controller.currentZoom / fit,
+    );
+  }
+
+  @override
+  Future<void> rotate(int quarterTurns) async {
+    // A second turn before the first is laid out keeps the same place.
+    final held = _held ??= _place();
+    final turn = ++_turns;
+    widget.opened.quarterTurns = quarterTurns;
+    for (var i = 0; i < _layoutFrames; i++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || turn != _turns) {
+        return;
+      }
+      if (_controller.isReady && _isLaidOut(held.page)) {
+        break;
+      }
+    }
+    _held = null;
+    if (!_controller.isReady) {
+      return;
+    }
+    final area = _controller.layout.pageLayouts[held.page];
+    final size = _controller.viewSize;
+    final zoom = math.max(
+      _controller.minScale,
+      math.min(
+        _controller.maxScale,
+        held.share * pdfFitZoom(area.size, size, _axis),
+      ),
+    );
+    await _controller.goTo(
+      _controller.calcMatrixFor(
+        pdfViewCenter(
+          area,
+          turnPoint(held.spot, quarterTurns),
+          size / zoom,
+          _axis,
+        ),
+        zoom: zoom,
+      ),
+      duration: Duration.zero,
+    );
+  }
+
+  /// Whether the layout already has the shape of the turned [page].
+  bool _isLaidOut(int page) {
+    final area = _controller.layout.pageLayouts[page];
+    final size = widget.document.pages[page].size;
+    final shape = size.width / size.height;
+    return (area.width / area.height - shape).abs() < shape * _shapeSlack;
   }
 
   @override
@@ -682,11 +831,24 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
     Rect pageRect,
     PdfPage page,
   ) {
+    // Overlays are part of the page: they turn with it, and the builder
+    // always sees the page upright.
+    final turns = widget.opened.quarterTurns;
+    final size = pageRect.size;
     final overlay = widget.binding.pageOverlayBuilder?.call(
       context,
-      DocumentPageOverlay(pageIndex: page.pageNumber - 1, size: pageRect.size),
+      DocumentPageOverlay(
+        pageIndex: page.pageNumber - 1,
+        size: turns.isOdd ? size.flipped : size,
+      ),
     );
-    return overlay == null ? const [] : [Positioned.fill(child: overlay)];
+    return overlay == null
+        ? const []
+        : [
+            Positioned.fill(
+              child: RotatedBox(quarterTurns: turns, child: overlay),
+            ),
+          ];
   }
 
   void _paintMatches(ui.Canvas canvas, Rect pageRect, PdfPage page) {

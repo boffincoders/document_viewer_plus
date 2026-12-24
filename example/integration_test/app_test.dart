@@ -236,6 +236,90 @@ void main() {
     await pumpUntil(tester, find.text('1 / 3'));
   });
 
+  testWidgets('PDF pages turn and keep the place', (tester) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    final overlays = <int, Size>{};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SafeArea(
+            child: DocumentViewer(
+              source: DocumentSource.bytes(
+                (await rootBundle.load('assets/documents/article.pdf')).buffer
+                    .asUint8List(),
+              ),
+              controller: controller,
+              pageOverlayBuilder: (context, page) {
+                overlays[page.pageIndex] = page.size;
+                return Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    key: ValueKey('corner-${page.pageIndex}'),
+                    width: 10,
+                    height: 10,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await pumpUntilTrue(tester, () => controller.zoom != null);
+    // Animations need frames, so nothing here waits for one directly.
+    unawaited(controller.goToPage(1));
+    await pumpUntilTrue(tester, () => controller.pageIndex == 1);
+    await tester.pump(const Duration(milliseconds: 500));
+    final zoom = controller.zoom!;
+    final corner = find.byKey(const ValueKey('corner-1'));
+    final page = overlays[1]!;
+    for (var turn = 1; turn <= 4; turn++) {
+      final turned = controller.rotateClockwise();
+      await pumpUntilTrue(tester, () => controller.rotation == turn % 4);
+      await tester.pump(const Duration(milliseconds: 500));
+      await turned;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(controller.pageIndex, 1, reason: 'turn $turn');
+      // The builder always sees the upright page.
+      final size = overlays[1]!;
+      expect(size.width / size.height, closeTo(page.width / page.height, 0.02));
+      // Its top left corner turns with the page.
+      final box = tester.getRect(
+        find.ancestor(of: corner, matching: find.byType(RotatedBox)).first,
+      );
+      final at = tester.getRect(corner).center;
+      final (left, top) = (at.dx < box.center.dx, at.dy < box.center.dy);
+      expect(
+        (left, top),
+        switch (turn % 4) {
+          1 => (false, true),
+          2 => (false, false),
+          3 => (true, false),
+          _ => (true, true),
+        },
+        reason: 'turn $turn',
+      );
+    }
+    expect(controller.zoom, closeTo(zoom, 0.01));
+
+    // Two quick turns count as two.
+    unawaited(controller.rotateClockwise());
+    unawaited(controller.rotateClockwise());
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controller.rotation, 2);
+    expect(controller.pageIndex, 1);
+
+    // Search still finds and shows matches.
+    unawaited(controller.setRotation(1));
+    unawaited(controller.search('rainwater harvesting'));
+    await pumpUntilTrue(tester, () => controller.searchMatches.length == 4);
+    unawaited(controller.goToMatch(3));
+    await pumpUntilTrue(tester, () => controller.pageIndex == 2);
+    expect(controller.rotation, 1);
+  });
+
   testWidgets('a missing password is always reported as one', (tester) async {
     // Windows keeps PDFium's error where other code can overwrite it, so one
     // attempt proves little.

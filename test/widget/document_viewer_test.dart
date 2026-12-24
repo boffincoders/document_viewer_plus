@@ -382,6 +382,91 @@ void main() {
     expect(network.source, isA<NetworkDocumentSource>());
   });
 
+  group('rotation', () {
+    Future<DocumentController> open(
+      WidgetTester tester, {
+      DocumentPosition? initialPosition,
+      DocumentPositionCallback? onPositionChanged,
+    }) async {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DocumentViewer.bytes(
+            bytes: fixtureBytes('sample.pdf'),
+            controller: controller,
+            initialPosition: initialPosition,
+            onPositionChanged: onPositionChanged,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return controller;
+    }
+
+    testWidgets('turns the pages and tells listeners', (tester) async {
+      final positions = <DocumentPosition>[];
+      final controller = await open(tester, onPositionChanged: positions.add);
+      final viewer = adapter.documents.single.viewer!;
+      var notified = 0;
+      controller.addListener(() => notified++);
+      expect(controller.rotation, 0);
+      await controller.rotateClockwise();
+      expect(controller.rotation, 1);
+      expect(notified, 1);
+      await controller.setRotation(5); // The same turn: nothing to do.
+      expect(notified, 1);
+      await controller.rotateCounterclockwise();
+      await controller.rotateCounterclockwise();
+      expect(controller.rotation, 3);
+      expect(viewer.calls, ['rotate(1)', 'rotate(0)', 'rotate(3)']);
+      expect(controller.position!.rotation, 3);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(positions.last.rotation, 3);
+    });
+
+    testWidgets('opens a saved position turned, a new document upright', (
+      tester,
+    ) async {
+      final controller = await open(
+        tester,
+        initialPosition: const DocumentPosition(pageIndex: 1, rotation: 2),
+      );
+      expect(controller.rotation, 2);
+      expect(adapter.documents.single.quarterTurns, 2);
+      await controller.goToPosition(const DocumentPosition(pageIndex: 0));
+      expect(controller.rotation, 2);
+      await controller.goToPosition(
+        const DocumentPosition(pageIndex: 0, rotation: 0),
+      );
+      expect(controller.rotation, 0);
+
+      await controller.setRotation(1);
+      await controller.reload();
+      await tester.pumpAndSettle();
+      expect(controller.rotation, 1);
+      expect(adapter.documents.last.quarterTurns, 1);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DocumentViewer.bytes(
+            bytes: fixtureBytes('article.pdf'),
+            controller: controller,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.rotation, 0);
+    });
+
+    testWidgets('does nothing before the document is ready', (tester) async {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      await controller.rotateClockwise();
+      expect(controller.rotation, 0);
+    });
+  });
+
   group('search', () {
     Future<(DocumentController, FakeViewerState)> open(
       WidgetTester tester, {

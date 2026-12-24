@@ -232,10 +232,13 @@ void main() {
         anyPageThumbnail: false,
         scrollDirection: Axis.horizontal,
         pageSize: true,
+        rotation: true,
       );
       expect(sideways, isNot(caps));
       expect(sideways.toString(), contains('scrollDirection: horizontal'));
       expect(sideways.toString(), contains('pageSize: true'));
+      expect(caps.rotation, isFalse);
+      expect(sideways.toString(), contains('rotation: true'));
     });
 
     test('DocumentPageSize sizes, landscape and equality', () {

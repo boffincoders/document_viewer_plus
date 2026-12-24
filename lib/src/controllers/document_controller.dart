@@ -66,6 +66,7 @@ class DocumentController extends ChangeNotifier {
   Axis? _scrollDirection;
   DocumentPageSize? _pageSize;
   bool _caseSensitive = false;
+  int _rotation = 0;
 
   OpenedDocument? _opened;
   ViewerDelegate? _delegate;
@@ -148,11 +149,12 @@ class DocumentController extends ChangeNotifier {
             pageIndex: _pageIndex,
             pageOffset: delegate.pageOffset,
             zoom: _zoom,
+            rotation: _info?.capabilities.rotation ?? false ? _rotation : null,
           );
   }
 
   /// Returns to [position]. A page the document no longer has becomes its
-  /// last page.
+  /// last page. The pages turn when [DocumentPosition.rotation] is set.
   ///
   /// Throws a [StateError] before the document is ready or for formats
   /// without pages.
@@ -162,6 +164,9 @@ class DocumentController extends ChangeNotifier {
   /// ```
   Future<void> goToPosition(DocumentPosition position) async {
     final count = _requirePages();
+    if (position.rotation case final rotation?) {
+      await setRotation(rotation);
+    }
     final delegate = _delegate;
     if (delegate == null) {
       // The viewer is not laid out yet; apply when it attaches.
@@ -227,6 +232,57 @@ class DocumentController extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// How far the pages are turned, in clockwise quarter turns from 0 to 3.
+  int get rotation => _rotation;
+
+  /// Turns every page to [quarterTurns] clockwise quarter turns from how
+  /// the file shows it, keeping the user's place. Other numbers wrap around:
+  /// 4 is upright and -1 is a turn to the left.
+  ///
+  /// Only the view turns, never the file. Search, text selection and page
+  /// overlays follow the pages. Another document starts upright.
+  ///
+  /// Does nothing before the document is ready and for formats that cannot
+  /// turn; see [DocumentCapabilities.rotation].
+  ///
+  /// ```dart
+  /// await controller.setRotation(2); // Upside down.
+  /// ```
+  Future<void> setRotation(int quarterTurns) async {
+    _assertNotDisposed();
+    final turns = quarterTurns % _fullTurn;
+    final opened = _opened;
+    if (turns == _rotation || opened is! RotatableDocument) {
+      return;
+    }
+    _rotation = turns;
+    final delegate = _delegate;
+    final Future<void>? turned;
+    if (delegate is RotatingViewer) {
+      turned = (delegate as RotatingViewer).rotate(turns);
+    } else {
+      (opened as RotatableDocument).quarterTurns = turns;
+      turned = null;
+    }
+    notifyListeners();
+    await turned;
+  }
+
+  /// Turns every page a quarter turn to the right. See [setRotation].
+  ///
+  /// ```dart
+  /// IconButton(
+  ///   icon: const Icon(Icons.rotate_right),
+  ///   onPressed: controller.rotateClockwise,
+  /// );
+  /// ```
+  Future<void> rotateClockwise() => setRotation(_rotation + 1);
+
+  /// Turns every page a quarter turn to the left. See [setRotation].
+  Future<void> rotateCounterclockwise() => setRotation(_rotation - 1);
+
+  static const int _fullTurn = 4;
 
   /// The paper size of the pages of formats the viewer lays out itself, or
   /// `null` for their screen layout. See [DocumentPageSize] and
@@ -625,6 +681,11 @@ class DocumentController extends ChangeNotifier {
       if (_pageSize != null) {
         _applyPageSize();
       }
+      if (opened case final RotatableDocument document) {
+        document.quarterTurns = _rotation;
+      } else {
+        _rotation = 0;
+      }
       final count = opened.info.pageCount;
       if (count != null && _pageIndex >= count) {
         _pageIndex = count - 1;
@@ -745,6 +806,7 @@ class DocumentController extends ChangeNotifier {
     _error = null;
     _zoom = null;
     _pageIndex = 0;
+    _rotation = 0;
     _pendingPosition = null;
   }
 
@@ -780,6 +842,7 @@ Future<void> controllerLoad(
   controller
     .._pageIndex = initialPosition?.pageIndex ?? initialPageIndex
     .._pendingPosition = initialPosition
+    .._rotation = initialPosition?.rotation ?? 0
     .._owner = owner;
   return controller._load(
     engine ?? RenderingEngine.instance,

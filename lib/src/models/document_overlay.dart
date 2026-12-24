@@ -4,7 +4,8 @@ import 'package:flutter/widgets.dart';
 ///
 /// The overlay is laid out in a box exactly covering the page as drawn, so
 /// it moves and scales with the page. Use [size] (or a `LayoutBuilder`) to
-/// place content relative to the page.
+/// place content relative to the page. When the user turns the pages, the
+/// overlay turns with them: [size] stays that of the upright page.
 @immutable
 class DocumentPageOverlay {
   /// Describes the zero-based page [pageIndex] drawn at [size].

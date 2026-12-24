@@ -109,6 +109,19 @@ abstract interface class OcrDocument {
   abstract DocumentOcr? ocr;
 }
 
+/// An open document whose pages can be turned. Its viewer is a
+/// [RotatingViewer].
+abstract interface class RotatableDocument {
+  /// How far the pages are turned: clockwise quarter turns, 0 to 3.
+  abstract int quarterTurns;
+}
+
+/// A viewer that turns the pages of a [RotatableDocument].
+abstract interface class RotatingViewer {
+  /// Turns the pages to [quarterTurns], keeping the user's place.
+  Future<void> rotate(int quarterTurns);
+}
+
 /// Connects an adapter's viewer widget to a `DocumentController`.
 @immutable
 class ViewerBinding {

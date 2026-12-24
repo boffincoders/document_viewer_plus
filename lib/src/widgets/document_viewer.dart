@@ -576,7 +576,8 @@ class _DocumentViewerState extends State<DocumentViewer> {
     if (mounted) {
       if (_controller.position case final position?
           when position.pageIndex != _reported?.pageIndex ||
-              position.zoom != _reported?.zoom) {
+              position.zoom != _reported?.zoom ||
+              position.rotation != _reported?.rotation) {
         _onMoved();
       }
       setState(() {});

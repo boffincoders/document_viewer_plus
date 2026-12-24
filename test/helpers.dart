@@ -119,13 +119,16 @@ class FakeAdapter implements RendererAdapter {
 }
 
 /// A document opened by [FakeAdapter].
-class FakeDocument implements OpenedDocument {
+class FakeDocument implements OpenedDocument, RotatableDocument {
   FakeDocument(this.adapter, {this.password});
 
   final FakeAdapter adapter;
   final String? password;
   bool disposed = false;
   FakeViewerState? viewer;
+
+  @override
+  int quarterTurns = 0;
 
   @override
   DocumentInfo get info => DocumentInfo(
@@ -211,7 +214,8 @@ class FakeViewer extends StatefulWidget {
   State<FakeViewer> createState() => FakeViewerState();
 }
 
-class FakeViewerState extends State<FakeViewer> implements ViewerDelegate {
+class FakeViewerState extends State<FakeViewer>
+    implements ViewerDelegate, RotatingViewer {
   final List<String> calls = [];
 
   @override
@@ -280,6 +284,12 @@ class FakeViewerState extends State<FakeViewer> implements ViewerDelegate {
     calls.add('restore($pageIndex, $pageOffset, $zoom)');
     this.pageOffset = pageOffset;
     widget.binding.onPageChanged(pageIndex);
+  }
+
+  @override
+  Future<void> rotate(int quarterTurns) async {
+    calls.add('rotate($quarterTurns)');
+    widget.document.quarterTurns = quarterTurns;
   }
 
   /// Simulates scrolling within the page to [offset].
