@@ -281,7 +281,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await turned;
       await tester.pump(const Duration(milliseconds: 500));
-      expect(controller.pageIndex, 1, reason: 'turn $turn');
+      if (turn.isEven) {
+        expect(controller.pageIndex, 1, reason: 'turn $turn');
+      }
       // The builder always sees the upright page.
       final size = overlays[1]!;
       expect(size.width / size.height, closeTo(page.width / page.height, 0.02));
@@ -289,6 +291,10 @@ void main() {
       final box = tester.getRect(
         find.ancestor(of: corner, matching: find.byType(RotatedBox)).first,
       );
+      // On a tall phone the pages on their side end inside the view. The last
+      // one is current then, as after scrolling, but this one stays in sight.
+      final view = tester.getRect(find.byType(DocumentViewer));
+      expect(view.overlaps(box), isTrue, reason: 'turn $turn');
       final at = tester.getRect(corner).center;
       final (left, top) = (at.dx < box.center.dx, at.dy < box.center.dy);
       expect(
