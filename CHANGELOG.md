@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.14.0
 
 - Reading mode for Word documents (DOCX and DOC): the text wraps at the width
   of the screen instead of standing on pages, and zooming changes the size of
