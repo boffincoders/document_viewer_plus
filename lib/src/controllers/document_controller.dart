@@ -67,6 +67,7 @@ class DocumentController extends ChangeNotifier {
   bool _disposed = false;
   Axis? _scrollDirection;
   DocumentPageSize? _pageSize;
+  bool _readingMode = false;
   bool _caseSensitive = false;
   int _rotation = 0;
   List<DocumentHighlight> _highlights = const [];
@@ -136,7 +137,8 @@ class DocumentController extends ChangeNotifier {
   /// `null` before the viewer is laid out and for formats without pages.
   ///
   /// The page index belongs to the current [pageSize]: with another paper
-  /// size the same text can be on another page.
+  /// size the same text can be on another page. In [readingMode] the offset
+  /// and the zoom belong to the column of text, so store that choice too.
   ///
   /// ```dart
   /// final position = controller.position;
@@ -412,9 +414,12 @@ class DocumentController extends ChangeNotifier {
       return null;
     }
     final next = opened.withPageSize(_pageSize);
-    if (identical(next, opened)) {
-      return null;
-    }
+    return identical(next, opened) ? null : _replace(opened, next);
+  }
+
+  /// Shows [next], another layout of [opened]. Returns the search query to
+  /// run again, or null.
+  String? _replace(OpenedDocument opened, OpenedDocument next) {
     final before = opened.info.pageCount ?? 1;
     final after = next.info.pageCount ?? 1;
     _opened = next;
@@ -426,6 +431,96 @@ class DocumentController extends ChangeNotifier {
     final query = _searchQuery;
     _resetSearch();
     return query;
+  }
+
+  /// Whether documents are shown in reading mode: one column of text that
+  /// fits the screen instead of pages. See [setReadingMode].
+  bool get readingMode => _readingMode;
+
+  /// Turns reading mode on or off, keeping the user's place.
+  ///
+  /// In reading mode the text of a Word document wraps at the width of the
+  /// screen, zooming changes the size of the text, and page headers, footers
+  /// and margins are left out. Pages keep their numbers: a page begins where
+  /// its text does. The choice stays for later documents opened with this
+  /// controller. Other formats keep their pages; see
+  /// [DocumentCapabilities.readingMode].
+  ///
+  /// Throws a [DocumentException] when the document cannot be shown this
+  /// way. It then stays on its pages.
+  ///
+  /// ```dart
+  /// await controller.setReadingMode(true);
+  /// ```
+  Future<void> setReadingMode(bool enabled) async {
+    _assertNotDisposed();
+    if (enabled == _readingMode) {
+      return;
+    }
+    _readingMode = enabled;
+    notifyListeners();
+    await _applyReadingMode();
+  }
+
+  /// Shows the open document as [_readingMode] asks for.
+  Future<void> _applyReadingMode() async {
+    final opened = _opened;
+    if (opened == null || !isReady) {
+      // A document that is loading looks at the choice when it is open.
+      return;
+    }
+    final OpenedDocument next;
+    try {
+      next = await _inReadingMode(opened);
+    } on DocumentException {
+      if (!_disposed && identical(opened, _opened) && _readingMode) {
+        _readingMode = false;
+        notifyListeners();
+      }
+      rethrow;
+    }
+    // The document or the choice may have changed in the meantime. What was
+    // prepared shares its resources with the open document, so that nothing
+    // has to be closed.
+    if (_disposed ||
+        !identical(opened, _opened) ||
+        identical(opened, next) ||
+        _readingMode != (next is ReadingDocument)) {
+      return;
+    }
+    final offset = _delegate?.pageOffset;
+    final query = _replace(opened, next);
+    if (offset != null) {
+      _pendingPosition = DocumentPosition(
+        pageIndex: _pageIndex,
+        pageOffset: offset,
+      );
+    }
+    unawaited(_loadOutline(_generation, next));
+    notifyListeners();
+    if (query != null) {
+      await _searchAgain(query);
+    }
+  }
+
+  /// [opened] in reading mode or on its pages, as [_readingMode] asks for.
+  Future<OpenedDocument> _inReadingMode(OpenedDocument opened) async {
+    try {
+      return switch (opened) {
+        final ReadingDocument document when !_readingMode => document.paged,
+        final ReflowableDocument document when _readingMode =>
+          await document.reading(),
+        _ => opened,
+      };
+    } on DocumentException {
+      rethrow;
+    } on Object catch (error) {
+      throw DocumentException(
+        DocumentErrorCode.renderFailed,
+        'The document could not be shown in reading mode.',
+        cause: error,
+      );
+    }
   }
 
   void _notifyUnlessDisposed() {
@@ -665,6 +760,10 @@ class DocumentController extends ChangeNotifier {
     if (pageIndex == null) {
       return;
     }
+    if (_delegate case final OutlineViewer viewer
+        when viewer.goToEntry(entry)) {
+      return;
+    }
     await goToPage(pageIndex);
   }
 
@@ -756,11 +855,18 @@ class DocumentController extends ChangeNotifier {
       });
     }
     try {
-      final opened = await engine.open(
+      final file = await engine.open(
         source,
         password: password,
         cancellation: token,
       );
+      var opened = file;
+      try {
+        opened = await _inReadingMode(file);
+      } on DocumentException {
+        // The pages are still there to read.
+        _readingMode = false;
+      }
       if (_disposed || generation != _generation) {
         await opened.dispose();
         return;
@@ -796,6 +902,10 @@ class DocumentController extends ChangeNotifier {
       }
     }
     notifyListeners();
+    if (isReady) {
+      // The choice may have changed while the document was opening.
+      _applyReadingMode().ignore();
+    }
   }
 
   /// Loads the outline after the document is ready, so opening is not held
@@ -971,6 +1081,26 @@ void controllerSetPageSize(
       }
     });
   }
+}
+
+/// Sets the reading mode a viewer asks for, without notifying listeners: the
+/// viewer calls it while building. A document already open changes after the
+/// frame.
+void controllerSetReadingMode(DocumentController controller, bool enabled) {
+  if (controller._readingMode == enabled) {
+    return;
+  }
+  controller._readingMode = enabled;
+  WidgetsBinding.instance.addPostFrameCallback((_) async {
+    if (controller._disposed) {
+      return;
+    }
+    try {
+      await controller._applyReadingMode();
+    } on DocumentException {
+      // The document stays on its pages, and listeners know.
+    }
+  });
 }
 
 /// Tells [controller]'s listeners about changes made while building, after

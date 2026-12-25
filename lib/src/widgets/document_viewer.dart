@@ -91,6 +91,7 @@ class DocumentViewer extends StatefulWidget {
     this.maxZoom,
     this.scrollDirection,
     this.pageSize,
+    this.readingMode,
     this.enableTextSelection = true,
     this.darkMode,
   }) : assert(initialPageIndex >= 0, 'initialPageIndex cannot be negative'),
@@ -128,6 +129,7 @@ class DocumentViewer extends StatefulWidget {
     double? maxZoom,
     Axis? scrollDirection,
     DocumentPageSize? pageSize,
+    bool? readingMode,
     bool enableTextSelection = true,
     bool? darkMode,
   }) : this(
@@ -156,6 +158,7 @@ class DocumentViewer extends StatefulWidget {
          maxZoom: maxZoom,
          scrollDirection: scrollDirection,
          pageSize: pageSize,
+         readingMode: readingMode,
          enableTextSelection: enableTextSelection,
          darkMode: darkMode,
        );
@@ -188,6 +191,7 @@ class DocumentViewer extends StatefulWidget {
     double? maxZoom,
     Axis? scrollDirection,
     DocumentPageSize? pageSize,
+    bool? readingMode,
     bool enableTextSelection = true,
     bool? darkMode,
   }) : this(
@@ -216,6 +220,7 @@ class DocumentViewer extends StatefulWidget {
          maxZoom: maxZoom,
          scrollDirection: scrollDirection,
          pageSize: pageSize,
+         readingMode: readingMode,
          enableTextSelection: enableTextSelection,
          darkMode: darkMode,
        );
@@ -248,6 +253,7 @@ class DocumentViewer extends StatefulWidget {
     double? maxZoom,
     Axis? scrollDirection,
     DocumentPageSize? pageSize,
+    bool? readingMode,
     bool enableTextSelection = true,
     bool? darkMode,
   }) : this(
@@ -276,6 +282,7 @@ class DocumentViewer extends StatefulWidget {
          maxZoom: maxZoom,
          scrollDirection: scrollDirection,
          pageSize: pageSize,
+         readingMode: readingMode,
          enableTextSelection: enableTextSelection,
          darkMode: darkMode,
        );
@@ -454,6 +461,20 @@ class DocumentViewer extends StatefulWidget {
   /// ```
   final DocumentPageSize? pageSize;
 
+  /// Whether Word documents are shown in reading mode: one column of text
+  /// that fits the screen instead of pages, where zooming changes the size
+  /// of the text. Null, the default, leaves the choice to the controller,
+  /// which starts with pages. Other formats keep their pages.
+  ///
+  /// The toolbar's reading button and `DocumentController.setReadingMode`
+  /// change it while the viewer is shown; a new value here replaces their
+  /// choice.
+  ///
+  /// ```dart
+  /// DocumentViewer.file(path: path, readingMode: true)
+  /// ```
+  final bool? readingMode;
+
   /// Whether text can be selected and copied.
   ///
   /// The default is true, for every format. The selected text is in
@@ -530,6 +551,9 @@ class _DocumentViewerState extends State<DocumentViewer> {
     if (widget.pageSize != null) {
       controllerSetPageSize(controller, widget.pageSize);
     }
+    if (widget.readingMode case final enabled?) {
+      controllerSetReadingMode(controller, enabled);
+    }
   }
 
   @override
@@ -557,6 +581,10 @@ class _DocumentViewerState extends State<DocumentViewer> {
     }
     if (widget.pageSize != oldWidget.pageSize) {
       controllerSetPageSize(_controller, widget.pageSize);
+      changed = true;
+    }
+    if (widget.readingMode != oldWidget.readingMode) {
+      controllerSetReadingMode(_controller, widget.readingMode ?? false);
       changed = true;
     }
     if (widget.source != oldWidget.source ||

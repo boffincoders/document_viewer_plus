@@ -21,6 +21,7 @@ class DocumentCapabilities {
     this.pageSize = false,
     this.rotation = false,
     this.highlights = false,
+    this.readingMode = false,
   });
 
   /// No capabilities, used for unsupported formats.
@@ -44,6 +45,10 @@ class DocumentCapabilities {
 
   /// Whether the viewer can show and make `DocumentHighlight`s.
   final bool highlights;
+
+  /// Whether the document can be shown in one column that fits the screen,
+  /// with `DocumentController.setReadingMode`.
+  final bool readingMode;
 
   /// Whether text can be extracted, searched and summarised.
   final bool text;
@@ -72,7 +77,8 @@ class DocumentCapabilities {
       other.scrollDirection == scrollDirection &&
       other.pageSize == pageSize &&
       other.rotation == rotation &&
-      other.highlights == highlights;
+      other.highlights == highlights &&
+      other.readingMode == readingMode;
 
   @override
   int get hashCode => Object.hash(
@@ -85,6 +91,7 @@ class DocumentCapabilities {
     pageSize,
     rotation,
     highlights,
+    readingMode,
   );
 
   @override
@@ -93,7 +100,7 @@ class DocumentCapabilities {
       'thumbnails: $thumbnails, anyPageThumbnail: $anyPageThumbnail, '
       'text: $text, scrollDirection: ${scrollDirection.name}, '
       'pageSize: $pageSize, rotation: $rotation, '
-      'highlights: $highlights)';
+      'highlights: $highlights, readingMode: $readingMode)';
 }
 
 /// Facts about an opened document.

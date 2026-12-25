@@ -59,6 +59,7 @@ schema: article
       <tr><td><code>pageSize</code></td><td><code>null</code></td><td>Paper size for Excel and CSV pages (<code>DocumentPageSize</code>).</td></tr>
       <tr><td><code>backgroundColor</code></td><td>renderer default</td><td>Behind the pages.</td></tr>
       <tr><td><code>searchHighlightColor</code> / <code>activeSearchHighlightColor</code></td><td>yellow / orange</td><td>Search highlights.</td></tr>
+      <tr><td><code>readingMode</code></td><td><code>null</code></td><td><code>true</code> shows Word files as one column of text that fits the screen. Other formats ignore it.</td></tr>
       <tr><td><code>initialHighlights</code></td><td>none</td><td>PDF highlights to show, as saved earlier (<code>DocumentHighlight</code>).</td></tr>
       <tr><td><code>onHighlightsChanged</code></td><td><code>null</code></td><td>Lets the reader highlight PDF text, and gives your app the highlights to save. Nothing is written into the file.</td></tr>
       <tr><td><code>highlightColors</code></td><td>five colors</td><td>The colors the reader can choose.</td></tr>
@@ -85,6 +86,7 @@ schema: article
       <tr><td><code>showBackButton</code></td><td><code>true</code></td><td>Shown when the route can be popped.</td></tr>
       <tr><td><code>showPageIndicator</code></td><td><code>true</code></td><td>"page / pages".</td></tr>
       <tr><td><code>showZoom</code></td><td><code>true</code></td><td>Zoom out and zoom in.</td></tr>
+      <tr><td><code>showReadingMode</code></td><td><code>true</code></td><td>Switches a Word file between pages and reading mode.</td></tr>
       <tr><td><code>showRotate</code></td><td><code>true</code></td><td>Turns the pages of a PDF.</td></tr>
       <tr><td><code>showSearch</code></td><td><code>true</code></td><td>Search field, match count, previous and next.</td></tr>
       <tr><td><code>showSummary</code></td><td><code>true</code></td><td>On-device summary sheet.</td></tr>
@@ -132,12 +134,20 @@ schema: article
   <code>setPageSize(DocumentPageSize.letter.landscape)</code>; <code>setPageSize(null)</code> goes back to
   fitting the screen.</p>
 
+  <h2 id="reading-mode">Reading mode for Word files</h2>
+  <p>In reading mode the text of a DOCX or DOC file wraps at the width of the screen, and zooming changes the size
+  of the text. The reader switches with the toolbar button, your app with
+  <code>readingMode: true</code> or <code>controller.setReadingMode(true)</code>. Page numbers, search, selection,
+  outline and links keep working. Headers, footers and page margins are left out, and a table too wide for the
+  screen is drawn smaller. <code>DocumentCapabilities.readingMode</code> tells whether a document has it.</p>
+
   <h2 id="controller">DocumentController</h2>
   <ul>
     <li>State: <code>state</code>, <code>isReady</code>, <code>info</code>, <code>error</code>, <code>pageIndex</code>, <code>pageCount</code>, <code>zoom</code>.</li>
     <li>Navigation: <code>goToPage</code>, <code>nextPage</code>, <code>previousPage</code>, <code>hasNextPage</code>, <code>hasPreviousPage</code>.</li>
     <li>Zoom: <code>setZoom</code>, <code>zoomIn</code>, <code>zoomOut</code>.</li>
     <li>Layout: <code>scrollDirection</code>, <code>setScrollDirection</code>, <code>pageSize</code>, <code>setPageSize</code>.</li>
+    <li>Reading mode (Word): <code>readingMode</code>, <code>setReadingMode</code>.</li>
     <li>Rotation (PDF): <code>rotation</code>, <code>setRotation</code>, <code>rotateClockwise</code>, <code>rotateCounterclockwise</code>.</li>
     <li>Highlights (PDF): <code>highlights</code>, <code>setHighlights</code>, <code>highlightSelection</code>, <code>recolorHighlight</code>, <code>removeHighlight</code>.</li>
     <li>Search: <code>search</code>, <code>nextMatch</code>, <code>previousMatch</code>, <code>goToMatch</code>, <code>clearSearch</code>, <code>searchMatches</code>, <code>currentMatchIndex</code>, <code>searchQuery</code>, <code>isSearching</code>.</li>

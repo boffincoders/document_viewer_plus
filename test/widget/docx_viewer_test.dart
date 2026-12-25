@@ -275,6 +275,40 @@ void main() {
       expect(surface.disposed, isTrue);
     });
 
+    testWidgets('switches to reading mode, which needs no page', (
+      tester,
+    ) async {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(DocumentViewer.bytes(bytes: _docx, controller: controller)),
+      );
+      Future<void> until(bool Function() done) async {
+        for (var i = 0; i < 500 && !done(); i++) {
+          // The file is read outside the test's own clock.
+          const step = Duration(milliseconds: 20);
+          await tester.runAsync(() => Future<void>.delayed(step));
+          await tester.pump(step);
+        }
+        expect(done(), isTrue);
+      }
+
+      bool reading() => find.byType(CustomScrollView).evaluate().isNotEmpty;
+      await until(() => controller.isReady && surfaces.length == 2);
+      unawaited(controller.setReadingMode(true));
+      await until(reading);
+      expect(surfaces.last.disposed, isTrue);
+      expect(surfaces.first.disposed, isFalse);
+      unawaited(controller.setReadingMode(false));
+      await until(() => !reading());
+      expect(surfaces, hasLength(3));
+      unawaited(controller.setReadingMode(true));
+      await until(reading);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(surfaces.every((surface) => surface.disposed), isTrue);
+    });
+
     testWidgets('search highlights and scrolls to matches', (tester) async {
       final controller = await open(tester);
       final surface = viewSurface();

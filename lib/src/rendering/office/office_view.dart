@@ -7,6 +7,7 @@ import '../../models/document_overlay.dart';
 import '../../models/document_page_size.dart';
 import '../../models/document_text.dart';
 import '../renderer_adapter.dart';
+import 'office_pinch.dart';
 import 'office_selection.dart';
 
 /// The smallest zoom for a PowerPoint, Excel or Word page.
@@ -124,7 +125,6 @@ class OfficePageView extends StatefulWidget {
 class _OfficePageViewState extends State<OfficePageView>
     implements ViewerDelegate {
   final GlobalKey _currentKey = GlobalKey(debugLabel: 'office-current-match');
-  final Map<int, Offset> _pointers = {};
   late final PageController _pages;
   final ScrollController _list = ScrollController();
 
@@ -141,8 +141,6 @@ class _OfficePageViewState extends State<OfficePageView>
   final List<double> _offsets = [];
   double _listZoom = 0;
   double _listWidth = 0;
-  double _pinchStartZoom = 1;
-  double? _pinchStartDistance;
   List<DocumentSearchMatch> _matches = const [];
   int? _currentMatch;
 
@@ -386,56 +384,15 @@ class _OfficePageViewState extends State<OfficePageView>
     widget.binding.onZoomChanged(next);
   }
 
-  void _pointerDown(PointerDownEvent event) {
-    _pointers[event.pointer] = event.position;
-    _beginPinch();
-  }
-
-  void _pointerMove(PointerMoveEvent event) {
-    if (!_pointers.containsKey(event.pointer)) {
-      return;
-    }
-    _pointers[event.pointer] = event.position;
-    final start = _pinchStartDistance;
-    if (_pointers.length < 2 || start == null || start == 0) {
-      return;
-    }
-    _applyZoom(_pinchStartZoom * _pointerDistance() / start);
-  }
-
-  void _pointerEnd(PointerEvent event) {
-    _pointers.remove(event.pointer);
-    _beginPinch();
-  }
-
-  void _beginPinch() {
-    if (_pointers.length >= 2) {
-      _pinchStartZoom = _zoom;
-      _pinchStartDistance = _pointerDistance();
-    } else {
-      _pinchStartDistance = null;
-    }
-  }
-
-  double _pointerDistance() {
-    final points = _pointers.values.toList();
-    if (points.length < 2) {
-      return 0;
-    }
-    return (points[0] - points[1]).distance;
-  }
-
   @override
   Widget build(BuildContext context) {
     final background = widget.binding.backgroundColor ?? officePageBackground;
     return LayoutBuilder(
       builder: (context, constraints) {
         _view = constraints.biggest;
-        return Listener(
-          onPointerDown: _pointerDown,
-          onPointerMove: _pointerMove,
-          onPointerUp: _pointerEnd,
-          onPointerCancel: _pointerEnd,
+        return OfficePinch(
+          zoom: () => _zoom,
+          onZoom: _applyZoom,
           child: ColoredBox(
             color: background,
             child: OfficeSelectionArea(

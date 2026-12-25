@@ -169,6 +169,7 @@ void main() {
 
   setUp(() async {
     readingPositions.clear();
+    readingModes.clear();
     await DocumentRenderer.clearCache();
   });
 
@@ -929,6 +930,59 @@ void main() {
     final titles = [for (final entry in controller.outline) entry.title];
     expect(titles, ['Harbor guide', 'Wide chart of tides', 'After the trip']);
     expect(controller.outline.first.children.single.title, 'Before you sail');
+  });
+
+  testWidgets('Word documents have a reading mode', (tester) async {
+    await tester.pumpWidget(const DocumentViewerPlusExample());
+    await openTile(tester, 'report.docx');
+    await pumpUntil(tester, find.text('1 / 3'));
+    await settleRoute(tester);
+    final button = find.byKey(DocumentToolbar.readingModeButtonKey);
+    await useToolbar(tester, button, 'Reading view');
+    final column = find.byType(CustomScrollView);
+    await pumpUntil(tester, column);
+    await pumpUntil(tester, find.text('1 / 3'));
+
+    await tester.tap(find.byKey(const ValueKey('next-page')));
+    await pumpUntil(tester, find.text('2 / 3'));
+    await tester.drag(column, const Offset(0, -200));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(DocumentToolbar.searchButtonKey));
+    await pumpUntil(tester, find.byKey(DocumentToolbar.searchFieldKey));
+    await tester.enterText(
+      find.byKey(DocumentToolbar.searchFieldKey),
+      'Cherries',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await pumpUntil(tester, find.text('1 of 1'));
+    await tester.tap(find.byKey(DocumentToolbar.searchButtonKey));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // It opens again as it was left, and goes back to pages.
+    await goBack(tester);
+    await pumpUntil(tester, find.text('Documents'));
+    await settleRoute(tester);
+    await openTile(tester, 'report.docx');
+    await pumpUntil(tester, column);
+    await settleRoute(tester);
+    await useToolbar(tester, button, 'Page view');
+    await pumpUntilTrue(tester, () => column.evaluate().isEmpty);
+
+    // Word 97-2003, with every page laid out once.
+    final items = await loadGallery();
+    final source = items
+        .firstWhere((item) => item.title == 'formatted.doc')
+        .source;
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_viewer(source, controller));
+    unawaited(controller.setReadingMode(true));
+    await pumpUntil(tester, column);
+    for (var page = 0; page < controller.pageCount!; page++) {
+      await controller.goToPage(page);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('a document opens again where it was left', (tester) async {

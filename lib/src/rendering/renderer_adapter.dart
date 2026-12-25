@@ -117,6 +117,27 @@ abstract interface class RotatableDocument {
   abstract int quarterTurns;
 }
 
+/// An open document that can also be shown in reading mode.
+abstract interface class ReflowableDocument {
+  /// This document in one column that fits the screen.
+  ///
+  /// The result shares this document's resources: the caller disposes one
+  /// of them, not both. Throws `DocumentException` on failure.
+  Future<ReadingDocument> reading();
+}
+
+/// A document in reading mode.
+abstract interface class ReadingDocument implements OpenedDocument {
+  /// The same document on its pages.
+  OpenedDocument get paged;
+}
+
+/// A viewer that can go to the exact place of an outline entry.
+abstract interface class OutlineViewer {
+  /// Shows [entry], or returns false when it is not one of this document.
+  bool goToEntry(DocumentOutlineEntry entry);
+}
+
 /// A viewer that turns the pages of a [RotatableDocument].
 abstract interface class RotatingViewer {
   /// Turns the pages to [quarterTurns], keeping the user's place.

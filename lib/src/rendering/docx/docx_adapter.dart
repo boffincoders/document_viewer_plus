@@ -13,11 +13,16 @@ import '../../models/document_text.dart';
 import '../../platform/docx_surface.dart';
 import '../../platform/platform.dart';
 import '../../widgets/default_states.dart';
+import '../background_parse.dart';
 import '../cancellation.dart';
 import '../office/heading_outline.dart';
 import '../renderer_adapter.dart';
 import '../source_loader.dart';
 import 'docx_archive.dart';
+import 'docx_layout.dart';
+import 'docx_reader.dart';
+import 'docx_reading.dart';
+import 'docx_reading_view.dart';
 import 'docx_session.dart';
 
 /// DOCX capabilities: pages as laid out by the renderer, zoom, thumbnails
@@ -28,6 +33,7 @@ const DocumentCapabilities docxCapabilities = DocumentCapabilities(
   thumbnails: true,
   anyPageThumbnail: true,
   text: true,
+  readingMode: true,
 );
 
 /// Creates the page a DOCX renders in; see `createDocxSurface`.
@@ -93,7 +99,7 @@ class DocxRendererAdapter implements RendererAdapter {
 
 /// A DOCX document rendered in a hidden page, used for page count, text and
 /// thumbnails. The viewer renders its own visible copy.
-class DocxOpenedDocument implements OpenedDocument {
+class DocxOpenedDocument implements OpenedDocument, ReflowableDocument {
   /// Wraps a rendered [session] of [bytes]; [createSurface] makes the
   /// viewer's page.
   DocxOpenedDocument(this.bytes, this.session, this.createSurface)
@@ -116,6 +122,7 @@ class DocxOpenedDocument implements OpenedDocument {
   final DocumentInfo info;
 
   Future<List<String>>? _text;
+  DocxReading? _reading;
   bool _disposed = false;
 
   @override
@@ -174,6 +181,24 @@ class DocxOpenedDocument implements OpenedDocument {
 
   @override
   OpenedDocument withPageSize(DocumentPageSize? pageSize) => this;
+
+  @override
+  Future<ReadingDocument> reading() async {
+    var reading = _reading;
+    if (reading == null) {
+      final file = await parseInBackground(
+        LoadedBytes(
+          bytes: bytes,
+          format: DocumentFormat.docx,
+          // Nothing is stored for a document that is open already.
+          cacheKey: '',
+        ),
+        parseDocx,
+      );
+      reading = _reading = DocxReading(file, await layoutDocx(file));
+    }
+    return DocxReadingDocument(this, reading);
+  }
 
   @override
   Future<List<DocumentOutlineEntry>> loadOutline() async => headingOutline([

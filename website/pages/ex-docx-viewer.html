@@ -45,6 +45,14 @@ print(text.fullText);</code></pre>
 <pre><code class="language-dart">// The toolbar's outline button does the same.
 await controller.goToOutline(controller.outline.first);</code></pre>
 
+  <h2>Fit the text to a phone screen</h2>
+<pre><code class="language-dart">DocumentViewer.file(
+  path: '/documents/contract.docx',
+  readingMode: true, // text wraps at the width of the screen
+);</code></pre>
+  <p>Zooming then changes the size of the text. The toolbar has a button that switches between reading mode and
+  pages, and <code>controller.setReadingMode</code> does it from code. It works for DOCX and DOC.</p>
+
   <h2>Show Word files without a WebView</h2>
 <pre><code class="language-dart">// Once, at startup. Windows and Linux always work this way.
 DocumentRenderer.configure(

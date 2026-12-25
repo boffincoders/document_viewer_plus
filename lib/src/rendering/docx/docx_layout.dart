@@ -17,10 +17,6 @@ const Duration _slice = Duration(milliseconds: 8);
 /// it, as a share of the height. Other fonts need slightly more room.
 const double _mostGrowth = 0.25;
 
-/// The length and height of the line above footnotes.
-const double _noteLine = 192;
-const double _noteLineRoom = 10;
-
 /// The least height left for text between a header and a footer.
 const double _leastText = 48;
 
@@ -37,6 +33,7 @@ class DocxPage {
     required this.size,
     required this.shapes,
     required this.text,
+    this.number = '',
   });
 
   /// The size in pixels.
@@ -47,6 +44,9 @@ class DocxPage {
 
   /// The text, which the shapes refer to by place.
   final String text;
+
+  /// The page number as it is shown.
+  final String number;
 }
 
 /// The pages of a Word document.
@@ -56,6 +56,8 @@ class DocxPages {
     required this.pages,
     required this.headings,
     required this.background,
+    this.starts = const {},
+    this.titles = const {},
   });
 
   /// The pages; at least one.
@@ -66,6 +68,12 @@ class DocxPages {
 
   /// The color of the pages.
   final Color background;
+
+  /// The page each paragraph starts on.
+  final Map<DocxParagraph, int> starts;
+
+  /// The place in [headings] of each paragraph that is one.
+  final Map<DocxParagraph, int> titles;
 }
 
 /// Lays [file] out on pages.
@@ -169,7 +177,7 @@ final class _Paginator {
     }
     if (file.endnotes.isNotEmpty) {
       final section = file.sections.last;
-      _place(section, _NoteLine(), gap: _noteLineRoom);
+      _place(section, DocxNoteLine(), gap: docxNoteLineRoom);
       for (final note in file.endnotes) {
         await _blocks(section, note);
       }
@@ -494,7 +502,8 @@ final class _Paginator {
       for (final index in paragraph.notes) {
         if (!sheet.notes.contains(index)) {
           sheet.notesHeight +=
-              _noteOf(index).height + (sheet.notes.isEmpty ? _noteLineRoom : 0);
+              _noteOf(index).height +
+              (sheet.notes.isEmpty ? docxNoteLineRoom : 0);
           sheet.notes.add(index);
         }
       }
@@ -502,6 +511,7 @@ final class _Paginator {
   }
 
   void _note(DocxParagraph paragraph, int page) {
+    _starts.putIfAbsent(paragraph, () => page);
     for (final bookmark in paragraph.bookmarks) {
       _bookmarks.putIfAbsent(bookmark, () => page);
     }
@@ -518,12 +528,15 @@ final class _Paginator {
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
       if (title.isNotEmpty) {
+        _titles[paragraph] = _headings.length;
         _headings.add((level: paragraph.heading, title: title, page: page));
       }
     }
   }
 
   final Set<DocxParagraph> _titled = Set.identity();
+  final Map<DocxParagraph, int> _titles = Map.identity();
+  final Map<DocxParagraph, int> _starts = Map.identity();
 
   DocxLaid _noteOf(int index) => _notes.putIfAbsent(
     index,
@@ -536,7 +549,7 @@ final class _Paginator {
     var none = _sheet.notes.isEmpty;
     for (final index in laid.paragraphs.expand((part) => part.notes)) {
       if (!_sheet.notes.contains(index)) {
-        room += _noteOf(index).height + (none ? _noteLineRoom : 0);
+        room += _noteOf(index).height + (none ? docxNoteLineRoom : 0);
         none = false;
       }
     }
@@ -554,6 +567,8 @@ final class _Paginator {
       pages: pages,
       headings: _headings,
       background: file.background,
+      starts: _starts,
+      titles: _titles,
     );
   }
 
@@ -582,8 +597,8 @@ final class _Paginator {
     }
     if (sheet.notes.isNotEmpty) {
       var y = textBottom - sheet.notesHeight;
-      _NoteLine().draw(page, Offset(margins.left, y + _noteLineRoom / 2));
-      y += _noteLineRoom;
+      DocxNoteLine().draw(page, Offset(margins.left, y + docxNoteLineRoom / 2));
+      y += docxNoteLineRoom;
       for (final index in sheet.notes) {
         final note = _notes[index]!..draw(page, Offset(margins.left, y));
         y += note.height;
@@ -600,29 +615,11 @@ final class _Paginator {
         size.height - section.footerDistance - footer.height,
       ),
     );
-    return DocxPage(size: size, shapes: page.shapes, text: page.text);
+    return DocxPage(
+      size: size,
+      shapes: page.shapes,
+      text: page.text,
+      number: sheet.number,
+    );
   }
-}
-
-/// The line above notes.
-final class _NoteLine extends DocxLaid {
-  @override
-  double get height => 1;
-
-  @override
-  Iterable<DocxLaidParagraph> get paragraphs => const [];
-
-  @override
-  void draw(DocxCanvas page, Offset at) => page.add(
-    PptxShape(
-      rect: at & const Size(_noteLine, 1),
-      text: '',
-      start: 0,
-      end: 0,
-      fillStyle: const PptxFill([Color(0xFF808080)]),
-    ),
-  );
-
-  @override
-  (DocxLaid, DocxLaid)? split(double room) => null;
 }

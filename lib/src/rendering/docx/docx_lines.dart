@@ -73,6 +73,17 @@ double docxNaturalWidth(DocxParagraph paragraph) => _naturalWidth([
     if (inline is DocxText) _Piece(inline.run),
 ]);
 
+/// How far down the line with the character at [offset] is in [paragraph],
+/// drawn [width] wide.
+double docxCaretTop(PptxParagraph paragraph, double width, int offset) {
+  final painter = pptxPainter(paragraph, 1, width, minWidth: width);
+  final top = painter
+      .getOffsetForCaret(TextPosition(offset: offset), Rect.zero)
+      .dy;
+  painter.dispose();
+  return top;
+}
+
 double _naturalWidth(List<_Piece> pieces) {
   if (pieces.isEmpty) {
     return 0;
@@ -458,6 +469,7 @@ final class DocxLaidParagraph extends DocxLaid {
 
   @override
   void draw(DocxCanvas page, Offset at) {
+    page.mark(paragraph.bookmarks, at.dy);
     for (final art in _floats) {
       _drawFloat(page, art, at);
     }
@@ -503,7 +515,9 @@ final class DocxLaidParagraph extends DocxLaid {
 
   void _drawChunk(DocxCanvas page, _Chunk chunk, Offset at) {
     final text = chunk.text;
-    if (text.trim().isNotEmpty) {
+    // Spaces that fill a line of their own still count as text: the text
+    // must not depend on where lines end.
+    if (text.trim().isNotEmpty || (text.isNotEmpty && _chunks.length > 1)) {
       final start = page.write(text);
       // A line break or nothing separates the lines of one paragraph.
       page.gap = identical(chunk, _chunks.last) || chunk.endsLine ? '\n' : '';
