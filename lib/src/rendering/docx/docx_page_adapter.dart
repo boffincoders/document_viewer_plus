@@ -21,6 +21,8 @@ import '../source_loader.dart';
 import 'docx_adapter.dart' show docxCapabilities;
 import 'docx_layout.dart';
 import 'docx_reader.dart';
+import 'docx_reading.dart';
+import 'docx_reading_view.dart';
 
 /// Renders DOCX documents with Flutter alone, on every platform.
 ///
@@ -40,23 +42,33 @@ class DocxPageAdapter implements RendererAdapter {
   Future<OpenedDocument> open(
     LoadedDocument document, {
     String? password,
-  }) async => DocxPagesDocument(
-    await layoutDocx(await parseInBackground(document, parseDocx)),
-  );
+  }) async {
+    final file = await parseInBackground(document, parseDocx);
+    return DocxPagesDocument(file, await layoutDocx(file));
+  }
 }
 
 /// An open Word document, laid out on pages.
-class DocxPagesDocument implements OpenedDocument {
+class DocxPagesDocument implements OpenedDocument, ReflowableDocument {
   /// Creates an open document of [format], DOCX unless it says otherwise.
-  DocxPagesDocument(this.content, {DocumentFormat format = DocumentFormat.docx})
-    : info = DocumentInfo(
-        format: format,
-        pageCount: content.pages.length,
-        capabilities: docxCapabilities,
-      );
+  /// [content] are the pages of [file].
+  DocxPagesDocument(
+    this.file,
+    this.content, {
+    DocumentFormat format = DocumentFormat.docx,
+  }) : info = DocumentInfo(
+         format: format,
+         pageCount: content.pages.length,
+         capabilities: docxCapabilities,
+       );
+
+  /// The document.
+  final DocxFile file;
 
   /// The pages.
   final DocxPages content;
+
+  late final DocxReading _reading = DocxReading(file, content);
 
   bool _disposed = false;
 
@@ -138,6 +150,10 @@ class DocxPagesDocument implements OpenedDocument {
 
   @override
   OpenedDocument withPageSize(DocumentPageSize? pageSize) => this;
+
+  @override
+  Future<ReadingDocument> reading() async =>
+      DocxReadingDocument(this, _reading);
 
   @override
   Future<List<DocumentOutlineEntry>> loadOutline() async =>

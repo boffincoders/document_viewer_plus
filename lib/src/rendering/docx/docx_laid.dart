@@ -44,7 +44,10 @@ abstract base class DocxLaid {
 /// Collects the shapes and the text of a page.
 final class DocxCanvas {
   /// Creates an empty page of [size] whose text lies within [margins].
-  DocxCanvas(this.size, this.margins, this._pageOf);
+  ///
+  /// With [text], the text is added to that of other canvases.
+  DocxCanvas(this.size, this.margins, this._pageOf, {StringBuffer? text})
+    : _text = text ?? StringBuffer();
 
   /// The size of the page.
   final Size size;
@@ -56,7 +59,10 @@ final class DocxCanvas {
   final List<PptxShape> _behind = [];
   final List<PptxShape> _shapes = [];
   final List<PptxShape> _front = [];
-  final StringBuffer _text = StringBuffer();
+  final StringBuffer _text;
+
+  /// How far down the page the paragraph with each bookmark starts.
+  final Map<int, double> marks = {};
 
   /// What separates the next text from the last one.
   String gap = '\n';
@@ -82,6 +88,13 @@ final class DocxCanvas {
     final start = _text.length;
     _text.write(text);
     return start;
+  }
+
+  /// Notes that the paragraph with [bookmarks] starts at [y].
+  void mark(List<int> bookmarks, double y) {
+    for (final bookmark in bookmarks) {
+      marks.putIfAbsent(bookmark, () => y);
+    }
   }
 
   /// The page a bookmark is on, or null.

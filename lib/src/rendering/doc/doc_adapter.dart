@@ -72,6 +72,7 @@ class DocRendererAdapter implements RendererAdapter {
       return DocOpenedDocument(await parseInBackground(document, readDocText));
     }
     return DocxPagesDocument(
+      file,
       await layoutDocx(file),
       format: DocumentFormat.doc,
     );

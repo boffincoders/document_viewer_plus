@@ -175,6 +175,7 @@ class DocumentToolbarOptions {
     this.showShare = true,
     this.showPrint = true,
     this.showRotate = true,
+    this.showReadingMode = true,
   }) : assert(summarySentences > 0, 'summarySentences must be positive');
 
   /// The name shown at the start of the toolbar, such as the file name.
@@ -234,6 +235,12 @@ class DocumentToolbarOptions {
   /// turn to the right. It appears only for documents that can turn: PDF.
   final bool showRotate;
 
+  /// Whether to show the reading button, which switches between pages and
+  /// one column of text that fits the screen. It appears only for documents
+  /// that can do so: Word. The layout button is hidden in reading mode,
+  /// where its choices have no effect.
+  final bool showReadingMode;
+
   @override
   bool operator ==(Object other) =>
       other is DocumentToolbarOptions &&
@@ -251,6 +258,7 @@ class DocumentToolbarOptions {
       other.showShare == showShare &&
       other.showPrint == showPrint &&
       other.showRotate == showRotate &&
+      other.showReadingMode == showReadingMode &&
       listEquals(other.pageSizes, pageSizes) &&
       _sameActions(other.actions);
 
@@ -283,6 +291,7 @@ class DocumentToolbarOptions {
     showShare,
     showPrint,
     showRotate,
+    showReadingMode,
     Object.hashAll(pageSizes),
   );
 }
@@ -351,6 +360,11 @@ class DocumentToolbar extends StatefulWidget {
 
   /// The key of the page indicator text.
   static const Key pageIndicatorKey = ValueKey('document_viewer_plus.page');
+
+  /// The key of the reading button.
+  static const Key readingModeButtonKey = ValueKey(
+    'document_viewer_plus.readingMode',
+  );
 
   /// The key of the outline button.
   static const Key outlineButtonKey = ValueKey('document_viewer_plus.outline');
@@ -421,6 +435,9 @@ const String _shareFailed = 'The document could not be shared.';
 /// Shown when saving a copy fails, where there is no share sheet.
 const String _saveFailed = 'The copy could not be saved.';
 
+/// Shown when a document cannot be shown in reading mode.
+const String _readingFailed = 'Reading view is not available for this file.';
+
 /// Shown when printing fails. The failure itself is not logged.
 const String _printFailed = 'The document could not be printed.';
 
@@ -454,9 +471,18 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
   bool get _canRotate =>
       _controller.isReady && (_controller.info?.capabilities.rotation ?? false);
 
+  bool get _canReflow =>
+      _controller.isReady &&
+      (_controller.info?.capabilities.readingMode ?? false);
+
+  bool get _reading => _canReflow && _controller.readingMode;
+
   bool get _canPrint => _canShare && documentCanPrint(_controller.info?.format);
 
   String get _shareLabel => sharingSavesCopy ? 'Save a copy' : 'Share';
+
+  IconData get _readingIcon =>
+      _reading ? Icons.description_outlined : Icons.chrome_reader_mode_outlined;
 
   IconData get _shareIcon =>
       sharingSavesCopy ? Icons.download_outlined : Icons.ios_share;
@@ -487,6 +513,14 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
     if (mounted) {
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> _toggleReading() async {
+    try {
+      await _controller.setReadingMode(!_controller.readingMode);
+    } on DocumentException {
+      _showMessage(_readingFailed);
     }
   }
 
@@ -624,7 +658,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
   List<_Control> _controls(DocumentToolbarOptions options, bool ready) => [
     if (options.showZoom) ...[
       _Control(
-        rank: 3,
+        rank: 4,
         button: IconButton(
           key: DocumentToolbar.zoomOutKey,
           tooltip: 'Zoom out',
@@ -640,7 +674,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
         ],
       ),
       _Control(
-        rank: 2,
+        rank: 3,
         button: IconButton(
           key: DocumentToolbar.zoomInKey,
           tooltip: 'Zoom in',
@@ -656,9 +690,26 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
         ],
       ),
     ],
-    if (options.showLayout)
+    if (options.showReadingMode && _canReflow)
       _Control(
-        rank: 4,
+        rank: 2,
+        button: IconButton(
+          key: DocumentToolbar.readingModeButtonKey,
+          tooltip: _reading ? 'Page view' : 'Reading view',
+          icon: Icon(_readingIcon),
+          onPressed: () => unawaited(_toggleReading()),
+        ),
+        entries: [
+          _moreItem(
+            _readingIcon,
+            _reading ? 'Page view' : 'Reading view',
+            () => unawaited(_toggleReading()),
+          ),
+        ],
+      ),
+    if (options.showLayout && !_reading)
+      _Control(
+        rank: 5,
         button: PopupMenuButton<VoidCallback>(
           key: DocumentToolbar.layoutKey,
           tooltip: 'Layout',
@@ -695,7 +746,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       ),
     if (options.showSummary)
       _Control(
-        rank: 5,
+        rank: 6,
         button: IconButton(
           key: DocumentToolbar.summaryButtonKey,
           tooltip: 'Summary',
@@ -712,7 +763,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       ),
     if (options.showOutline && _hasOutline)
       _Control(
-        rank: 7,
+        rank: 8,
         button: IconButton(
           key: DocumentToolbar.outlineButtonKey,
           tooltip: 'Outline',
@@ -729,7 +780,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       ),
     if (options.showShare)
       _Control(
-        rank: 8,
+        rank: 9,
         button: IconButton(
           key: DocumentToolbar.shareButtonKey,
           tooltip: _shareLabel,
@@ -746,7 +797,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       ),
     if (options.showPrint)
       _Control(
-        rank: 9,
+        rank: 10,
         button: IconButton(
           key: DocumentToolbar.printButtonKey,
           tooltip: 'Print',
@@ -763,7 +814,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       ),
     if (options.showRotate && _canRotate)
       _Control(
-        rank: 10,
+        rank: 11,
         button: IconButton(
           key: DocumentToolbar.rotateButtonKey,
           tooltip: 'Rotate',
@@ -780,7 +831,7 @@ class _DocumentToolbarState extends State<DocumentToolbar> {
       ),
     for (final action in options.actions)
       _Control(
-        rank: 6,
+        rank: 7,
         button: IconButton(
           tooltip: action.tooltip,
           icon: Icon(action.icon),

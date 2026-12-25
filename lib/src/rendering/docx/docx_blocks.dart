@@ -7,6 +7,12 @@ import 'docx_laid.dart';
 import 'docx_lines.dart';
 import 'docx_model.dart';
 
+/// The length of the line above notes, and the room for it.
+const double _noteLine = 192;
+
+/// The height the line above notes takes with the space around it.
+const double docxNoteLineRoom = 10;
+
 /// The most that repeated rows may take of a page.
 const double _mostHeader = 0.5;
 
@@ -99,8 +105,13 @@ final class DocxMeasurer implements DocxScope {
       above.format.left == below.format.left &&
       above.format.right == below.format.right;
 
-  /// Measures [table] where there is room for [width].
-  DocxLaidTable table(DocxTable table, double width) {
+  /// Measures [table] where there is room for [width]. Columns are at least
+  /// as wide as [least] says, at the cost of the wider ones.
+  DocxLaidTable table(
+    DocxTable table,
+    double width, {
+    List<double> least = const [],
+  }) {
     var columns = table.columns;
     final sum = columns.fold(0.0, (total, column) => total + column);
     final room = math.max(1.0, width);
@@ -119,6 +130,7 @@ final class DocxMeasurer implements DocxScope {
     if (total > 0 && (wanted - total).abs() > _cornerSlack) {
       columns = [for (final column in columns) column * wanted / total];
     }
+    columns = _widened(columns, least, room);
     final edges = <double>[0];
     for (final column in columns) {
       edges.add(edges.last + column);
@@ -139,6 +151,46 @@ final class DocxMeasurer implements DocxScope {
         _ => table.indent,
       },
     );
+  }
+
+  /// [columns] with none narrower than [least], in [room] if possible.
+  static List<double> _widened(
+    List<double> columns,
+    List<double> least,
+    double room,
+  ) {
+    if (least.length != columns.length) {
+      return columns;
+    }
+    final found = [...columns];
+    final fixed = <int>{};
+    var total = columns.fold(0.0, (sum, column) => sum + column);
+    total = math.max(
+      total,
+      math.min(room, least.fold(0.0, (sum, column) => sum + column)),
+    );
+    while (true) {
+      final open = [
+        for (var i = 0; i < found.length; i++)
+          if (!fixed.contains(i)) i,
+      ];
+      final spare =
+          total - fixed.fold(0.0, (sum, column) => sum + found[column]);
+      final share = open.fold(0.0, (sum, column) => sum + columns[column]);
+      final narrow = open.where(
+        (i) => share <= 0 || columns[i] * spare / share < least[i],
+      );
+      if (narrow.isEmpty) {
+        for (final i in open) {
+          found[i] = columns[i] * spare / share;
+        }
+        return found;
+      }
+      for (final i in narrow.toList()) {
+        found[i] = least[i];
+        fixed.add(i);
+      }
+    }
   }
 
   DocxLaidCell _cell(DocxCell cell, DocxRow row, List<double> edges) {
@@ -180,6 +232,29 @@ double docxGap(DocxBlock? before, DocxBlock block) {
   final same = above != null && below != null && above.style == below.style;
   return (above == null || (same && above.contextual) ? 0 : above.after) +
       (below == null || (same && below.contextual) ? 0 : below.before);
+}
+
+/// The line above notes.
+final class DocxNoteLine extends DocxLaid {
+  @override
+  double get height => 1;
+
+  @override
+  Iterable<DocxLaidParagraph> get paragraphs => const [];
+
+  @override
+  void draw(DocxCanvas page, Offset at) => page.add(
+    PptxShape(
+      rect: at & const Size(_noteLine, 1),
+      text: '',
+      start: 0,
+      end: 0,
+      fillStyle: const PptxFill([Color(0xFF808080)]),
+    ),
+  );
+
+  @override
+  (DocxLaid, DocxLaid)? split(double room) => null;
 }
 
 /// Blocks one below the other.

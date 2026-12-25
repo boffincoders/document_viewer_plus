@@ -230,6 +230,36 @@ class DocxFormat {
 
   /// Whether the paragraph reads from right to left.
   final bool rightToLeft;
+
+  /// This format with other places for the text and other space around it.
+  DocxFormat placed({
+    required TextAlign align,
+    required double left,
+    required double right,
+    required double firstLine,
+    required double before,
+    required double after,
+    required List<DocxTabStop> tabs,
+  }) => DocxFormat(
+    align: align,
+    left: left,
+    right: right,
+    firstLine: firstLine,
+    before: before,
+    after: after,
+    lineHeight: lineHeight,
+    exactLine: exactLine,
+    leastLine: leastLine,
+    style: style,
+    contextual: contextual,
+    keepNext: keepNext,
+    keepLines: keepLines,
+    pageBreakBefore: pageBreakBefore,
+    widowControl: widowControl,
+    tabs: tabs,
+    box: box,
+    rightToLeft: rightToLeft,
+  );
 }
 
 /// What follows the number or bullet of a list item.
@@ -547,11 +577,16 @@ class DocxCell {
   final int quarterTurns;
 
   /// This cell as the first of a merged one, for the top of a page.
-  DocxCell starting() => DocxCell(
+  DocxCell starting() => _copy(blocks, DocxMerge.start);
+
+  /// This cell with other contents.
+  DocxCell holding(List<DocxBlock> blocks) => _copy(blocks, merge);
+
+  DocxCell _copy(List<DocxBlock> blocks, DocxMerge merge) => DocxCell(
     blocks: blocks,
     column: column,
     span: span,
-    merge: DocxMerge.start,
+    merge: merge,
     fill: fill,
     borders: borders,
     margins: margins,
