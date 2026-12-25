@@ -87,6 +87,9 @@ const List<String> bundledDocuments = [
 /// `position.toJson()` instead of keeping it in memory.
 final Map<String, DocumentPosition> readingPositions = {};
 
+/// The Word documents that were left in reading mode.
+final Set<String> readingModes = {};
+
 /// The highlights made in each PDF. An app would store `highlight.toJson()`
 /// of each of them.
 final Map<String, List<DocumentHighlight>> savedHighlights = {};
@@ -459,7 +462,23 @@ class ViewerPage extends StatefulWidget {
 
 class _ViewerPageState extends State<ViewerPage> {
   final DocumentController _controller = DocumentController();
+  late final bool _startsReading = readingModes.contains(widget.title);
   bool _overlays = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_rememberReadingMode);
+  }
+
+  /// A position belongs to pages or to reading mode, so keep both.
+  void _rememberReadingMode() {
+    if (_controller.readingMode) {
+      readingModes.add(widget.title);
+    } else {
+      readingModes.remove(widget.title);
+    }
+  }
 
   @override
   void dispose() {
@@ -473,6 +492,8 @@ class _ViewerPageState extends State<ViewerPage> {
       body: DocumentViewer(
         source: widget.source,
         controller: _controller,
+        // Word documents only: text that fits the screen instead of pages.
+        readingMode: _startsReading,
         initialPosition: readingPositions[widget.title],
         onPositionChanged: (position) =>
             readingPositions[widget.title] = position,
