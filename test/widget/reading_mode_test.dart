@@ -11,7 +11,6 @@ import 'package:document_viewer_plus/src/rendering/pptx/pptx_shape_view.dart';
 import 'package:document_viewer_plus/src/rendering/renderer_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/rendering_engine.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
