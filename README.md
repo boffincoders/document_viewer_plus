@@ -60,6 +60,8 @@ uploaded.
   charts. Excel sheets with charts, conditional formatting, borders, merged
   cells and frozen panes.
 - Opens password-protected PDFs (`controller.reload(password: ...)`).
+- Reading mode for Word files: one column of text that fits the phone, with a
+  text size the reader can change.
 - Text selection and copy in every format, and an outline you can jump
   through: PDF bookmarks, headings, slide titles and sheet names.
 - Reading position: open a document again where the reader left it.
@@ -330,7 +332,7 @@ class _ReportPageState extends State<ReportPage> {
 `DocumentController` exposes `state`, `info`, `error`, `pageIndex`,
 `pageCount`, `zoom`, `scrollDirection`, `pageSize`, `goToPage`, `nextPage`,
 `previousPage`, `setZoom`, `zoomIn`, `zoomOut`, `setScrollDirection`,
-`setPageSize` and `reload`. For PDFs it also has `rotation`,
+`setPageSize`, `readingMode`, `setReadingMode` and `reload`. For PDFs it also has `rotation`,
 `rotateClockwise`, `rotateCounterclockwise`, `setRotation` and the
 [highlights](#highlights-pdf).
 
@@ -413,6 +415,25 @@ DocumentViewer.file(
   // enableLinks: false, // ignore links to other apps entirely
 );
 ```
+
+### Reading mode (Word)
+
+A Word page is as wide as paper, which makes its text small on a phone. In
+reading mode the text wraps at the width of the screen, and zooming changes
+the size of the text.
+
+```dart
+DocumentViewer.file(path: path, readingMode: true);
+
+await controller.setReadingMode(false); // back to pages
+```
+
+The toolbar has a button for it (`showReadingMode: false` hides it). Page
+numbers, search, selection, outline and links work as on pages, and the
+reader stays at about the same place when the view changes. Headers, footers
+and page margins are left out, notes follow the page they belong to, and a
+table too wide for the screen is drawn smaller. Other formats ignore the
+option.
 
 ### Highlights (PDF)
 
@@ -601,6 +622,7 @@ print('${info.format.name}: ${info.pageCount} pages');
 | Reading position | Yes | Yes | Yes | Yes | Yes | Yes |
 | Charts | Yes | No | PPTX; PPT shows their saved picture | Yes (XLSX) | No | No |
 | Links | Yes | Yes | Yes, including other slides | XLSX and XLS, including other sheets | Web links | Markdown |
+| Reading mode | No | Yes | No | No | Yes, when its formatting can be read | Always fits the screen |
 | Highlights the reader makes | Yes | No | No | No | No | No |
 | Turn pages | Yes | No | No | No | No | No |
 | Page and viewer overlays | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -675,6 +697,8 @@ page numbers, sections, footnotes, endnotes, links and bookmarks. Search,
 selection, outline, thumbnails, overlays and zoom work as in the other
 formats. Equations, text in columns and text around pictures are
 simplified, see [Known limitations](#known-limitations).
+
+[Reading mode](#reading-mode-word) uses this renderer on every platform.
 
 ## Permissions
 

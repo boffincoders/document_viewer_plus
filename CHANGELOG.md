@@ -3,6 +3,17 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Reading mode for Word documents (DOCX and DOC): the text wraps at the width
+  of the screen instead of standing on pages, and zooming changes the size of
+  the text. Turn it on with the toolbar's new reading button
+  (`DocumentToolbarOptions.showReadingMode`), with
+  `DocumentViewer.readingMode` or with `DocumentController.setReadingMode`.
+  Search, selection, outline, links, overlays and the reading position work
+  as on pages. Page headers, footers and margins are left out.
+- `DocumentCapabilities.readingMode` tells which documents have it.
+
 ## 0.13.0
 
 - PDF pages can be turned: a rotate button on the toolbar
