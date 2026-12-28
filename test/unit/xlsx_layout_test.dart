@@ -134,6 +134,28 @@ void main() {
       expect(layout.spanOf(0, 1).$2, layout.columnCount);
     });
 
+    test('the longest last text decides how far the columns go', () {
+      int columnsOf(List<String> texts) => XlsxLayout(
+        XlsxSheet(
+          name: 'Notes',
+          rows: [
+            for (final text in texts)
+              [XlsxCell(text: text, start: 0, end: text.length)],
+          ],
+          text: '',
+        ),
+      ).columnCount;
+      final long = 'long ' * 20;
+      final longer = 'longer ' * 40;
+      final most = columnsOf([longer]);
+      expect(columnsOf(['a']), 1);
+      expect(columnsOf([long]), inExclusiveRange(1, most));
+      expect(columnsOf(['a', long, longer, long, 'a']), most);
+      expect(columnsOf([longer, long]), most);
+      // Letters that join are measured as a whole.
+      expect(columnsOf(['\u0633\u0644\u0627\u0645 ' * 20]), greaterThan(1));
+    });
+
     test('paper breaks keep whole columns and rows per page', () {
       final layout = XlsxLayout(_layoutSheet());
       final first = layout.columnWidth(0);

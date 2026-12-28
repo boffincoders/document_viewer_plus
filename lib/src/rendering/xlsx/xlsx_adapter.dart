@@ -20,6 +20,7 @@ import '../pptx/pptx_model.dart';
 import '../pptx/pptx_shape_view.dart';
 import '../renderer_adapter.dart';
 import '../source_loader.dart';
+import 'xlsx_cell_box.dart';
 import 'xlsx_layout.dart';
 import 'xlsx_paint.dart';
 import 'xlsx_reference.dart';
@@ -502,7 +503,8 @@ const int _rowBuffer = 8;
 const int _columnBuffer = 2;
 
 /// One sheet. Only the cells near the visible part of the page are built,
-/// so a large sheet costs no more per frame than a small one.
+/// so a large sheet costs no more per frame than a small one. Cells that stay
+/// near it while the sheet scrolls are kept as they are.
 class _SheetPage extends StatefulWidget {
   const _SheetPage({
     required this.layout,
@@ -526,6 +528,14 @@ class _SheetPageState extends State<_SheetPage> {
   final List<ScrollPosition> _positions = [];
   Rect? _visible;
 
+  /// The cells of the last build, by row and column, and their copies in the
+  /// frozen panes. Flutter skips a widget that it has seen before.
+  Map<(int, int), Widget> _cells = {};
+  Map<(int, int), Widget> _copies = {};
+
+  /// The mouse cursor over a cell's text.
+  MouseCursor _textCursor = MouseCursor.defer;
+
   double get _title => _titleOf(widget.layout);
 
   /// The top-left corner of the visible part, for the frozen panes.
@@ -534,11 +544,17 @@ class _SheetPageState extends State<_SheetPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _textCursor = SelectionContainer.maybeOf(context) == null
+        ? MouseCursor.defer
+        : DefaultSelectionStyle.of(context).mouseCursor ??
+              SystemMouseCursors.text;
+    _cells = {};
+    _copies = {};
     _detach();
     for (final axis in Axis.values) {
       final position = Scrollable.maybeOf(context, axis: axis)?.position;
       if (position != null) {
-        position.addListener(_measure);
+        position.addListener(_onScroll);
         _positions.add(position);
       }
     }
@@ -548,10 +564,30 @@ class _SheetPageState extends State<_SheetPage> {
   @override
   void didUpdateWidget(_SheetPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!_drawsAlike(oldWidget)) {
+      _cells = {};
+      _copies = {};
+    }
     if (oldWidget.details.zoom != widget.details.zoom ||
         oldWidget.layout != widget.layout) {
       _measureAfterLayout();
     }
+  }
+
+  /// Whether the cells look the same as with [other]. Their taps always use
+  /// the newest details.
+  bool _drawsAlike(_SheetPage other) {
+    final now = widget.details;
+    final before = other.details;
+    return identical(widget.layout, other.layout) &&
+        now.zoom == before.zoom &&
+        now.index == before.index &&
+        identical(now.matches, before.matches) &&
+        now.currentMatch == before.currentMatch &&
+        now.currentKey == before.currentKey &&
+        now.highlightColor == before.highlightColor &&
+        now.activeHighlightColor == before.activeHighlightColor &&
+        (now.onLinkTap == null) == (before.onLinkTap == null);
   }
 
   @override
@@ -563,13 +599,29 @@ class _SheetPageState extends State<_SheetPage> {
 
   void _detach() {
     for (final position in _positions) {
-      position.removeListener(_measure);
+      position.removeListener(_onScroll);
     }
     _positions.clear();
   }
 
+  /// Whether [_measure] runs after this frame.
+  bool _measuring = false;
+
   void _measureAfterLayout() {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    if (_measuring) {
+      return;
+    }
+    _measuring = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measuring = false;
+      _measure();
+    });
+  }
+
+  void _onScroll() {
+    _measure();
+    // A list of pages only moves them when it is laid out.
+    _measureAfterLayout();
   }
 
   /// Finds the part of this page that the enclosing scroll views show.
@@ -657,6 +709,10 @@ class _SheetPageState extends State<_SheetPage> {
     ];
     final layout = widget.layout;
     final merges = <XlsxRange>{};
+    final kept = <(int, int), Widget>{};
+    Widget keep(int row, int column, {required bool current}) =>
+        kept[(row, column)] =
+            _cells[(row, column)] ?? _cell(row, column, current: current);
     var builtCurrent = false;
     for (var row = firstRow; row <= lastRow; row++) {
       if (layout.rowHeight(row) <= 0) {
@@ -672,7 +728,7 @@ class _SheetPageState extends State<_SheetPage> {
             final isCurrent =
                 current?.$1 == merge.top && current?.$2 == merge.left;
             builtCurrent = builtCurrent || isCurrent;
-            children.add(_cell(merge.top, merge.left, current: isCurrent));
+            children.add(keep(merge.top, merge.left, current: isCurrent));
           }
           continue;
         }
@@ -690,22 +746,26 @@ class _SheetPageState extends State<_SheetPage> {
         final cell = owner < 0 ? column : owner;
         final isCurrent = current?.$1 == row && current?.$2 == cell;
         builtCurrent = builtCurrent || isCurrent;
-        children.add(_cell(row, cell, current: isCurrent));
+        children.add(keep(row, cell, current: isCurrent));
       }
     }
     // The current match always has a widget, so the viewer can scroll to it.
     if (current != null && !builtCurrent) {
-      children.add(_cell(current.$1, current.$2, current: true));
+      children.add(keep(current.$1, current.$2, current: true));
     }
-    return ColoredBox(
-      color: const Color(0xFFFFFFFF),
-      child: Stack(
-        children: [
-          ...children,
-          ..._objects(),
-          if (widget.frozen)
-            ..._frozenPanes(firstRow, lastRow, firstColumn, lastColumn),
-        ],
+    _cells = kept;
+    // Scrolling moves the picture of the sheet instead of drawing it again.
+    return RepaintBoundary(
+      child: ColoredBox(
+        color: const Color(0xFFFFFFFF),
+        child: Stack(
+          children: [
+            ...children,
+            ..._objects(),
+            if (widget.frozen)
+              ..._frozenPanes(firstRow, lastRow, firstColumn, lastColumn),
+          ],
+        ),
       ),
     );
   }
@@ -723,7 +783,7 @@ class _SheetPageState extends State<_SheetPage> {
           .objectRect(object)
           .translate(0, _title)
           .scaled(zoom);
-      for (final shape in sheet.shapes[i]) {
+      for (final (part, shape) in sheet.shapes[i].indexed) {
         final current =
             !currentFound &&
             shape.end > shape.start &&
@@ -743,6 +803,7 @@ class _SheetPageState extends State<_SheetPage> {
         }
         found.add(
           PptxShapeView(
+            key: ValueKey(('object', i, part)),
             shape: shape,
             rect: _within(shape, object, rect),
             details: details,
@@ -779,6 +840,9 @@ class _SheetPageState extends State<_SheetPage> {
     if (layout.columnLeft(columns) * zoom > view.width * _frozenShare) {
       columns = 0;
     }
+    final kept = <(int, int), Widget>{};
+    Widget copy(int row, int column) => kept[(row, column)] ??=
+        _copies[(row, column)] ?? _cell(row, column, copy: true);
     Widget pane(int top, int bottom, int left, int right, Axis? axis) {
       final merges = <XlsxRange>{};
       final cells = <Widget>[];
@@ -792,12 +856,12 @@ class _SheetPageState extends State<_SheetPage> {
           final owner = layout.ownerOf(r, c);
           if (merge != null) {
             if (merges.add(merge)) {
-              cells.add(_cell(merge.top, merge.left, copy: true));
+              cells.add(copy(merge.top, merge.left));
             }
           } else if (owner >= 0
               ? built.add(owner)
               : sheet.gridlines || c < sheet.rows[r].length) {
-            cells.add(_cell(r, owner < 0 ? c : owner, copy: true));
+            cells.add(copy(r, owner < 0 ? c : owner));
           }
         }
       }
@@ -808,6 +872,7 @@ class _SheetPageState extends State<_SheetPage> {
         layout.rowTop(bottom + 1),
       ).translate(0, _title).scaled(zoom);
       return Positioned.fill(
+        key: ValueKey(('pane', axis)),
         child: ValueListenableBuilder<Offset>(
           valueListenable: _corner,
           builder: (context, corner, child) {
@@ -843,11 +908,13 @@ class _SheetPageState extends State<_SheetPage> {
       );
     }
 
-    return [
+    final panes = [
       if (rows > 0) pane(0, rows - 1, firstColumn, lastColumn, Axis.vertical),
       if (columns > 0) pane(firstRow, lastRow, 0, columns - 1, Axis.horizontal),
       if (rows > 0 && columns > 0) pane(0, rows - 1, 0, columns - 1, null),
     ];
+    _copies = kept;
+    return panes;
   }
 
   /// The row and column holding the current search match, if on this page.
@@ -897,13 +964,12 @@ class _SheetPageState extends State<_SheetPage> {
     final align = _alignOf(cell);
     final angle = xlsxTextAngle(style);
     final stacked = xlsxIsStacked(style);
-    Widget content = Text(
+    Widget content = XlsxCellText(
       stacked ? text.split('').join('\n') : text,
       maxLines: style.wrap || stacked ? null : 1,
       softWrap: style.wrap && angle == 0,
       overflow: style.rotation == 0 ? TextOverflow.clip : TextOverflow.visible,
       textAlign: align,
-      textScaler: TextScaler.noScaling,
       style: xlsxCellTextStyle(cell, zoom),
     );
     if (angle != 0) {
@@ -920,7 +986,7 @@ class _SheetPageState extends State<_SheetPage> {
         ),
       );
     }
-    Widget box = CustomPaint(
+    Widget box = XlsxCellBox(
       key: copy
           ? null
           : current
@@ -928,28 +994,21 @@ class _SheetPageState extends State<_SheetPage> {
           : hit
           ? const ValueKey('office-hit')
           : null,
-      painter: _CellPainter(
-        cell: cell,
-        zoom: zoom,
-        borders: layout.bordersOf(row, column),
-        gridlines: widget.sheet.gridlines,
-        highlight: current
-            ? details.activeHighlightColor
-            : hit
-            ? details.highlightColor
-            : null,
-      ),
-      child: text.isEmpty
-          ? null
-          : ClipRect(
-              child: Padding(
-                padding: _textPadding(cell, zoom),
-                child: Align(
-                  alignment: Alignment(_horizontalOf(cell), _verticalOf(cell)),
-                  child: content,
-                ),
-              ),
-            ),
+      cell: cell,
+      zoom: zoom,
+      borders: layout.bordersOf(row, column),
+      gridlines: widget.sheet.gridlines,
+      highlight: current
+          ? details.activeHighlightColor
+          : hit
+          ? details.highlightColor
+          : null,
+      padding: _textPadding(cell, zoom),
+      alignment: Alignment(_horizontalOf(cell), _verticalOf(cell)),
+      // Other text cuts itself off.
+      clip: angle != 0,
+      cursor: copy || text.isEmpty ? MouseCursor.defer : _textCursor,
+      child: text.isEmpty ? null : content,
     );
     final note = cell.extras.note;
     if (note != null && !copy) {
@@ -961,16 +1020,16 @@ class _SheetPageState extends State<_SheetPage> {
     }
     final link = cell.link;
     final sheet = cell.sheetLink;
-    final open = details.onLinkTap;
     final onTap = sheet != null
-        ? () => unawaited(details.goToPage(sheet))
-        : link == null || open == null
+        ? () => unawaited(widget.details.goToPage(sheet))
+        : link == null || details.onLinkTap == null
         ? null
-        : () => open(link);
+        : () => widget.details.onLinkTap?.call(link);
     if (onTap != null) {
       box = GestureDetector(onTap: onTap, child: box);
     }
     return Positioned.fromRect(
+      key: ValueKey((row, column)),
       rect: rect.translate(0, _title).scaled(zoom),
       child: copy
           ? ExcludeSemantics(child: SelectionContainer.disabled(child: box))
@@ -994,39 +1053,6 @@ class _AreaClipper extends CustomClipper<Rect> {
 
   @override
   bool shouldReclip(_AreaClipper oldClipper) => oldClipper.area != area;
-}
-
-class _CellPainter extends CustomPainter {
-  const _CellPainter({
-    required this.cell,
-    required this.zoom,
-    required this.borders,
-    required this.gridlines,
-    required this.highlight,
-  });
-
-  final XlsxCell cell;
-  final double zoom;
-  final XlsxBorders borders;
-  final bool gridlines;
-  final Color? highlight;
-
-  @override
-  void paint(Canvas canvas, Size size) => xlsxPaintCell(
-    canvas,
-    Offset.zero & size,
-    cell,
-    zoom: zoom,
-    borders: borders,
-    gridlines: gridlines,
-    highlight: highlight,
-  );
-
-  @override
-  bool shouldRepaint(_CellPainter oldDelegate) =>
-      !identical(oldDelegate.cell, cell) ||
-      oldDelegate.zoom != zoom ||
-      oldDelegate.highlight != highlight;
 }
 
 /// A cell holding one [_tooNarrow], to measure it.

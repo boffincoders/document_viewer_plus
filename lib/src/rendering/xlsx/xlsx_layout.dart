@@ -215,18 +215,25 @@ class XlsxLayout {
           style.align == TextAlign.right) {
         continue;
       }
-      var room = sheet.columnWidth(last) * _widthScale - xlsxTextInset(cell);
-      // No glyph is wider than the font size, so short text cannot run over.
-      if (cell.text.length * xlsxFontSize(cell) <= room) {
+      final first = sheet.columnWidth(last) * _widthScale - xlsxTextInset(cell);
+      int reach(double needed) {
+        var room = first;
+        var next = last + 1;
+        while (room < needed && next < xlsxMaxColumns) {
+          room += sheet.columnWidth(next) * _widthScale;
+          next++;
+        }
+        return next;
+      }
+
+      // No glyph is wider than the font size. Measuring takes long in a
+      // sheet with thousands of rows, so only text that may reach past the
+      // columns found so far is measured.
+      if (reach(cell.text.length * xlsxFontSize(cell)) <= columns ||
+          reach(_mostWidth(cell)) <= columns) {
         continue;
       }
-      final needed = textWidth(cell);
-      var next = last + 1;
-      while (room < needed && next < xlsxMaxColumns) {
-        room += sheet.columnWidth(next) * _widthScale;
-        next++;
-      }
-      columns = math.max(columns, next);
+      columns = math.max(columns, reach(textWidth(cell)));
     }
     return columns;
   }
@@ -384,17 +391,53 @@ class XlsxLayout {
   /// The height of one line of the text of [cell], at 100% zoom.
   double lineHeight(XlsxCell cell) => xlsxFontSize(cell) * _textLine;
 
+  /// The widths of single characters: by font size, bold, italic and code.
+  final Map<(double, bool, bool, int), double> _characters = {};
+
+  /// A width that [cell]'s text does not exceed, much faster to find than
+  /// [textWidth] in a sheet with thousands of rows. Only plain Latin text
+  /// has one, because other scripts join their characters.
+  double _mostWidth(XlsxCell cell) {
+    final style = cell.style;
+    final size = xlsxFontSize(cell);
+    var width = 0.0;
+    for (final code in cell.text.codeUnits) {
+      if (code < _firstPlain || code > _lastPlain) {
+        return double.infinity;
+      }
+      width += _characters.putIfAbsent((
+        size,
+        style.bold,
+        style.italic,
+        code,
+      ), () => _measure(String.fromCharCode(code), xlsxCellTextStyle(cell, 1)));
+    }
+    return width * _kerningRoom;
+  }
+
   /// The width of [cell]'s text on one line at 100% zoom.
-  double textWidth(XlsxCell cell) => _widths.putIfAbsent(cell, () {
-    final painter = TextPainter(
-      text: TextSpan(text: cell.text, style: xlsxCellTextStyle(cell, 1)),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    final width = painter.width;
-    painter.dispose();
-    return width;
-  });
+  double textWidth(XlsxCell cell) => _widths.putIfAbsent(
+    cell,
+    () => _measure(cell.text, xlsxCellTextStyle(cell, 1)),
+  );
+}
+
+/// The printable characters of ASCII.
+const int _firstPlain = 0x20;
+const int _lastPlain = 0x7E;
+
+/// Room for fonts that move some pairs of characters apart.
+const double _kerningRoom = 1.05;
+
+double _measure(String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
 }
 
 /// The index of the last edge at or before [value] in the ascending

@@ -3,6 +3,15 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Large Excel and CSV sheets scroll more smoothly, most of all on Android:
+  cells that stay in view are kept instead of built again, and new cells take
+  less work.
+- Large sheets show their first cells sooner after they open.
+- Fixed: after a jump in a vertical viewer, the last cells of a sheet in view
+  could stay blank until the next scroll.
+
 ## 0.14.0
 
 - Reading mode for Word documents (DOCX and DOC): the text wraps at the width

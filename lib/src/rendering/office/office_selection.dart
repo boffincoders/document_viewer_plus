@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart'
@@ -92,7 +95,58 @@ class _OfficeSelectionPageState extends State<OfficeSelectionPage> {
       : SelectionContainer(delegate: _delegate, child: widget.child);
 }
 
+/// How far apart, in pixels, the edges of pieces of text that are level with
+/// each other may be, as in Flutter's own order.
+const double _levelRoom = 3;
+
 class _PageSelection extends StaticSelectionContainerDelegate {
+  /// Where each piece of text is on the screen, while sorting. A large sheet
+  /// adds hundreds at once, and finding the place of one is slow.
+  final Map<Selectable, Rect> _places = Map.identity();
+
+  Rect _placeOf(Selectable selectable) {
+    if (_places.isEmpty) {
+      // Text moves between frames, so the places are only good for now.
+      scheduleMicrotask(_places.clear);
+    }
+    return _places[selectable] ??= _boundsOf(selectable);
+  }
+
+  @override
+  void didChangeSelectables() {
+    _places.clear();
+    super.didChangeSelectables();
+  }
+
+  @override
+  Comparator<Selectable> get compareOrder => _compareOnScreen;
+
+  /// Reading order: from top to bottom, and from left to right for text that
+  /// is level.
+  int _compareOnScreen(Selectable first, Selectable second) {
+    final a = _placeOf(first);
+    final b = _placeOf(second);
+    final level =
+        (a.top - b.top < _levelRoom && a.bottom - b.bottom > -_levelRoom) ||
+        (b.top - a.top < _levelRoom && b.bottom - a.bottom > -_levelRoom);
+    if (!level) {
+      return (a.top - b.top).abs() > _levelRoom
+          ? a.top.compareTo(b.top)
+          : a.bottom.compareTo(b.bottom);
+    }
+    if (a.left - b.left < precisionErrorTolerance &&
+        a.right - b.right > -precisionErrorTolerance) {
+      return -1;
+    }
+    if (b.left - a.left < precisionErrorTolerance &&
+        b.right - a.right > -precisionErrorTolerance) {
+      return 1;
+    }
+    return (a.left - b.left).abs() > precisionErrorTolerance
+        ? a.left.compareTo(b.left)
+        : a.right.compareTo(b.right);
+  }
+
   static Rect _boundsOf(Selectable selectable) => MatrixUtils.transformRect(
     selectable.getTransformTo(null),
     selectable.boundingBoxes.reduce((a, b) => a.expandToInclude(b)),
