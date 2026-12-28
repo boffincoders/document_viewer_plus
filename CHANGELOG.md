@@ -3,7 +3,7 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.14.1
 
 - Large Excel and CSV sheets scroll more smoothly, most of all on Android:
   cells that stay in view are kept instead of built again, and new cells take
