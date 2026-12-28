@@ -700,6 +700,22 @@ simplified, see [Known limitations](#known-limitations).
 
 [Reading mode](#reading-mode-word) uses this renderer on every platform.
 
+## Android release builds
+
+With version 9.3.1 of the Android Gradle plugin, `flutter build apk` can stop
+at `:webview_flutter_android:lintVitalAnalyzeRelease` with "Unexpected failure
+during lint analysis". Android's lint tool crashes there on
+`webview_flutter`, which this package uses. Raise the plugin in
+`android/settings.gradle.kts` to 9.5.3 (with Gradle 9.6.1 in
+`gradle-wrapper.properties`), or skip that check in
+`android/app/build.gradle.kts`:
+
+```kotlin
+android {
+    lint { checkReleaseBuilds = false }
+}
+```
+
 ## Permissions
 
 - **Network sources on Android** need
