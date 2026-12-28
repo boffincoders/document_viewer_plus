@@ -31,6 +31,13 @@ Useful subsets:
 ./scripts/ci.sh --help
 ```
 
+To see what a change does to speed, memory or app size:
+
+```bash
+./scripts/benchmark.sh -d DEVICE   # on a phone, in profile mode
+./scripts/measure_size.sh          # an empty app against one with the viewer
+```
+
 On Windows, run the scripts from Git Bash or WSL, or run the underlying
 commands directly: `dart format --set-exit-if-changed .`, `flutter analyze`,
 `flutter test` and `dart pub publish --dry-run`.

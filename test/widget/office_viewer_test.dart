@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus/src/rendering/doc/doc_adapter.dart';
@@ -7,8 +9,10 @@ import 'package:document_viewer_plus/src/rendering/pptx/pptx_adapter.dart';
 import 'package:document_viewer_plus/src/rendering/rendering_engine.dart';
 import 'package:document_viewer_plus/src/rendering/source_loader.dart';
 import 'package:document_viewer_plus/src/rendering/xlsx/xlsx_adapter.dart';
+import 'package:document_viewer_plus/src/rendering/xlsx/xlsx_cell_box.dart';
 import 'package:document_viewer_plus/src/rendering/xlsx/xlsx_layout.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers.dart';
@@ -413,7 +417,7 @@ void main() {
     final runOver = find.text('This text runs across the empty cells');
     await _until(tester, runOver);
     Size boxOf(Finder text) => tester.getSize(
-      find.ancestor(of: text, matching: find.byType(CustomPaint)).first,
+      find.ancestor(of: text, matching: find.byType(XlsxCellBox)).first,
     );
     // B4 is 35 pixels wide in Excel; its text covers C4 to E4 as well.
     expect(boxOf(runOver).width, greaterThan(xlsxCellWidth * 2));
@@ -426,8 +430,10 @@ void main() {
     expect(find.text('123456789'), findsNothing);
     // The hidden row is not drawn.
     expect(find.text('Hidden row'), findsNothing);
-    final top = tester.widget<Align>(
-      find.ancestor(of: find.text('Top'), matching: find.byType(Align)).first,
+    final top = tester.widget<XlsxCellBox>(
+      find
+          .ancestor(of: find.text('Top'), matching: find.byType(XlsxCellBox))
+          .first,
     );
     expect(top.alignment, Alignment.topLeft);
   });
@@ -443,12 +449,12 @@ void main() {
     expect(text.style?.fontStyle, FontStyle.italic);
     expect(text.style?.decoration, TextDecoration.underline);
     expect(text.style?.color, const Color(0xFF4F81BD));
-    final box = tester.widget<Align>(
-      find.ancestor(of: heading, matching: find.byType(Align)).first,
+    final box = tester.widget<XlsxCellBox>(
+      find.ancestor(of: heading, matching: find.byType(XlsxCellBox)).first,
     );
     expect(box.alignment, Alignment.bottomCenter);
     expect(
-      find.ancestor(of: heading, matching: find.byType(CustomPaint)).first,
+      find.ancestor(of: heading, matching: find.byType(XlsxCellBox)).first,
       paints..rect(color: const Color(0xFFFFFF00)),
     );
     expect(
@@ -476,7 +482,7 @@ void main() {
     for (final positioned in find.byType(Positioned).evaluate()) {
       final widget = positioned.widget as Positioned;
       final child = widget.child;
-      if (child is CustomPaint &&
+      if (child is XlsxCellBox &&
           child.child == null &&
           widget.left != null &&
           (_filled as Matcher).matches(positioned.findRenderObject(), {})) {
@@ -510,7 +516,7 @@ void main() {
     );
     final box = tester.getRect(find.text('Thick box'));
     final between = find
-        .byWidgetPredicate((w) => w is CustomPaint)
+        .byWidgetPredicate((w) => w is XlsxCellBox)
         .evaluate()
         .map((e) => tester.getRect(find.byElementPredicate((x) => x == e)))
         .where((r) => r.top > title.bottom && r.bottom < box.top + 1);
@@ -535,7 +541,7 @@ void main() {
     await tester.pumpAndSettle();
     final turned = find.text('Turned');
     final cell = tester.getRect(
-      find.ancestor(of: turned, matching: find.byType(ClipRect)).first,
+      find.ancestor(of: turned, matching: find.byType(XlsxCellBox)).first,
     );
     final text = tester.renderObject<RenderBox>(turned);
     for (final corner in [
@@ -603,37 +609,7 @@ void main() {
   testWidgets('XLSX builds only the cells in view of a large sheet', (
     tester,
   ) async {
-    final rows = StringBuffer();
-    for (var row = 1; row <= 2000; row++) {
-      rows.write('<row r="$row">');
-      for (var column = 0; column < 30; column++) {
-        rows.write('<c><v>${row * 100 + column}</v></c>');
-      }
-      rows.write('</row>');
-    }
-    rows.write(
-      '<row r="2001"><c t="inlineStr"><is><t>needle</t></is></c></row>',
-    );
-    final bytes = zipStored([
-      (
-        'xl/workbook.xml',
-        utf8.encode(
-          '<workbook><sheets><sheet name="Big" r:id="rId1"/></sheets>'
-          '</workbook>',
-        ),
-      ),
-      (
-        'xl/_rels/workbook.xml.rels',
-        utf8.encode(
-          '<Relationships><Relationship Id="rId1" '
-          'Target="worksheets/sheet1.xml"/></Relationships>',
-        ),
-      ),
-      (
-        'xl/worksheets/sheet1.xml',
-        utf8.encode('<worksheet><sheetData>$rows</sheetData></worksheet>'),
-      ),
-    ]);
+    final bytes = _bigWorkbook();
     final controller = DocumentController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -671,6 +647,147 @@ void main() {
     );
     expect(find.text('199901'), findsOneWidget);
   });
+
+  testWidgets('XLSX keeps the cells that stay in view while scrolling', (
+    tester,
+  ) async {
+    for (final axis in Axis.values) {
+      final controller = DocumentController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          DocumentViewer.bytes(
+            key: ValueKey(axis),
+            bytes: _bigWorkbook(),
+            name: 'big.xlsx',
+            controller: controller,
+            scrollDirection: axis,
+          ),
+        ),
+      );
+      await _until(tester, find.text('Big'));
+      await tester.pump();
+      final cell = find.text('1201');
+      final widget = tester.widget(cell);
+      final paragraph = tester.renderObject(cell);
+      final top = tester.getTopLeft(cell).dy;
+      expect(find.text('3001'), findsNothing);
+
+      await tester.drag(cell, const Offset(0, -200));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getTopLeft(cell).dy, lessThan(top));
+      expect(find.text('3001'), findsOneWidget, reason: 'new rows are built');
+      expect(tester.widget(cell), same(widget), reason: '$axis');
+      expect(tester.renderObject(cell), same(paragraph));
+
+      // A cell that is kept still changes when it has to.
+      expect(await controller.search('1201'), greaterThan(0));
+      await tester.pump();
+      expect(tester.widget(cell), isNot(same(widget)));
+      final before = tester.getSize(cell).height;
+      await controller.setZoom(2);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getSize(cell).height, greaterThan(before));
+    }
+  });
+
+  testWidgets('XLSX copies cells in reading order after scrolling', (
+    tester,
+  ) async {
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        DocumentViewer.bytes(
+          bytes: _bigWorkbook(),
+          name: 'big.xlsx',
+          controller: controller,
+        ),
+      ),
+    );
+    await _until(tester, find.text('Big'));
+    await tester.pump();
+    await tester.drag(find.text('1201'), const Offset(0, -400));
+    await tester.pumpAndSettle();
+
+    // Cells show the text cursor of a mouse.
+    final first = tester.getRect(find.text('2000'));
+    final last = tester.getRect(find.text('2101'));
+    final mouse = await tester.startGesture(
+      first.centerLeft + const Offset(1, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    expect(
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      SystemMouseCursors.text,
+    );
+    await mouse.moveTo(last.centerRight - const Offset(1, 0));
+    await tester.pump();
+    await mouse.up();
+    await tester.pumpAndSettle();
+    final lines = controller.selectedText.split('\n');
+    expect(lines, hasLength(2));
+    expect(lines.first, startsWith('2000\t2001\t2002\t2003'));
+    expect(lines.last, '2100\t2101');
+  });
+
+  testWidgets('XLSX cells follow the bold text setting of the system', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(800, 600), boldText: true),
+          child: Scaffold(
+            body: DocumentViewer.bytes(bytes: _bigWorkbook(), name: 'big.xlsx'),
+          ),
+        ),
+      ),
+    );
+    await _until(tester, find.text('Big'));
+    await tester.pump();
+    final text = tester.widget<RichText>(
+      find.descendant(of: find.text('201'), matching: find.byType(RichText)),
+    );
+    expect(text.text.style?.fontWeight, FontWeight.bold);
+  });
+}
+
+/// A workbook with one sheet of 2,000 rows and 30 columns. Row 12 starts with
+/// 1200, 1201; the word "needle" is alone in the last row.
+Uint8List _bigWorkbook() {
+  final rows = StringBuffer();
+  for (var row = 1; row <= 2000; row++) {
+    rows.write('<row r="$row">');
+    for (var column = 0; column < 30; column++) {
+      rows.write('<c><v>${row * 100 + column}</v></c>');
+    }
+    rows.write('</row>');
+  }
+  rows.write('<row r="2001"><c t="inlineStr"><is><t>needle</t></is></c></row>');
+  return zipStored([
+    (
+      'xl/workbook.xml',
+      utf8.encode(
+        '<workbook><sheets><sheet name="Big" r:id="rId1"/></sheets>'
+        '</workbook>',
+      ),
+    ),
+    (
+      'xl/_rels/workbook.xml.rels',
+      utf8.encode(
+        '<Relationships><Relationship Id="rId1" '
+        'Target="worksheets/sheet1.xml"/></Relationships>',
+      ),
+    ),
+    (
+      'xl/worksheets/sheet1.xml',
+      utf8.encode('<worksheet><sheetData>$rows</sheetData></worksheet>'),
+    ),
+  ]);
 }
 
 /// Pumps until [finder] finds something. Documents are parsed in another
