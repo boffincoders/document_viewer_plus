@@ -110,9 +110,28 @@ Future<void> _run(Directory directory) async {
       }
       await _stage.currentState!.show(null);
     }
+    // Sheets open one at a time unless the app asks for a list.
+    if (_isSheet(file.name)) {
+      final stage = _stage.currentState!..direction = null;
+      try {
+        await _measure(
+          '${file.name} (one at a time)',
+          target,
+          webView: false,
+          size,
+          rate,
+        );
+      } on DocumentException catch (error) {
+        _print({'case': file.name, 'error': error.code.name});
+      }
+      stage.direction = Axis.vertical;
+      await stage.show(null);
+    }
     await target.delete();
   }
 }
+
+bool _isSheet(String name) => name.endsWith('.xlsx') || name.endsWith('.csv');
 
 Uint8List _build(String name) =>
     benchmarkFiles.firstWhere((file) => file.name == name).build();
@@ -158,6 +177,8 @@ Future<void> _measure(
   }
   final pages = controller.pageCount;
 
+  // Flutter reports frames late: leave out those of the opening.
+  await Future<void>.delayed(const Duration(milliseconds: 1200));
   // A web view takes no made-up touches on iOS, and draws its own frames.
   final frames = FrameProbe()..start();
   if (!webView) {
@@ -232,7 +253,7 @@ const Set<String> _leakFiles = {
 };
 
 bool _hasNoColor(String name) =>
-    name.endsWith('.csv') || name.endsWith('.txt') || name.endsWith('.md');
+    name.contains('.csv') || name.endsWith('.txt') || name.endsWith('.md');
 
 /// Waits until the document of [controller] is open.
 Future<void> _ready(DocumentController controller) async {
@@ -266,6 +287,9 @@ class _Stage extends StatefulWidget {
 }
 
 class _StageState extends State<_Stage> {
+  /// How pages follow each other, or null for the default of the format.
+  Axis? direction = Axis.vertical;
+
   DocumentSource? _source;
   DocumentController? _controller;
 
@@ -301,7 +325,7 @@ class _StageState extends State<_Stage> {
       key: ObjectKey(_controller),
       source: source,
       controller: _controller,
-      scrollDirection: Axis.vertical,
+      scrollDirection: direction,
       loadingBuilder: (context) => const SizedBox.expand(),
     );
   }

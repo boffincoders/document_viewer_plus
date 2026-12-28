@@ -15,8 +15,9 @@ const double _pictureScale = 0.25;
 /// How far a channel may be from the marker color.
 const int _tolerance = 40;
 
-/// Text counts as drawn when a pixel is at most this bright.
-const int _inkBrightness = 140;
+/// Text counts as drawn when a pixel is darker than this. Thin text is light
+/// gray in the small picture; the page and what is behind it are lighter.
+const int _inkBrightness = 200;
 
 /// Waits for the end of the next frame.
 Future<void> nextFrame() {
