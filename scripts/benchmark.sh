@@ -4,7 +4,7 @@ source "$(dirname "$0")/lib/common.sh"
 
 usage() {
   cat <<'USAGE'
-Usage: ./scripts/benchmark.sh -d DEVICE [--only TEXT] [--minutes N]
+Usage: ./scripts/benchmark.sh -d DEVICE [--only TEXT] [--minutes N] [--debug]
 
 Builds example/benchmark in profile mode, runs it on DEVICE (see `flutter
 devices`) and prints what it measured: opening, scrolling, search, thumbnails
@@ -13,6 +13,8 @@ lines are kept in build/benchmark/DEVICE.jsonl.
 
   --only TEXT   Only the files whose name contains TEXT, such as "xlsx".
   --minutes N   Stop the app after N minutes (default 25); building is extra.
+  --debug       Run in debug mode, for the iOS Simulator, which has no profile
+                mode. Compare such numbers only with each other.
 
 The app stays installed. Use a phone: a simulator says nothing about speed.
 USAGE
@@ -21,11 +23,13 @@ USAGE
 device=""
 only=""
 minutes=25
+mode=--profile
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -d) device="${2:-}"; shift 2 ;;
     --only) only="${2:-}"; shift 2 ;;
     --minutes) minutes="${2:-}"; shift 2 ;;
+    --debug) mode=--debug; shift ;;
     -h | --help) usage; exit 0 ;;
     *) usage; fail "Unknown option: $1" ;;
   esac
@@ -49,7 +53,7 @@ mkfifo "$input"
 exec 3<>"$input"
 rm -f "$input"
 cd "$EXAMPLE_DIR"
-flutter run --profile -d "$device" -t benchmark/benchmark.dart \
+flutter run "$mode" -d "$device" -t benchmark/benchmark.dart \
   --dart-define="ONLY=$only" <&3 >"$log" 2>&1 &
 run=$!
 

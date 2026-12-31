@@ -297,14 +297,29 @@ class PdfOpenedDocument
     }
   }
 
-  // Structured page text (characters with positions), loaded on demand.
-  final Map<int, Future<_PageText>> _pageTexts = {};
+  /// The text of each page read so far.
+  final Map<int, Future<String>> _texts = {};
+
+  /// The text of the pages used last, with the place of each character. That
+  /// takes far more memory than the text alone.
+  final Map<int, Future<_PageText>> _places = {};
+
+  /// What [ocr] read. Reading a page again takes seconds, so all is kept.
+  final Map<int, Future<_PageText>> _scans = {};
 
   @override
   DocumentOcr? ocr;
 
-  /// Where each match from [search] is on its page, for highlighting.
-  final Map<DocumentSearchMatch, PdfRect> matchBounds = {};
+  /// Where [match] is on its page, or null when that is not known.
+  Future<PdfRect?> boundsOf(DocumentSearchMatch match) async {
+    if (_disposed || match.pageIndex >= _pages.length) {
+      return null;
+    }
+    final page = await _pageText(match.pageIndex);
+    return match.end <= page.text.length
+        ? page.boundsOf(match.start, match.end)
+        : null;
+  }
 
   /// The lines of text [highlight] marks, or an empty list when the page or
   /// the text is not there.
@@ -319,33 +334,73 @@ class PdfOpenedDocument
         : const [];
   }
 
-  Future<_PageText> _pageText(int pageIndex) =>
-      _pageTexts[pageIndex] ??= _readPageText(pageIndex);
+  /// What [read] gives for [pageIndex], from [kept] when it is there. A page
+  /// that could not be read is tried again the next time.
+  static Future<T> _once<T>(
+    Map<int, Future<T>> kept,
+    int pageIndex,
+    Future<T> Function(int pageIndex) read,
+  ) {
+    Future<T> start() async {
+      try {
+        return await read(pageIndex);
+      } on Object {
+        unawaited(kept.remove(pageIndex));
+        rethrow;
+      }
+    }
+
+    return kept[pageIndex] ??= start();
+  }
+
+  Future<String> _textOf(int pageIndex) => _once(_texts, pageIndex, _readText);
+
+  Future<String> _readText(int pageIndex) async {
+    final text = await _pages[pageIndex].loadSearchText() ?? '';
+    return ocr == null || text.trim().isNotEmpty
+        ? text
+        : (await _once(_scans, pageIndex, _scan)).text;
+  }
+
+  Future<_PageText> _pageText(int pageIndex) {
+    final page = _once(_places, pageIndex, _readPageText);
+    // The page used last goes to the end; the first one is given up.
+    unawaited(_places.remove(pageIndex));
+    _places[pageIndex] = page;
+    if (_places.length > _placesKept) {
+      unawaited(_places.remove(_places.keys.first));
+    }
+    return page;
+  }
 
   Future<_PageText> _readPageText(int pageIndex) async {
-    final page = _pages[pageIndex];
-    final text = await page.loadStructuredText();
-    final read = ocr;
-    if (read == null || text.fullText.trim().isNotEmpty) {
-      return _PageText(
-        text.fullText,
-        (start, end) => text.charRects.boundingRect(start: start, end: end),
-        (start, end) => [
-          for (final part in PdfPageTextRange(
-            pageText: text,
-            start: start,
-            end: end,
-          ).enumerateFragmentBoundingRects())
-            if (part.bounds.isNotEmpty) part.bounds,
-        ],
-      );
+    final text = await _pages[pageIndex].loadStructuredText();
+    if (ocr != null && text.fullText.trim().isEmpty) {
+      return _once(_scans, pageIndex, _scan);
     }
+    return _PageText(
+      text.fullText,
+      (start, end) => text.charRects.boundingRect(start: start, end: end),
+      (start, end) => [
+        for (final part in PdfPageTextRange(
+          pageText: text,
+          start: start,
+          end: end,
+        ).enumerateFragmentBoundingRects())
+          if (part.bounds.isNotEmpty) part.bounds,
+      ],
+    );
+  }
+
+  /// Has [ocr] read a page without text.
+  Future<_PageText> _scan(int pageIndex) async {
+    final page = _pages[pageIndex];
     final size = fitInside(
       Size(page.width, page.height),
       _ocrPixels,
       _ocrPixels,
     );
-    final result = await read(
+    final result = await ocr!(
       DocumentOcrPage(
         pageIndex: pageIndex,
         png: await renderThumbnail(
@@ -365,14 +420,14 @@ class PdfOpenedDocument
     return _PageText(result.text, area, (start, end) => [?area(start, end)]);
   }
 
-  Future<List<_PageText>> _allPageTexts(CancellationToken? cancellation) async {
-    final texts = <_PageText>[];
+  @override
+  Future<List<String>> extractText({CancellationToken? cancellation}) async {
+    final texts = <String>[];
     for (var i = 0; i < _pages.length; i++) {
       cancellation?.throwIfCancelled();
       try {
-        texts.add(await _pageText(i));
+        texts.add(await _textOf(i));
       } on Object catch (error) {
-        unawaited(_pageTexts.remove(i));
         throw DocumentException(
           DocumentErrorCode.renderFailed,
           'The text of page $i could not be read.',
@@ -385,32 +440,17 @@ class PdfOpenedDocument
   }
 
   @override
-  Future<List<String>> extractText({CancellationToken? cancellation}) async => [
-    for (final page in await _allPageTexts(cancellation)) page.text,
-  ];
-
-  @override
   Future<List<DocumentSearchMatch>> search(
     String query, {
     bool caseSensitive = false,
     int? maxMatches,
     CancellationToken? cancellation,
-  }) async {
-    final texts = await _allPageTexts(cancellation);
-    final matches = findMatches(
-      [for (final page in texts) page.text],
-      query,
-      caseSensitive: caseSensitive,
-      maxMatches: maxMatches,
-    );
-    for (final match in matches) {
-      final bounds = texts[match.pageIndex].boundsOf(match.start, match.end);
-      if (bounds != null) {
-        matchBounds[match] = bounds;
-      }
-    }
-    return matches;
-  }
+  }) async => findMatches(
+    await extractText(cancellation: cancellation),
+    query,
+    caseSensitive: caseSensitive,
+    maxMatches: maxMatches,
+  );
 
   @override
   OpenedDocument withPageSize(DocumentPageSize? pageSize) => this;
@@ -425,8 +465,9 @@ class PdfOpenedDocument
       return;
     }
     _disposed = true;
-    _pageTexts.clear();
-    matchBounds.clear();
+    _texts.clear();
+    _places.clear();
+    _scans.clear();
     await document.dispose();
   }
 }
@@ -434,6 +475,10 @@ class PdfOpenedDocument
 /// The longest side, in pixels, of the picture given to an OCR engine:
 /// about 200 dots per inch for a letter page.
 const int _ocrPixels = 2200;
+
+/// How many pages keep the place of each character. More are read again when
+/// they come back into view.
+const int _placesKept = 32;
 
 /// The text of a page and where each stretch of it is.
 class _PageText {
@@ -607,8 +652,15 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   bool _attached = false;
   double? _lastZoom;
 
-  /// Search match rectangles per zero-based page; `true` marks the current match.
-  Map<int, List<(PdfRect, bool)>> _matches = const {};
+  List<DocumentSearchMatch> _matches = const [];
+  int? _currentMatch;
+
+  /// The indexes in [_matches] of the matches on each zero-based page.
+  final Map<int, List<int>> _pageMatches = {};
+
+  /// Where the matches of [_pageMatches] are. A page is here from when it is
+  /// first drawn; its list is empty until the places are found.
+  final Map<int, List<PdfRect?>> _matchBounds = {};
 
   // Kept stable so PdfViewer does not see new params on every build.
   // Search matches go over the highlights.
@@ -875,19 +927,39 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
 
   @override
   void showSearchMatches(List<DocumentSearchMatch> matches, int? currentIndex) {
-    final highlights = <int, List<(PdfRect, bool)>>{};
-    for (var i = 0; i < matches.length; i++) {
-      final bounds = widget.opened.matchBounds[matches[i]];
-      if (bounds != null) {
-        (highlights[matches[i].pageIndex] ??= []).add((
-          bounds,
-          i == currentIndex,
-        ));
+    if (!identical(matches, _matches)) {
+      _matches = matches;
+      _matchBounds.clear();
+      _pageMatches.clear();
+      for (final (index, match) in matches.indexed) {
+        (_pageMatches[match.pageIndex] ??= []).add(index);
       }
     }
-    _matches = highlights;
+    _currentMatch = currentIndex;
     if (_controller.isReady) {
       _controller.invalidate();
+    }
+  }
+
+  Future<void> _findMatches(int pageIndex, List<int> indexes) async {
+    _matchBounds[pageIndex] = const [];
+    final matches = _matches;
+    final List<PdfRect?> bounds;
+    try {
+      bounds = [
+        for (final index in indexes)
+          await widget.opened.boundsOf(matches[index]),
+      ];
+    } on Object {
+      // A page whose text cannot be read shows no matches.
+      return;
+    }
+    // A later search has its own places.
+    if (mounted && identical(matches, _matches)) {
+      _matchBounds[pageIndex] = bounds;
+      if (_controller.isReady) {
+        _controller.invalidate();
+      }
     }
   }
 
@@ -1036,9 +1108,21 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
     }
   }
 
+  /// Counts the calls of [goToMatch], so that a later one wins.
+  int _moves = 0;
+
   @override
   Future<void> goToMatch(DocumentSearchMatch match) async {
-    final bounds = widget.opened.matchBounds[match];
+    final move = ++_moves;
+    PdfRect? bounds;
+    try {
+      bounds = await widget.opened.boundsOf(match);
+    } on Object {
+      // The page can still be shown.
+    }
+    if (!mounted || move != _moves || !_controller.isReady) {
+      return;
+    }
     if (bounds == null) {
       return goToPage(match.pageIndex);
     }
@@ -1097,19 +1181,28 @@ class _PdfDocumentViewState extends State<_PdfDocumentView>
   }
 
   void _paintMatches(ui.Canvas canvas, Rect pageRect, PdfPage page) {
-    final rects = _matches[page.pageNumber - 1];
-    if (rects == null) {
+    final pageIndex = page.pageNumber - 1;
+    final indexes = _pageMatches[pageIndex];
+    if (indexes == null) {
+      return;
+    }
+    final places = _matchBounds[pageIndex];
+    if (places == null) {
+      unawaited(_findMatches(pageIndex, indexes));
       return;
     }
     final binding = widget.binding;
-    for (final (bounds, current) in rects) {
+    for (final (i, bounds) in places.indexed) {
+      if (bounds == null) {
+        continue;
+      }
       final rect = bounds
           .toRect(page: page, scaledPageSize: pageRect.size)
           .translate(pageRect.left, pageRect.top);
       canvas.drawRect(
         rect,
         Paint()
-          ..color = current
+          ..color = indexes[i] == _currentMatch
               ? binding.activeSearchHighlightColor
               : binding.searchHighlightColor,
       );

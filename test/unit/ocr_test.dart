@@ -39,12 +39,43 @@ void main() {
 
     final match = (await opened.search('ledger')).single;
     expect(match.pageIndex, 1);
-    final bounds = opened.matchBounds[match]!;
+    final bounds = (await opened.boundsOf(match))!;
     // 2200 pixels for 792 points, measured from the bottom of the page.
     expect(bounds.left, closeTo(520 * 0.36, 0.5));
     expect(bounds.top, closeTo(792 - 100 * 0.36, 0.5));
     // The page was only read once.
     expect(pages, hasLength(1));
+  });
+
+  test('reads every page once, however many there are', () async {
+    final read = <int>[];
+    final engine = testEngine(
+      config: DocumentRendererConfig(
+        ocr: (page) async {
+          read.add(page.pageIndex);
+          return const DocumentOcrResult(
+            'ledger',
+            words: [DocumentOcrWord('ledger', Rect.fromLTWH(10, 10, 90, 20))],
+          );
+        },
+      ),
+    );
+    const pages = 40;
+    final opened = await engine.open(
+      DocumentSource.bytes(
+        pdfWithPages(List.filled(pages, '')),
+        name: 'blank.pdf',
+      ),
+    ) as PdfOpenedDocument;
+    addTearDown(opened.dispose);
+    final matches = await opened.search('ledger');
+    expect(matches, hasLength(pages));
+    for (var round = 0; round < 2; round++) {
+      for (final match in matches) {
+        expect(await opened.boundsOf(match), isNotNull);
+      }
+    }
+    expect(read, List.generate(pages, (index) => index));
   });
 
   test('leaves such pages empty without a hook', () async {
@@ -76,7 +107,7 @@ void main() {
     );
     fail = false;
     final match = (await opened.search('ok')).single;
-    expect(opened.matchBounds[match], isNull);
+    expect(await opened.boundsOf(match), isNull);
   });
 
   test('finds the words a stretch of text covers', () {

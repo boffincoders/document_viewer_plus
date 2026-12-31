@@ -38,6 +38,9 @@ To see what a change does to speed, memory or app size:
 ./scripts/measure_size.sh          # an empty app against one with the viewer
 ```
 
+Add `--only .pdf` for one kind of file. The iOS Simulator has no profile mode
+and needs `--debug`; compare such numbers only with each other.
+
 On Windows, run the scripts from Git Bash or WSL, or run the underlying
 commands directly: `dart format --set-exit-if-changed .`, `flutter analyze`,
 `flutter test` and `dart pub publish --dry-run`.
