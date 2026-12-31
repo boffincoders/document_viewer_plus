@@ -736,3 +736,40 @@ Uint8List wordFile(
 String wordParagraph(String text, [String properties = '']) =>
     '<w:p><w:pPr>$properties</w:pPr>'
     '<w:r><w:t xml:space="preserve">$text</w:t></w:r></w:p>';
+
+/// A PDF with a page for each of [pages], which holds that text and nothing
+/// when it is empty.
+Uint8List pdfWithPages(List<String> pages) {
+  final objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count ${pages.length} /Kids '
+        '[${[for (var i = 0; i < pages.length; i++) '${4 + i * 2} 0 R'].join(' ')}] >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    for (final (i, text) in pages.indexed) ...[
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents '
+          '${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>',
+      () {
+        final content = text.isEmpty
+            ? ''
+            : 'BT /F1 12 Tf 20 100 Td ($text) Tj ET';
+        return '<< /Length ${content.length} >>\nstream\n$content\nendstream';
+      }(),
+    ],
+  ];
+  final out = StringBuffer('%PDF-1.4\n');
+  final offsets = <int>[];
+  for (final (i, object) in objects.indexed) {
+    offsets.add(out.length);
+    out.write('${i + 1} 0 obj\n$object\nendobj\n');
+  }
+  final xref = out.length;
+  out.write('xref\n0 ${objects.length + 1}\n0000000000 65535 f \n');
+  for (final offset in offsets) {
+    out.write('${'$offset'.padLeft(10, '0')} 00000 n \n');
+  }
+  out.write(
+    'trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n'
+    'startxref\n$xref\n%%EOF\n',
+  );
+  return ascii.encode(out.toString());
+}

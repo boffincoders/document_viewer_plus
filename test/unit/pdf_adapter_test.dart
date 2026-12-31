@@ -424,7 +424,7 @@ void main() {
       expect(matches.map((m) => m.pageIndex), [0, 0, 1, 2]);
       expect(matches.first.text, 'Rainwater Harvesting');
       for (final match in matches) {
-        final bounds = article.matchBounds[match]!;
+        final bounds = (await article.boundsOf(match))!;
         expect(bounds.right, greaterThan(bounds.left));
         expect(bounds.top, greaterThan(bounds.bottom));
       }
@@ -442,7 +442,7 @@ void main() {
       );
       expect(one, isNotEmpty);
       final match = (await article.search('Rainwater')).first;
-      final word = article.matchBounds[match]!;
+      final word = (await article.boundsOf(match))!;
       expect(one.first.left, closeTo(word.left, 0.5));
       expect(one.last.right, closeTo(word.right, 0.5));
 
@@ -466,6 +466,53 @@ void main() {
           isEmpty,
         );
       }
+    });
+
+    test('searches the same text that has the places', () async {
+      for (final name in ['article.pdf', 'colorful.pdf', 'rotated.pdf']) {
+        final opened = await testPdfAdapter.open(
+          await load(DocumentSource.file(fixturePath(name))),
+        ) as PdfOpenedDocument;
+        final texts = await opened.extractText();
+        for (final (index, page) in opened.document.pages.indexed) {
+          final structured = await page.loadStructuredText();
+          expect(texts[index], structured.fullText, reason: '$name $index');
+        }
+        await opened.dispose();
+        // Nothing is read from a closed document.
+        expect(
+          await opened.boundsOf(
+            const DocumentSearchMatch(
+              pageIndex: 0,
+              start: 0,
+              end: 1,
+              text: 'a',
+              context: 'a',
+            ),
+          ),
+          isNull,
+        );
+      }
+    });
+
+    test('finds places on more pages than it keeps', () async {
+      final opened = await testPdfAdapter.open(
+        await load(
+          DocumentSource.bytes(
+            pdfWithPages([for (var i = 0; i < 40; i++) 'needle $i']),
+            name: 'many.pdf',
+          ),
+        ),
+      ) as PdfOpenedDocument;
+      addTearDown(opened.dispose);
+      final matches = await opened.search('needle');
+      expect(matches, hasLength(40));
+      final first = await opened.boundsOf(matches.first);
+      expect(first!.left, closeTo(20, 2));
+      for (final match in matches) {
+        expect(await opened.boundsOf(match), isNotNull);
+      }
+      expect(await opened.boundsOf(matches.first), first);
     });
 
     test('stops when cancelled', () async {

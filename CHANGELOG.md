@@ -3,6 +3,11 @@
 All notable changes to this package are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Searching long PDF files on Android and iOS is faster. On iOS it also takes
+  much less memory.
+
 ## 0.14.1
 
 - Large Excel and CSV sheets scroll more smoothly, most of all on Android:

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:document_viewer_plus/document_viewer_plus.dart';
 import 'package:document_viewer_plus_example/main.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -357,6 +358,72 @@ void main() {
     unawaited(controller.goToMatch(3));
     await pumpUntilTrue(tester, () => controller.pageIndex == 2);
     expect(controller.rotation, 1);
+  });
+
+  testWidgets('PDF search colors the matches of the pages in view', (
+    tester,
+  ) async {
+    const color = Color(0xFF00FF00);
+    const activeColor = Color(0xFFFF00FF);
+    final controller = DocumentController();
+    addTearDown(controller.dispose);
+    final picture = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RepaintBoundary(
+          key: picture,
+          child: DocumentViewer(
+            source: DocumentSource.bytes(
+              (await rootBundle.load('assets/documents/article.pdf')).buffer
+                  .asUint8List(),
+            ),
+            controller: controller,
+            searchHighlightColor: color,
+            activeSearchHighlightColor: activeColor,
+          ),
+        ),
+      ),
+    );
+    await pumpUntilTrue(tester, () => controller.zoom != null);
+    Future<bool> shows(Color color) async {
+      final boundary =
+          picture.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await boundary.toImage();
+      final data = await image.toByteData();
+      image.dispose();
+      final wanted = color.toARGB32() & 0xFFFFFF;
+      for (var i = 0; i < data!.lengthInBytes; i += 4) {
+        if (data.getUint32(i) >> 8 == wanted) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    Future<void> waitFor(Color color, {required bool shown}) async {
+      for (var i = 0; i < 100; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        if (await shows(color) == shown) {
+          return;
+        }
+      }
+      fail('$color is ${shown ? 'missing' : 'still there'}');
+    }
+
+    expect(await shows(activeColor), isFalse);
+    unawaited(controller.search('rainwater harvesting'));
+    await pumpUntilTrue(tester, () => controller.searchMatches.length == 4);
+    await waitFor(activeColor, shown: true);
+    await waitFor(color, shown: true);
+    // The only match on the last page: its color shows that the jump worked.
+    // A tall screen may still count the page before it as the current one.
+    expect(controller.searchMatches[3].pageIndex, 2);
+    unawaited(controller.goToMatch(3));
+    await pumpUntilTrue(tester, () => controller.currentMatchIndex == 3);
+    await waitFor(activeColor, shown: true);
+    controller.clearSearch();
+    await waitFor(activeColor, shown: false);
+    await waitFor(color, shown: false);
   });
 
   testWidgets('PDF text can be highlighted, also on turned pages', (
